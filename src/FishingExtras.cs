@@ -39,7 +39,7 @@ namespace WoWProbe
         public double BagOpenSeconds=3;
         public bool AutoCorpse;public RouteDocument CorpseRoute;
         public FishingRange StayInterval(){return StayRange??new FishingRange(StayMinutes,StayMinutes);}
-        public bool RequiresSocialFeedback(){return ChatAtLap||WhisperReply;}
+        public bool RequiresSocialFeedback(){return WhisperReply;}
         public void Validate(bool ready)
         {
             if(Version!=1||Fishing==null||Service==null||Points==null||Points.Count>500||VisualRegion==null||CastDelay==null||ReelDelay==null||BagMinutes==null||OnlineHours==null||OfflineHours==null)throw new FormatException("钓鱼配置无效。");

@@ -17,7 +17,7 @@ namespace WoWProbe
         FishingActivityClock activity;FishingSpotPicker picker;FishingPoint point;FishingPhrases phrases;readonly FishingWhisperPolicy replies=new FishingWhisperPolicy();
         Navigator travel;QuickVendorEngine vendor;FarmObservation forwardAnchor;int forwardHold;double measuredTravelSpeed=.04;long arrived=-1,castStarted=-1,nextFrame,lastAudible=-100000,lastNotice=-100000;int countedCasts,countedReels,countedCatches;
         string lastLog="";int seenSessionCasts,seenSessionReels,seenSessionCatches;bool bagSuppressed;long lastSignalReport=-1,lastSignalNotice=-10000;
-        readonly FishingSocialGate socialGate=new FishingSocialGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
+        readonly FishingSocialGate socialGate=new FishingSocialGate();readonly FishingLapChatGate lapChat=new FishingLapChatGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
         public volatile bool Running;public string Status="未开始";public int Casts{get{return countedCasts;}}public int Reels{get{return countedReels;}}public int Catches{get{return countedCatches;}}public int VendorVisits{get;private set;}public int Laps{get{return picker==null?0:picker.CompletedLaps;}}
         public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log){this.settings=settings.Clone();this.directory=directory;this.log=log;}
         public bool WorkerAlive{get{return worker!=null&&worker.IsAlive;}}public volatile bool Retryable;
@@ -114,18 +114,21 @@ namespace WoWProbe
         {CancelSession(cause+"，释放本轮按键。");if(!focusRecovery.Waiting)log("暂停输入诊断："+cause+"；当前前台："+Native.ForegroundDescription());focusRecovery.Suspend();Report("等待恢复："+cause+"；任务仍保留。"+(settings.AutoRetry&&settings.ReturnFocusWhenIdle?"键鼠空闲"+settings.RetrySeconds+"秒后自动切回游戏；":"请切回游戏；")+"前台稳定且按键松开后继续，停止/F12结束任务。");}
         void ObserveSocial(FishingSocialObservation info)
         {
-            bool previous=socialGate.Available;socialGate.Observe(info,picker.CompletedLaps,replies);
-            if(!socialChecked||previous!=socialGate.Available)Report(socialGate.Available?"聊天反馈已就绪；仅处理此后的新私信和新圈次。":"聊天扩展反馈暂不可读：暂缓自动聊天和私信，继续钓鱼、定时B和定时技能。若需聊天，请检查配套插件并 /reload。");
+            bool previous=socialGate.Available;socialGate.Observe(info,replies);
+            if(!socialChecked||previous!=socialGate.Available)Report(socialGate.Available?"新私信反馈已就绪，收到新消息后按R回复；普通说话直接按回车。":"新私信反馈暂不可读，仅暂缓自动回复；普通说话、钓鱼及定时动作继续。请重载已有WoWProbe，无需大脚插件。");
             socialChecked=true;nextSocialCheck=clock.ElapsedMilliseconds+5000;
         }
         bool TickSocial(OperationObservation o,long now)
         {
-            if(!settings.RequiresSocialFeedback()||!socialGate.Available&&now<nextSocialCheck)return false;
-            try{
-                var info=host.Social(o);ObserveSocial(info);if(!socialGate.Available)return false;
-                if(settings.WhisperReply){string answer=replies.Pending(info.WhisperCount,info.SenderHash);if(answer!=null){CancelSession("回复新私信。");host.Chat(answer,true,info.SenderHash,info.WhisperCount);replies.Sent(info.WhisperCount,info.SenderHash);return true;}}
-                if(settings.ChatAtLap&&picker.CompletedLaps>socialGate.HandledLap){CancelSession("全部钓点连线轮换完成，发送圈末交流。");host.Chat(phrases.Next(),false);socialGate.LapSent(picker.CompletedLaps);return true;}
-            }catch(InvalidOperationException ex){if(!FishingSocialUnavailableException.Caused(ex)||stopping||host.InputFaulted||fishingSafety.Faulted)throw;ObserveSocial(null);}
+            if(settings.WhisperReply&&now>=nextSocialCheck)try{
+                var info=host.Social(o);ObserveSocial(info);
+                if(socialGate.Available){string answer=replies.Pending(info.WhisperCount,info.SenderHash);if(answer!=null){CancelSession("回复新私信。");if(host.Chat(answer,true,info.SenderHash,info.WhisperCount))replies.Sent(info.WhisperCount,info.SenderHash);return true;}}
+            }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted)throw;if(FishingSocialUnavailableException.Caused(ex))ObserveSocial(null);else if(FishingChatDeferredException.Caused(ex)){Report("私信对象已变化，本条未发送；重新核对最新私信。");nextSocialCheck=now+1000;}else throw;}
+            if(lapChat.Due(settings.ChatAtLap,picker.CompletedLaps)){
+                CancelSession("全部钓点连线轮换完成，回车发送普通说话。");
+                try{host.Chat(phrases.Next(),false);}catch(InvalidOperationException ex){if(!FishingChatDeferredException.Caused(ex)||stopping||host.InputFaulted||fishingSafety.Faulted)throw;Report("本圈交流跳过：聊天条件发生变化，继续钓鱼。");}
+                lapChat.Handled(picker.CompletedLaps);return true;
+            }
             return false;
         }
         void TickAuxiliary(OperationObservation o,long now)

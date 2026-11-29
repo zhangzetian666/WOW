@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
@@ -95,23 +95,34 @@ namespace WoWProbe
         {Destination();if(Backend.IsKeyAlreadyDown(key))throw new InvalidOperationException("用户正按住菜单键。");try{Backend.KeyDown(key);Thread.Sleep(80);}finally{Backend.KeyUp(key);}}
         public void MenuClick(QuickScreenText text)
         {Destination();var bounds=Native.ClientBounds(Window);if(bounds!=menuBounds)throw new InvalidOperationException("菜单识别期间窗口尺寸变化，等待重新识别。");var p=new Point(bounds.X+text.X+text.Width/2,bounds.Y+text.Y+text.Height/2);if(!bounds.Contains(p))throw new InvalidOperationException("菜单按钮超出游戏窗口。");if(Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("用户正按住鼠标。");Native.MoveMouse(p);Destination();try{Native.SendMouseButton(false,false);Thread.Sleep(80);}finally{Native.SendMouseButton(false,true);}}
-        public void Chat(string message,bool whisper,uint expectedSender=0,uint expectedEvent=0,bool command=false)
+        public bool Chat(string message,bool whisper,uint expectedSender=0,uint expectedEvent=0,bool command=false)
         {
-            if(String.IsNullOrWhiteSpace(message)||message.Length>160)throw new FormatException("聊天文本为空或过长。");Destination();var before=Read();if(before.Farm.ChatOpen||before.Farm.Casting||before.Farm.Channeling)throw new InvalidOperationException("已有聊天或施法，暂不自动聊天。");
-            Func<OperationObservation,bool> recipient=o=>{if(command)return true;var s=Social(o);if(!s.Known)throw new FishingSocialUnavailableException();return !whisper||s.WhisperCount==expectedEvent&&s.SenderHash==expectedSender;};
-            bool owned=false;
-            try{
-                bool opened=false;var guard=Guard(o=>recipient(o)&&(opened||!o.Farm.ChatOpen&&!o.Farm.Casting&&!o.Farm.Channeling),true);owned=true;guard.Pulse(whisper?(ushort)82:(ushort)13,80,()=>opened=true);Idle(250);
-                bool requireSay=false;Func<OperationObservation,bool> edit=o=>{if(!recipient(o)||!o.Farm.ChatOpen)return false;if(!whisper){if(!requireSay)return true;var channel=Social(o);if(!channel.Known||!channel.ChatTypeKnown)throw new FishingSocialUnavailableException();return channel.Say;}var s=Social(o);if(!s.Known||!s.ChatTypeKnown)throw new FishingSocialUnavailableException();return s.Whisper&&s.ReplyTargetHash==expectedSender;};
-                guard=Guard(edit,true);
-                // Explicit /s chooses local say, irrespective of the user's previous channel.
-                if(!whisper&&!command){guard.TypeText("/s ",Native.SendUnicodeChar);Idle(100);var current=Read();var channel=Social(current);if(!channel.Known||!channel.ChatTypeKnown)throw new FishingSocialUnavailableException();if(!channel.Say)throw new InvalidOperationException("未确认普通说话频道，保留消息待重试。");requireSay=true;}
-                guard.TypeText(message,Native.SendUnicodeChar);guard.Ensure();bool submitted=false;
-                var submit=Guard(o=>submitted||edit(o),true);submit.Pulse(13,80,()=>submitted=true);owned=false;
-                report(whisper?"已按R回复新私信："+message:command?"已选择录制的商人目标。":"圈末交流："+message);
-            }finally{
-                if(owned&&Foreground&&!cancel())try{var o=Read();if(o.Farm.ChatOpen)Guard(null,true).Pulse(27,60);}catch{}
-            }
+            Destination();var before=Read();if(before.Farm.ChatOpen||before.Farm.Casting||before.Farm.Channeling)throw new FishingChatDeferredException("已有聊天或施法，暂不自动聊天。");
+            Func<OperationObservation,bool> recipient=o=>{
+                if(!whisper)return true;var info=Social(o);if(!info.Known)throw new FishingSocialUnavailableException();
+                if(expectedSender==0||info.WhisperCount!=expectedEvent||info.SenderHash!=expectedSender)throw new FishingChatDeferredException("最后私信发送者或消息已变化。");return true;
+            };
+            Func<OperationObservation,bool> edit=o=>{
+                if(!recipient(o)||!o.Farm.ChatOpen)return false;if(!whisper)return true;
+                var info=Social(o);if(!info.Known||!info.ChatTypeKnown)throw new FishingSocialUnavailableException();
+                if(!info.Whisper||info.ReplyTargetHash!=expectedSender)throw new FishingChatDeferredException("R回复框的收件人不匹配。");return true;
+            };
+            bool owned=false;QuickScreenText sayLabel=null;
+            var actions=new FishingChatActions{
+                Open=key=>{bool opened=false;Guard(o=>recipient(o)&&(opened||!o.Farm.ChatOpen&&!o.Farm.Casting&&!o.Farm.Channeling),true).Pulse(key,80,()=>{opened=true;owned=true;});Idle(250);},
+                LocalSay=()=>{
+                    var current=Read();if(!current.Farm.ChatOpen)return false;
+                    var info=Social(current);if(info.ChatTypeKnown)return info.Say;
+                    var label=FishingChatText.SayEditor(ReadMenu());if(label==null)return false;
+                    bool same=sayLabel==null||FishingChatText.SameEditor(sayLabel,label);sayLabel=label;return same;
+                },
+                Type=text=>{var guard=Guard(edit,true);guard.TypeText(text,Native.SendUnicodeChar);guard.Ensure();},
+                Submit=()=>{bool submitted=false;Guard(o=>submitted||edit(o),true).Pulse(13,80,()=>submitted=true);owned=false;},
+                Cancel=()=>{if(owned&&Foreground&&!cancel())try{var o=Read();if(o.Farm.ChatOpen)Guard(null,true).Pulse(27,60);}catch{}}
+            };
+            bool sent=FishingChatExchange.Send(message,whisper,command,actions);
+            report(sent?(whisper?"已按R和回车回复新私信："+message:command?"已选择录制的商人目标。":"已按回车发送圈末普通说话："+message):"本圈交流跳过：未确认普通说话输入框；请先把游戏聊天频道切为普通说话。不会发到大脚世界或旧私信。");
+            return sent;
         }
         public void AuxiliaryPulse(ushort key,Action sent)
         {

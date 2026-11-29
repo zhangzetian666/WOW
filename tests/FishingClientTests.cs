@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Drawing;
 using WoWProbe;
@@ -13,6 +13,47 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("ordinary chat uses Enter plain text Enter with no slash channel command",()=>{
+            var sent=new System.Collections.Generic.List<string>();int reads=0;
+            var actions=new FishingChatActions{Open=k=>sent.Add("key:"+k),LocalSay=()=>{reads++;return true;},Type=s=>sent.Add(s),Submit=()=>sent.Add("key:13"),Cancel=()=>sent.Add("cancel")};
+            Check(FishingChatExchange.Send("这里鱼挺多",false,false,actions)&&String.Join(",",sent.ToArray())=="key:13,这里鱼挺多,key:13"&&reads==2);
+        });
+        Test("world or unknown channel closes owned editor without typing or submitting",()=>{
+            int opens=0,types=0,sends=0,cancels=0;
+            var actions=new FishingChatActions{Open=k=>opens++,LocalSay=()=>false,Type=s=>types++,Submit=()=>sends++,Cancel=()=>cancels++};
+            Check(!FishingChatExchange.Send("这里鱼挺多",false,false,actions)&&opens==1&&types==0&&sends==0&&cancels==1);
+        });
+        Test("channel changes while typing do not send the prepared message",()=>{
+            int checks=0,types=0,sends=0,cancels=0;
+            var actions=new FishingChatActions{Open=k=>{},LocalSay=()=>++checks==1,Type=s=>types++,Submit=()=>sends++,Cancel=()=>cancels++};
+            Check(!FishingChatExchange.Send("这里鱼挺多",false,false,actions)&&types==1&&sends==0&&cancels==1);
+        });
+        Test("whisper uses R fixed response Enter and no ordinary-channel lookup",()=>{
+            var sent=new System.Collections.Generic.List<string>();var replies=new FishingWhisperPolicy();replies.Discard(0);
+            var actions=new FishingChatActions{Open=k=>sent.Add("key:"+k),LocalSay=()=>{throw new Exception("Unexpected Say lookup");},Type=s=>sent.Add(s),Submit=()=>sent.Add("key:13"),Cancel=()=>sent.Add("cancel")};
+            Check(FishingChatExchange.Send(replies.Pending(1,12),true,false,actions));replies.Sent(1,12);
+            Check(String.Join(",",sent.ToArray())=="key:82,这会有个电话，稍等回你,key:13"&&replies.Pending(1,12)==null&&replies.Pending(2,12)=="稍等");
+        });
+        Test("recipient or input failure aborts a whisper without submitting or advancing its event",()=>{
+            int sends=0,cancels=0;var replies=new FishingWhisperPolicy();replies.Discard(4);
+            var actions=new FishingChatActions{Open=k=>{},Type=s=>{throw new FishingChatDeferredException("recipient changed");},Submit=()=>sends++,Cancel=()=>cancels++};
+            bool rejected=false;try{FishingChatExchange.Send(replies.Pending(5,123),true,false,actions);}catch(FishingChatDeferredException){rejected=true;}
+            Check(rejected&&sends==0&&cancels==1&&replies.Pending(5,123)=="这会有个电话，稍等回你");
+        });
+        Test("ordinary phrase control characters and chat commands are rejected before opening",()=>{
+            int opens=0;var actions=new FishingChatActions{Open=k=>opens++};
+            foreach(var message in new[]{"你好\n/w 玩家 hi","/s hi","\t你好",""})Reject(()=>FishingChatExchange.Send(message,false,false,actions));Check(opens==0);
+        });
+        Test("visible local Say prefix excludes world whispers history and ambiguous editors",()=>{
+            foreach(var label in new[]{"说：","说 : 这里鱼挺多","[说话]:你好","Say: hi"})Check(FishingChatText.SayEditor(new[]{L(label)})!=null);
+            foreach(var label in new[]{"[5.大脚世界]：","发送给玩家：","[玩家]说：你好","[玩家]悄悄地说：你好","世界:你好","Say"})Check(FishingChatText.SayEditor(new[]{L(label)})==null);
+            Check(FishingChatText.SayEditor(new[]{L("说："),L("说：",200)})==null);
+            Check(FishingChatText.SameEditor(L("说："),L("说：你好"))&&!FishingChatText.SameEditor(L("说："),L("说：",30)));
+        });
+        Test("default and Camelot addon manifests load the same fishing feedback file",()=>{
+            string normal=File.ReadAllText("addon/WoWProbe/WoWProbe.toc"),camelot=File.ReadAllText("addon/WoWProbe/WoWProbe_Camelot.toc");
+            Check(normal==camelot&&normal.Contains("0.5.19-fishing")&&normal.Contains("Fishing.lua")&&normal.IndexOf("Fishing.lua")>normal.IndexOf("Operations.lua"));
+        });
         Test("automatic focus return waits for idle input and never overrides held keys or disabled setting",()=>{
             Check(!FishingFocusRecovery.MayReturn(true,false,true,14999,15));Check(FishingFocusRecovery.MayReturn(true,false,true,15000,15));
             Check(!FishingFocusRecovery.MayReturn(false,false,true,60000,15)&&!FishingFocusRecovery.MayReturn(true,true,true,60000,15)&&!FishingFocusRecovery.MayReturn(true,false,false,60000,15));
@@ -28,19 +69,21 @@ class FishingClientTests
             Check(FishingTravelPolicy.ForwardHold(.05,.0015,.5)>FishingTravelPolicy.ForwardHold(.05,.0015,1.0));
         });
         Test("missing optional social feedback permits casting and drops old whispers on recovery",()=>{
-            var s=Settings();s.ChatAtLap=s.WhisperReply=true;var gate=new FishingSocialGate();var replies=new FishingWhisperPolicy();Check(!gate.Observe(new FishingSocialObservation(),2,replies)&&gate.HandledLap==2);
+            var s=Settings();s.ChatAtLap=s.WhisperReply=true;var gate=new FishingSocialGate();var replies=new FishingWhisperPolicy();Check(!gate.Observe(new FishingSocialObservation(),replies));
             var plan=s.At(s.Points[0]);plan.Settings.BindingsConfirmed=plan.Settings.AutoLootConfirmed=plan.Settings.AudioConfirmed=true;plan.Calibration.Confirmed=true;plan.Settings.CastDelayMinMs=plan.Settings.CastDelayMaxMs=0;
             var engine=new FishingEngine(plan);var o=FishingFixtures.Observation(plan);bool cast=false;for(int i=0;i<10;i++){FishingFixtures.Frame(o,i*200);var command=engine.Step(o,i*200);if(command.Purpose==FishingPurpose.Cast){cast=true;break;}Check(command.Action!=FishingAction.Stop);}Check(cast);
-            Check(gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=8,SenderHash=123},3,replies)&&gate.HandledLap==3);Check(replies.Pending(8,123)==null&&replies.Pending(9,123)!=null);
+            Check(gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=8,SenderHash=123},replies));Check(replies.Pending(8,123)==null&&replies.Pending(9,123)!=null);
         });
         Test("only typed social loss is recoverable through input guard exception wrapping",()=>{
             Check(FishingSocialUnavailableException.Caused(new InvalidOperationException("guard",new FishingSocialUnavailableException())));
             Check(!FishingSocialUnavailableException.Caused(new InvalidOperationException("Target window lost foreground"))&&!FishingSocialUnavailableException.Caused(new InvalidOperationException("Input failure is latched"))&&!FishingSocialUnavailableException.Caused(new InvalidOperationException("聊天扩展反馈暂不可读")));
         });
-        Test("social outage during a session skips backlog and resumes only future messages and laps",()=>{
-            var gate=new FishingSocialGate();var replies=new FishingWhisperPolicy();gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=1},0,replies);replies.Sent(2,123);gate.LapSent(1);
-            gate.Observe(null,2,replies);Check(!gate.Available);gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=7},4,replies);Check(gate.HandledLap==4&&replies.Pending(7,123)==null&&replies.Pending(8,123)=="稍等");
-            gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=8},5,replies);Check(gate.HandledLap==4&&replies.Pending(8,456)!=null);gate.LapSent(5);Check(gate.HandledLap==5);
+        Test("whisper outage skips message backlog without suppressing ordinary lap chat",()=>{
+            var gate=new FishingSocialGate();var replies=new FishingWhisperPolicy();var laps=new FishingLapChatGate();
+            gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=1},replies);replies.Sent(2,123);laps.Handled(1);
+            gate.Observe(null,replies);Check(!gate.Available&&laps.Due(true,2));laps.Handled(2);Check(!laps.Due(true,2));
+            gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=7},replies);Check(replies.Pending(7,123)==null&&replies.Pending(8,123)=="稍等"&&laps.Due(true,3));
+            gate.Observe(new FishingSocialObservation{Known=true,WhisperCount=8},replies);Check(replies.Pending(8,456)!=null&&!laps.Due(false,3));
         });
         Test("all active cast stages block auxiliary actions including held keys",()=>{foreach(var phase in new[]{"WaitBite","ReelDelay","WaitLoot","Vendor","Stopped"})Check(!FishingCycleBoundary.IsIdle(phase,false));foreach(var phase in new[]{"Ready","PreCast","RecastDelay","RestoreFacing"}){Check(FishingCycleBoundary.IsIdle(phase,false));Check(!FishingCycleBoundary.IsIdle(phase,true));}Check(FishingCycleBoundary.IsIdle(null,false));});
         Test("new profile defaults stay ten minutes with independently optional social features",()=>{var s=new FishingClientSettings();Check(s.StayMinutes==10&&s.RandomSpots&&!s.ChatAtLap&&!s.WhisperReply&&!s.TimedSessions);});
@@ -94,7 +137,7 @@ class FishingClientTests
             foreach(var reason in new[]{"Emergency stop.","用户停止钓鱼。","Fishing key release failed.","Fishing input destination or emergency state changed.","CLI observations are unavailable, unknown or stale.","当前地图与保存钓点不同。"})Check(!FishingFocusRecovery.Transient(reason));
         });
         Test("bag and periodic key features do not require WF1 social feedback",()=>{
-            var s=Settings();s.PeekBags=s.TimedKeyEnabled=true;s.Validate(true);Check(!s.RequiresSocialFeedback());s.ChatAtLap=true;Check(s.RequiresSocialFeedback());s.ChatAtLap=false;s.WhisperReply=true;Check(s.RequiresSocialFeedback());
+            var s=Settings();s.PeekBags=s.TimedKeyEnabled=true;s.Validate(true);Check(!s.RequiresSocialFeedback());s.ChatAtLap=true;Check(!s.RequiresSocialFeedback());s.ChatAtLap=false;s.WhisperReply=true;Check(s.RequiresSocialFeedback());
         });
         Test("timed key settings survive save import and cloning with legacy defaults",()=>{
             var s=Settings();Check(!s.TimedKeyEnabled&&s.TimedKey==8&&s.KeyMinutes.Min==10&&s.KeyMinutes.Max==15);s.TimedKeyEnabled=true;s.TimedKey=0;s.KeyMinutes=new FishingRange(11,14);string path=Path.GetTempFileName();
