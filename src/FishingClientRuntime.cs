@@ -32,7 +32,8 @@ namespace WoWProbe
                 exclusive=new Mutex(true,"WoWProbe-QuickCombat",out owner);if(!owner)throw new InvalidOperationException("请先关闭自动打怪客户端，避免同时控制游戏。");
                 if(!GrindCli.PrepareFishingWindow(focusOnStart,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds))throw new InvalidOperationException("等待游戏前台；启用自动切回时，键鼠空闲"+settings.RetrySeconds+"秒后重试。当前前台："+Native.ForegroundDescription());
                 host=new FishingNativeHost(settings.Fishing.Calibration,()=>stopping,()=>clock.ElapsedMilliseconds,Report);
-                var first=host.Read();if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();ValidateWorld(first);activity=new FishingActivityClock(settings,clock.ElapsedMilliseconds);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
+                activity=new FishingActivityClock(settings,clock.ElapsedMilliseconds);
+                var first=FishingConnectionRecovery.ReadInitial(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();ValidateWorld(first);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
                 splash=new FishingSplashDetector(settings.SplashSensitivity);if(settings.ChatAtLap)phrases=new FishingPhrases(Path.Combine(directory,"assets","fishing","chat-phrases.txt"));
                 if(settings.UseAudio){sound=new FishingSoundDetector(Path.Combine(directory,"assets","fishing"));audio=new WindowsFishingAudioCapture((samples,rate,end,broken)=>{if(broken){sound.Reset();return;}double energy=0;foreach(float v in samples)energy+=v*v;if(samples.Length>0&&energy/samples.Length>.00000001)Interlocked.Exchange(ref lastAudible,end);sound.Push(samples,rate,end);},()=>clock.ElapsedMilliseconds);try{audio.Start();}catch(Exception e){Report("声音监听不可用，使用水花图像："+e.Message);}}
                 if(settings.RequiresSocialFeedback())ObserveSocial(host.Social(first));
@@ -92,12 +93,22 @@ namespace WoWProbe
                     if(!session.IsActive){string reason=session.LastReason;CancelSession(reason);throw new InvalidOperationException(reason);}
                     var command=session.LastCommand;if(command!=null&&command.Action==FishingAction.None)Report(command.Reason);
                     host.Idle(60);
-                    }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted)throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
+                    }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted)throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
                 }
             }
             catch(OperationCanceledException){Report("钓鱼已停止。");}
             catch(Exception e){Retryable=!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report("钓鱼暂停："+e.Message);}
             finally{if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;if(audio!=null)audio.Dispose();if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
+        }
+        bool RecoverConnection()
+        {
+            try{
+                CancelSession("核对是否连接中断。");OperationObservation online;
+                if(!FishingConnectionRecovery.TryResume(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds,out online))return false;
+                ValidateWorld(online);auxiliary.Clear();recovery=null;travel=null;
+                if(!online.Farm.PlayerDead&&!online.Farm.PlayerGhost){if(vendor!=null)vendor=new QuickVendorEngine(vendor.Checkpoint,online);else BeginTravel(online.Farm,picker.Segment);}
+                Report("连接已恢复，沿原钓点/未完成的售卖流程继续。");return true;
+            }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted||!FishingFocusRecovery.Transient(ex.Message))throw;SuspendInput("连接恢复时输入条件变化："+ex.Message);return true;}
         }
         void SuspendInput(string cause)
         {CancelSession(cause+"，释放本轮按键。");if(!focusRecovery.Waiting)log("暂停输入诊断："+cause+"；当前前台："+Native.ForegroundDescription());focusRecovery.Suspend();Report("等待恢复："+cause+"；任务仍保留。"+(settings.AutoRetry&&settings.ReturnFocusWhenIdle?"键鼠空闲"+settings.RetrySeconds+"秒后自动切回游戏；":"请切回游戏；")+"前台稳定且按键松开后继续，停止/F12结束任务。");}

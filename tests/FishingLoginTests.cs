@@ -11,6 +11,37 @@ class FishingLoginTests
     static FishingLoginFrame F(bool world,params string[] lines){var f=new FishingLoginFrame{Foreground=true,Released=true,World=world,ReadyWorld=world,CanLogout=world,Sequence=1};var all=new List<QuickScreenText>();foreach(var t in lines)all.Add(L(t));f.Lines=all.ToArray();return f;}
     static int Main()
     {
+        Test("disconnect error code from both supplied screenshots accepts only confirmed OK",()=>{
+            Check(FishingLoginScreen.Disconnected(new[]{L("0 从 服 ． 一 务 一 器 断 开 一 0 ． （ w OW 51900319"),L("确 定")}));
+            Check(FishingLoginScreen.Disconnected(new[]{L("已从服务器断开。(WOW51900319)"),L("确定")}));
+            Check(!FishingLoginScreen.Disconnected(new[]{L("确定")})&&!FishingLoginScreen.Disconnected(new[]{L("WOW51900319"),L("确定"),L("确定",200)}));
+        });
+        Test("reconnect requires the login screen anchors and never matches a lone chat word",()=>{
+            Check(FishingLoginScreen.Reconnect(new[]{L("重 新 连 接"),L("登 出"),L("创 建 账 号")}));
+            Check(!FishingLoginScreen.Reconnect(new[]{L("重新连接")}));Check(!FishingLoginScreen.OfflineScreen(new[]{L("确定")}));
+        });
+        Test("disconnect popup is acknowledged before the reconnect button behind it",()=>{
+            var c=Clock();c.Phase="Login";var flow=new FishingLoginFlow(c);var f=F(false,"WOW51900319","确定","重新连接","登出","创建账号");Check(flow.Step(f,0).Action==FishingLoginAction.Disconnect);
+        });
+        Test("reconnect waits five seconds and requires actual character selection before Enter",()=>{
+            var c=Clock();c.Phase="Login";var flow=new FishingLoginFlow(c);var reconnect=flow.Step(F(false,"重新连接","登出","创建账号"),0);Check(reconnect.Action==FishingLoginAction.Reconnect);flow.Sent(reconnect,0);
+            Check(flow.Step(F(false,"创建角色","进入游戏"),4999).Action==FishingLoginAction.Wait);
+            Check(flow.Step(F(false),5000).Action==FishingLoginAction.Wait);
+            Check(flow.Step(F(false,"创建角色","进入游戏"),5001).Action==FishingLoginAction.Enter);
+        });
+        Test("a slow reconnect is not clicked repeatedly and remains retryable after thirty seconds",()=>{
+            var c=Clock();c.Phase="Login";var flow=new FishingLoginFlow(c);var f=F(false,"重新连接","登出","创建账号");flow.Sent(flow.Step(f,0),0);Check(flow.Step(f,5000).Action==FishingLoginAction.Wait&&flow.Step(f,29999).Action==FishingLoginAction.Wait);Check(flow.Step(f,30000).Action==FishingLoginAction.Reconnect);
+        });
+        Test("startup without addon panels recovers OK reconnect Enter Ignore then reads world",()=>{
+            var c=Clock();c.Phase="Online";var h=new Fake("Disconnected");var result=FishingConnectionRecovery.ReadInitial(h,c,()=>h.Now,()=>false,s=>{},false,15);
+            Check(result.Fresh&&h.Refreshes==1&&c.Phase=="Online"&&String.Join(",",h.Actions.ToArray())=="OK,Reconnect,Enter,Ignore"&&h.EnterAt>=h.ReconnectAt+5000&&h.Now<30000);
+        });
+        Test("connection recovery preserves the planned offline deadline before reconnecting",()=>{
+            var c=Clock();c.OfflineConfirmed(0);var h=new Fake("Disconnected");OperationObservation result;Check(FishingConnectionRecovery.TryResume(h,c,()=>h.Now,()=>false,s=>{},false,15,out result));Check(h.ReconnectAt>=36000&&h.Actions[0]=="OK");
+        });
+        Test("missing pixels on an unrecognized screen do not authorize reconnect or any key",()=>{
+            var c=Clock();c.Phase="Online";var h=new Fake("Unknown");bool rejected=false;try{FishingConnectionRecovery.ReadInitial(h,c,()=>h.Now,()=>false,s=>{},false,15);}catch(InvalidOperationException){rejected=true;}Check(rejected&&h.Actions.Count==0&&c.Phase=="Online");
+        });
         Test("logout click owns twenty seconds with no repeated Escape or click",()=>{
             var clock=Clock();var flow=new FishingLoginFlow(clock);var menu=F(true,"返回游戏","登出");var action=flow.Step(menu,100);Check(action.Action==FishingLoginAction.Logout);flow.Sent(action,100);
             foreach(long time in new[]{101L,10100,20099})Check(flow.Step(menu,time).Action==FishingLoginAction.Wait&&clock.Phase=="Logout");
@@ -56,9 +87,12 @@ class FishingLoginTests
         Test("runner does not swallow emergency cancellation",()=>{var c=Clock();var h=new Fake{Cancel=true};bool rejected=false;try{new FishingLoginRunner(h,c,()=>h.Now,()=>false,s=>{}).Run();}catch(OperationCanceledException){rejected=true;}Check(rejected&&h.Actions.Count==0);});
         Console.WriteLine("Fishing login tests: "+passed+" passed, "+failed+" failed. Fake host and virtual time only.");return failed==0?0:1;
     }
-    sealed class Fake:IFishingLoginHost
+    sealed class Fake:IFishingWorldHost
     {
-        public long Now,LogoutAt=-1,EnterAt=-1,IgnoreAt;public int FocusAttempts;public bool Interrupt,Cancel;bool restored,thrown;int sequence;string stage="World";
+        public long Now,LogoutAt=-1,EnterAt=-1,ReconnectAt=-1,IgnoreAt;public int FocusAttempts,Refreshes;public bool Interrupt,Cancel;bool restored,thrown;int sequence;string stage;
+        public Fake(string initial="World"){stage=initial;}
+        public OperationObservation Read(){if(stage!="World")throw new InvalidOperationException("未找到配对的插件色块。");return FishingFixtures.Observation(FishingFixtures.Plan()).Game;}
+        public void RefreshWorld(){if(stage!="World")throw new Exception("Refresh before world");Refreshes++;}
         public readonly List<string> Actions=new List<string>();
         public bool Foreground{get{return !(Interrupt&&stage=="Countdown"&&!restored);}}public bool ModifiersReleased{get{return true;}}public bool InputFaulted{get{return false;}}
         public void CheckCancelled(){if(Cancel)throw new OperationCanceledException();if(Now>180000)throw new Exception("Fake login timed out");}
@@ -69,11 +103,12 @@ class FishingLoginTests
         public FishingLoginFrame ReadLoginFrame(){
             if(Interrupt&&stage=="Countdown"&&!thrown){thrown=true;throw new InvalidOperationException("菜单识别超时。");}
             if(stage=="Countdown"&&Now>=LogoutAt+20000)stage="Select";
+            if(stage=="Connecting"&&Now>=ReconnectAt+2000)stage="Select";
             if(stage=="Loading"&&Now>=EnterAt+1500)stage="Popup";
-            var f=stage=="Menu"?F(true,"返回游戏","登出"):stage=="Countdown"?F(true,"将在20秒后登出","取消"):stage=="Select"?F(false,"创建角色","进入游戏"):stage=="Loading"?F(false):stage=="Popup"?F(true,"插件出现Lua错误","忽略"):F(true);
+            var f=stage=="Disconnected"?F(false,"WOW51900319","确定","重新连接","登出","创建账号"):stage=="Reconnect"?F(false,"重新连接","登出","创建账号"):stage=="Connecting"||stage=="Unknown"?F(false):stage=="Menu"?F(true,"返回游戏","登出"):stage=="Countdown"?F(true,"将在20秒后登出","取消"):stage=="Select"?F(false,"创建角色","进入游戏"):stage=="Loading"?F(false):stage=="Popup"?F(true,"插件出现Lua错误","忽略"):F(true);
             f.Sequence=++sequence;if(stage=="Popup")f.ReadyWorld=false;return f;
         }
         public void MenuKey(ushort key){Destination();if(key==27){Actions.Add("ESC");stage="Menu";}else if(key==13){Actions.Add("Enter");stage="Loading";EnterAt=Now;}else throw new Exception("Unexpected key");}
-        public void MenuClick(QuickScreenText button){Destination();if(button.Text=="登出"){Actions.Add("Logout");stage="Countdown";LogoutAt=Now;}else if(button.Text=="忽略"){Actions.Add("Ignore");stage="World";IgnoreAt=Now;}else throw new Exception("Unexpected button");}
+        public void MenuClick(QuickScreenText button){Destination();if(button.Text=="确定"){Actions.Add("OK");stage="Reconnect";}else if(button.Text=="重新连接"){Actions.Add("Reconnect");stage="Connecting";ReconnectAt=Now;}else if(button.Text=="登出"){Actions.Add("Logout");stage="Countdown";LogoutAt=Now;}else if(button.Text=="忽略"){Actions.Add("Ignore");stage="World";IgnoreAt=Now;}else throw new Exception("Unexpected button");}
     }
 }

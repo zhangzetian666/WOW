@@ -15,6 +15,13 @@ namespace WoWProbe
         internal static QuickScreenText[] FishingMenus(Func<bool> cancel){return MenuRead(Native.ClientBounds(target),cancel);}
         internal static void FishingForgetPanels(){located=false;heartbeat=new Heartbeat();}
         internal static bool FishingTryWorld(){return SessionObservation()!=null;}
+        internal static WindowInfo AttachFishingWindow()
+        {
+            var window=FindWowWindow();if(window==null)throw new InvalidOperationException("未找到魔兽世界窗口。");
+            Native.RequireInputIntegrity(window.ProcessId);target=window;client=Native.ClientBounds(window);located=false;heartbeat=new Heartbeat();input=null;lastOperations=null;return window;
+        }
+        internal static OperationObservation FishingReadWorld()
+        {if(!located)OpenTelemetry();ReadTelemetry();var value=ReadOperations();if(value==null)throw new InvalidOperationException("游戏状态暂不可读。");return value.Clone();}
         internal static bool PrepareFishingWindow(bool manual,bool autoReturn,int seconds)
         {
             var window=FindWowWindow();if(window==null)throw new InvalidOperationException("未找到魔兽世界窗口。");
@@ -25,13 +32,14 @@ namespace WoWProbe
         }
         internal static void FocusFishingWindow(WindowInfo window){if(Native.Matches(window))Activate(window.Handle);}
     }
-    public sealed class FishingNativeHost:IFishingLoginHost
+    public sealed class FishingNativeHost:IFishingWorldHost
     {
         readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
         readonly Action<string> report;public readonly WindowInfo Window;public readonly WindowsInputBackend Backend;
         public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report)
-        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.OpenTelemetry();Native.RequireInputIntegrity(Window.ProcessId);Backend=new WindowsInputBackend(Window,null);}
-        public OperationObservation Read(){GrindCli.ReadTelemetry();return GrindCli.ReadOperations().Clone();}
+        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new WindowsInputBackend(Window,null);}
+        public OperationObservation Read(){CheckCancelled();return GrindCli.FishingReadWorld();}
+        public void RefreshWorld(){CheckCancelled();GrindCli.OpenTelemetry();}
         public FishingSocialObservation Social(OperationObservation o)
         {var s=GrindCli.FishingSocial(o.Sequence);for(int i=0;i<2&&!s.Known;i++){Idle(30);o=Read();s=GrindCli.FishingSocial(o.Sequence);}return s;}
         public Bitmap Capture(){return GrindCli.FishingCapture();}
@@ -62,6 +70,7 @@ namespace WoWProbe
         public FishingLoginFrame ReadLoginFrame()
         {
             Destination();var frame=new FishingLoginFrame{Lines=ReadMenu(),Foreground=Foreground,Released=ModifiersReleased};
+            if(FishingLoginScreen.OfflineScreen(frame.Lines))return frame;
             frame.World=GrindCli.FishingTryWorld();if(frame.World){var o=Read();var f=o.Farm;frame.Sequence=o.Sequence;
                 frame.ReadyWorld=o.Fresh&&f.Fresh&&f.KnownCore&&o.CursorKnown&&o.CursorEmpty&&o.ConfirmationKnown&&!o.ConfirmationVisible&&o.IncomingResurrectionKnown&&!o.IncomingResurrection&&f.ChatOpenKnown&&!f.ChatOpen;
                 frame.CanLogout=frame.ReadyWorld&&!f.PlayerDead&&!f.PlayerGhost&&!f.InCombat&&!f.Casting&&!f.Channeling;}
@@ -126,7 +135,9 @@ namespace WoWProbe
         public static bool Contains(QuickScreenText[] lines,params string[] words)
         {foreach(var l in lines??new QuickScreenText[0])foreach(var w in words)if(Clean(l.Text).Contains(w))return true;return false;}
         public static bool Login(QuickScreenText[] l){return Contains(l,"账号","帐户","account","战网")&&Contains(l,"密码","password")&&Find(l,"登录","登入","登录游戏","log in","login")!=null;}
-        public static bool Disconnected(QuickScreenText[] l){return Contains(l,"断开连接","连接中断","disconnected","连接已断开")&&Find(l,"确定","确认","okay","ok")!=null;}
+        public static bool Disconnected(QuickScreenText[] l){return Contains(l,"断开连接","连接中断","disconnected","连接已断开","服务器断开","wow51900319")&&Find(l,"确定","确认","okay","ok")!=null;}
+        public static bool Reconnect(QuickScreenText[] l){return Find(l,"重新连接","reconnect")!=null&&Find(l,"登出","logout")!=null&&(Find(l,"创建账号","创建帐号","create account")!=null||Find(l,"菜单","menu")!=null);}
+        public static bool OfflineScreen(QuickScreenText[] l){return Disconnected(l)||Reconnect(l)||Login(l)||QuickMenuText.HasContext(l,true)&&QuickMenuText.Find(l,true)!=null;}
         public static bool Same(QuickScreenText a,QuickScreenText b){return a!=null&&b!=null&&Math.Abs(a.X-b.X)<=8&&Math.Abs(a.Y-b.Y)<=8&&Clean(a.Text)==Clean(b.Text);}
         public static bool LogoutCountdown(QuickScreenText[] lines)
         {return Find(lines,"取消","cancel")!=null&&Contains(lines,"登出","logout","loggingout")&&Contains(lines,"秒","second");}
