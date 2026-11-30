@@ -144,7 +144,7 @@ namespace WoWProbe
             Destination();bool clicked=false;
             var guard=new GrindInputGuard(Backend,()=>{CheckCancelled();var o=Read();var f=o.Farm;bool completed=clicked&&(command.Release?f.PlayerGhost:!f.PlayerDead&&!f.PlayerGhost&&f.Health>0);
                 if(!f.ChatOpenKnown||f.ChatOpen||f.InCombat||(!completed&&!QuickRecovery.Matches(command,o)))throw new InvalidOperationException("跑尸/复活输入状态发生变化。");return f;},clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
-            if(command.Action==QuickRecoveryAction.Key){ushort key=FishingRecoveryRoutes.Key(command.Key,keys);TimedPulse(guard,key,Timing.ForKey(key,command.Hold));return;}
+            if(command.Action==QuickRecoveryAction.Key){ushort key=FishingRecoveryRoutes.Key(command.Key,keys);TimedPulse(guard,key,command.PreciseMovement?Timing.PreciseNavigation(command.Hold):Timing.ForKey(key,command.Hold),null,command.PreciseMovement&&command.Key==QuickMovement.Forward?(Func<FarmObservation,bool>)(f=>CorpseArrival.At(f,command.DeathX,command.DeathY)):null);return;}
             if(command.Action!=QuickRecoveryAction.Click)return;var bounds=Native.ClientBounds(Window);var r=command.Region;var point=new Point(bounds.X+r.X+r.Width/2,bounds.Y+r.Y+r.Height/2);
             int hold=Timing.Tap();Backend.Plan(1,hold);guard.Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Mouse(right,up);if(!up)clicked=true;},hold);
         }

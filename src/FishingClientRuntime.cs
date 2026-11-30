@@ -194,14 +194,14 @@ namespace WoWProbe
             if(recovery==null){CancelSession("死亡/幽魂：暂停钓鱼并记录死亡点。");auxiliary.Clear();travel=null;vendor=null;var route=settings.CorpseRoute;
                 death=File.Exists(DeathPath)?FishingDeathCheckpoint.Load(DeathPath):null;
                 if(o.Farm.PlayerDead&&!o.Farm.PlayerGhost||death==null||!death.Matches(route,o.Farm)||o.CorpseKnown&&NavigationMath.Distance(death.X-o.CorpseX,death.Y-o.CorpseY,settings.Fishing.Calibration.AxisScale)>.005)death=FishingDeathCheckpoint.From(route,o);
-                death.Save(DeathPath);recovery=new QuickRecovery(route,settings.Fishing.Calibration,death.Death(),true,true,death.EndReached);
+                death.Save(DeathPath);recovery=new QuickRecovery(route,settings.Fishing.Calibration,death.Death(),true,true,death.EndReached,true);
                 Report("自动跑尸：死亡点("+(death.X*100).ToString("F3")+", "+(death.Y*100).ToString("F3")+")，先沿录制路线到终点，再去死亡点复活。");}
             var command=recovery.Step(o,now);if(recovery.RecordedEndReached&&!death.EndReached){death.EndReached=true;death.Save(DeathPath);Report("已到跑尸路线终点，接下来前往本轮死亡点。");}
             if(command.Action==QuickRecoveryAction.Stop)throw new InvalidOperationException(command.Reason);
             if(command.Action==QuickRecoveryAction.Complete){recovery=null;death=null;if(File.Exists(DeathPath))File.Delete(DeathPath);point=picker.Start(o.Farm);stay.Select(settings.StayInterval());
                 if(File.Exists(vendorPath))vendor=new QuickVendorEngine(QuickVendorCheckpoint.Load(vendorPath),o);else BeginTravel(o.Farm,picker.Segment);
                 Report("已由连续存活状态确认复活，返回钓点后继续钓鱼。");return;}
-            Report(command.Reason);if(command.Action==QuickRecoveryAction.Key||command.Action==QuickRecoveryAction.Click)host.RecoveryInput(command,settings.Fishing.Movement);
+            Report(command.Reason);if(command.Action==QuickRecoveryAction.Key||command.Action==QuickRecoveryAction.Click){host.RecoveryInput(command,settings.Fishing.Movement);recovery.ObserveInput(command,host.Backend.LastHoldMilliseconds);}
         }
         void BeginTravel(FarmObservation from,int previous)
         {

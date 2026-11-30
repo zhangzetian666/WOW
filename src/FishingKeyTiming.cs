@@ -12,6 +12,7 @@ namespace WoWProbe
         public bool MovementKey(ushort key){var m=settings.Fishing.Movement;return key==m.Forward||key==m.Backward||key==m.TurnLeft||key==m.TurnRight||key==m.StrafeLeft||key==m.StrafeRight||key==m.Jump;}
         public int Navigation(int milliseconds,int cap=5000){int low=Math.Max(20,(int)Math.Floor(milliseconds*.9)),high=Math.Min(cap,Math.Max(low+1,(int)Math.Ceiling(milliseconds*1.1)));low=Math.Min(low,high);return low+random(high-low+1);}
         public int ForKey(ushort key,int suggested){return MovementKey(key)?Navigation(suggested):Tap();}
+        public int PreciseNavigation(int milliseconds){int low=Math.Max(5,(int)Math.Floor(milliseconds*.9)),high=Math.Min(250,Math.Max(low,(int)Math.Ceiling(milliseconds*1.1)));return low+random(high-low+1);}
         public int ForFishing(FishingCommand command){return command.Purpose==FishingPurpose.RestoreFacing?Navigation(command.HoldMilliseconds,250):command.Purpose==FishingPurpose.Travel?Math.Max(60,Navigation(command.HoldMilliseconds,250)):Tap();}
         public static string Name(ushort key){return key==32?"Space":key==13?"Enter":key==27?"Esc":key==9?"Tab":key>=48&&key<=90?((char)key).ToString():"VK"+key;}
     }
