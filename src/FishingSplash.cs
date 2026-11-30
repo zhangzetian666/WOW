@@ -89,16 +89,16 @@ namespace WoWProbe
     }
     public sealed class FishingSocialObservation
     {
-        public int Sequence;public bool Known,ChatTypeKnown,Say,Whisper,BagsKnown,BagsOpen;public uint WhisperCount,SenderHash,ReplyTargetHash;
+        public int Sequence;public bool Known,ChatTypeKnown,Say,Whisper,BagsKnown,BagsOpen;public uint WhisperCount,SenderHash,ReplyTargetHash;public FishingEnvironment Environment=new FishingEnvironment();
         static uint U32(byte[] b,int i){return (uint)b[i]|(uint)b[i+1]<<8|(uint)b[i+2]<<16|(uint)b[i+3]<<24;}
         public static FishingSocialObservation Decode(byte[] b,int sequence)
         {
             if(b==null||b.Length!=128||b[0]!=87||b[1]!=70||b[2]!=49||b[3]!=1||b[4]+256*b[5]!=sequence)throw new FormatException("WF1帧头或序号无效。");
             int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}if(a!=b[126]||c!=b[127])throw new FormatException("WF1校验失败。");
             if(b[6]>1||b[7]!=0&&b[7]!=1&&b[7]!=3&&b[7]!=5||b[20]!=0&&b[20]!=1&&b[20]!=3)throw new FormatException("WF1状态位无效。");
-            for(int i=21;i<126;i++)if(b[i]!=0)throw new FormatException("WF1保留位无效。");
+            var environment=FishingEnvironment.Decode(b);
             var o=new FishingSocialObservation{Sequence=sequence,Known=b[6]==1,WhisperCount=U32(b,8),SenderHash=U32(b,12),ChatTypeKnown=(b[7]&1)!=0,Say=b[7]==3,Whisper=b[7]==5,ReplyTargetHash=U32(b,16),BagsKnown=(b[20]&1)!=0,BagsOpen=(b[20]&2)!=0};
-            if(o.WhisperCount!=0&&(!o.Known||o.SenderHash==0)||o.ReplyTargetHash!=0&&!o.Whisper)throw new FormatException("WF1身份字段不一致。");return o;
+            if(o.WhisperCount!=0&&(!o.Known||o.SenderHash==0)||o.ReplyTargetHash!=0&&!o.Whisper)throw new FormatException("WF1身份字段不一致。");o.Environment=environment;return o;
         }
     }
 }

@@ -940,6 +940,32 @@ test("WF1 leaves unavailable UI observations unknown",function()
     env.ChatEdit_GetActiveWindow=function()error("unavailable")end;env.IsBagOpen=function()error("unavailable")end
     local p=wp.BuildFishingPacket(wp.BuildPacket());eq(p[8],0);eq(p[21],0);eq(dword(p,8),0)
 end)
+test("WF1 records swimming breath environmental damage and death without input",function()
+    local env=environment();local wp=load(env);local chunk=assert(loadfile("addon/WoWProbe/Fishing.lua"));setfenv(chunk,env);chunk()
+    env.UnitGUID=function(unit)return unit=="player" and "Player-1" or "Creature-1" end
+    env.IsSwimming=function()return true end;env.IsSubmerged=function()return 1 end;env.IsFalling=function()return false end
+    env.GetMirrorTimerInfo=function(i)if i==1 then return "BREATH",12000,60000 else return "UNKNOWN" end end
+    env.GetMirrorTimerProgress=function(name)eq(name,"BREATH");return 12000 end
+    env.GetBindingAction=function(key)return key=="A" and "STRAFELEFT" or "STRAFERIGHT" end
+    wp.FishingEvent(nil,"COMBAT_LOG_EVENT_UNFILTERED",0,"ENVIRONMENTAL_DAMAGE",false,nil,nil,0,0,env.UnitGUID("player"),"player",0,0,"DROWNING",23)
+    wp.FishingEvent(nil,"PLAYER_DEAD")
+    local p=wp.BuildFishingPacket(wp.BuildPacket());eq(p[22],1);assert(has(p[23],1) and has(p[23],2) and has(p[23],8));eq(word(p,24),12);eq(dword(p,26),1);eq(p[31],4);eq(dword(p,31),23);eq(dword(p,41),1)
+    WoWProbeFishingDiagnosticsFixture=p
+end)
+test("WF1 unavailable or restricted water APIs stay unknown",function()
+    local env=environment();local wp=load(env);local chunk=assert(loadfile("addon/WoWProbe/Fishing.lua"));setfenv(chunk,env);chunk()
+    env.IsSwimming=function()error("restricted")end;env.IsSubmerged=function()error("restricted")end;env.GetMirrorTimerInfo=function()error("restricted")end
+    env.CombatLogGetCurrentEventInfo=function()error("restricted")end;wp.FishingEvent(nil,"COMBAT_LOG_EVENT_UNFILTERED")
+    local p=wp.BuildFishingPacket(wp.BuildPacket());assert(not has(p[23],1) and not has(p[23],2) and not has(p[23],8));eq(dword(p,26),0);eq(word(p,24),65535)
+end)
+test("WF1 ignores damage to others and bounds UTF8 damage source name",function()
+    local env=environment();local wp=load(env);local chunk=assert(loadfile("addon/WoWProbe/Fishing.lua"));setfenv(chunk,env);chunk()
+    env.UnitGUID=function(unit)return unit=="player" and "Player-1" or "Creature-1" end
+    wp.FishingEvent(nil,"COMBAT_LOG_EVENT_UNFILTERED",0,"SWING_DAMAGE",false,"Creature-9","鱼",0,0,"Creature-1","other",0,0,12)
+    eq(dword(wp.BuildFishingPacket(wp.BuildPacket()),26),0)
+    wp.FishingEvent(nil,"COMBAT_LOG_EVENT_UNFILTERED",0,"SWING_DAMAGE",false,"Creature-9",string.rep("鱼",30),0,0,env.UnitGUID("player"),"player",0,0,12)
+    local p=wp.BuildFishingPacket(wp.BuildPacket());eq(dword(p,26),1);eq(p[46],63);eq(p[31],1);eq(dword(p,31),12)
+end)
 for _, t in ipairs(tests) do
     local ok, message = pcall(t[2])
     if ok then passed = passed + 1; print("PASS " .. t[1])

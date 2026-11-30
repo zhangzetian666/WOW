@@ -38,7 +38,10 @@ namespace WoWProbe
         readonly Action<string> report;public readonly WindowInfo Window;public readonly WindowsInputBackend Backend;
         public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report)
         {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new WindowsInputBackend(Window,null);}
-        public OperationObservation Read(){CheckCancelled();return GrindCli.FishingReadWorld();}
+        public Action<OperationObservation> Observed;
+        public bool ReadingForInput{get;private set;}
+        public OperationObservation Read(){CheckCancelled();var o=GrindCli.FishingReadWorld();if(Observed!=null)Observed(o);return o;}
+        OperationObservation ReadForInput(){ReadingForInput=true;try{return Read();}finally{ReadingForInput=false;}}
         public void RefreshWorld(){CheckCancelled();GrindCli.OpenTelemetry();}
         public FishingSocialObservation Social(OperationObservation o)
         {var s=GrindCli.FishingSocial(o.Sequence);for(int i=0;i<2&&!s.Known;i++){Idle(30);o=Read();s=GrindCli.FishingSocial(o.Sequence);}return s;}
@@ -82,7 +85,7 @@ namespace WoWProbe
         GrindInputGuard Guard(Func<OperationObservation,bool> context,bool chat=false)
         {
             return new GrindInputGuard(Backend,()=>{
-                CheckCancelled();var o=Read();var f=o.Farm;
+                CheckCancelled();var o=ReadForInput();var f=o.Farm;
                 if(f.PlayerDead||f.PlayerGhost||f.InCombat||!f.ChatOpenKnown||(!chat&&f.ChatOpen))throw new InvalidOperationException("角色死亡、战斗或聊天状态改变，停止当前钓鱼动作。");
                 if(context!=null&&!context(o))throw new InvalidOperationException("钓鱼输入条件已改变。");return f;
             },clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
@@ -128,6 +131,8 @@ namespace WoWProbe
         {
             bool pressed=false;Destination();Guard(o=>pressed||!o.Farm.Casting&&!o.Farm.Channeling).Pulse(key,80,()=>{pressed=true;sent();});
         }
+        public void MovementPulse(ushort key,int hold,Func<OperationObservation,bool> context,Action sent)
+        {bool pressed=false;Destination();Guard(o=>key==32&&pressed||context(o)).Pulse(key,hold,()=>{pressed=true;sent();});}
         public void RecoveryInput(QuickRecoveryCommand command,RouteKeyBindings keys)
         {
             Destination();bool clicked=false;
