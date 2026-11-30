@@ -35,12 +35,14 @@ namespace WoWProbe
     public sealed class FishingNativeHost:IFishingWorldHost
     {
         readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
-        readonly Action<string> report;public readonly WindowInfo Window;public readonly WindowsInputBackend Backend;
-        public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report)
-        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new WindowsInputBackend(Window,null);}
+        readonly Action<string> report;public readonly WindowInfo Window;public readonly FishingAuditedInput Backend;public readonly FishingKeyTiming Timing;
+        public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report,FishingClientSettings settings=null)
+        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new FishingAuditedInput(new WindowsInputBackend(Window,null),clock,report);Timing=new FishingKeyTiming(settings??new FishingClientSettings());}
         public Action<OperationObservation> Observed;
+        public Action<string> Unavailable;public Action<FishingLoginFrame> LoginObserved;
         public bool ReadingForInput{get;private set;}
-        public OperationObservation Read(){CheckCancelled();var o=GrindCli.FishingReadWorld();if(Observed!=null)Observed(o);return o;}
+        public bool PollEnvironmentDuringInput{get;private set;}
+        public OperationObservation Read(){CheckCancelled();OperationObservation o;try{o=GrindCli.FishingReadWorld();}catch(InvalidOperationException e){if(Unavailable!=null)Unavailable(e.Message);throw;}if(Observed!=null)Observed(o);return o;}
         OperationObservation ReadForInput(){ReadingForInput=true;try{return Read();}finally{ReadingForInput=false;}}
         public void RefreshWorld(){CheckCancelled();GrindCli.OpenTelemetry();}
         public FishingSocialObservation Social(OperationObservation o)
@@ -73,11 +75,11 @@ namespace WoWProbe
         public FishingLoginFrame ReadLoginFrame()
         {
             Destination();var frame=new FishingLoginFrame{Lines=ReadMenu(),Foreground=Foreground,Released=ModifiersReleased};
-            if(FishingLoginScreen.OfflineScreen(frame.Lines))return frame;
+            if(FishingLoginScreen.OfflineScreen(frame.Lines)){if(LoginObserved!=null)LoginObserved(frame);return frame;}
             frame.World=GrindCli.FishingTryWorld();if(frame.World){var o=Read();var f=o.Farm;frame.Sequence=o.Sequence;
                 frame.ReadyWorld=o.Fresh&&f.Fresh&&f.KnownCore&&o.CursorKnown&&o.CursorEmpty&&o.ConfirmationKnown&&!o.ConfirmationVisible&&o.IncomingResurrectionKnown&&!o.IncomingResurrection&&f.ChatOpenKnown&&!f.ChatOpen;
                 frame.CanLogout=frame.ReadyWorld&&!f.PlayerDead&&!f.PlayerGhost&&!f.InCombat&&!f.Casting&&!f.Channeling;}
-            Destination();return frame;
+            Destination();if(LoginObserved!=null)LoginObserved(frame);return frame;
         }
         public void Idle(int ms){for(int n=0;n<ms;n+=50){CheckCancelled();Thread.Sleep(Math.Min(50,ms-n));}}
         public void Destination()
@@ -90,14 +92,18 @@ namespace WoWProbe
                 if(context!=null&&!context(o))throw new InvalidOperationException("钓鱼输入条件已改变。");return f;
             },clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
         }
-        public void Pulse(ushort key,int hold=80,Func<OperationObservation,bool> context=null,Func<FarmObservation,bool> releaseWhen=null)
-        {Destination();Guard(context).Pulse(key,hold,null,releaseWhen);}
+        public int Pulse(ushort key,int hold=80,Func<OperationObservation,bool> context=null,Func<FarmObservation,bool> releaseWhen=null)
+        {Destination();TimedPulse(Guard(context),key,Timing.ForKey(key,hold),null,releaseWhen);return Backend.LastHoldMilliseconds;}
+        void TimedPulse(GrindInputGuard guard,ushort key,int hold,Action sent=null,Func<FarmObservation,bool> release=null)
+        {Backend.Plan(key,hold);guard.Pulse(key,hold,sent,release);}
+        void Mouse(bool right,bool up){ushort key=right?(ushort)2:(ushort)1;Native.SendMouseButton(right,up);if(up)Backend.Released(key);else Backend.Pressed(key);}
+        void WaitMenuHold(int hold){long until=clock()+hold;while(clock()<until){Destination();long left=until-clock();if(left>0)Thread.Sleep((int)Math.Min(15,left));}}
         public void Click(Rectangle region,Func<OperationObservation,bool> context)
-        {Destination();var bounds=Native.ClientBounds(Window);var point=new Point(bounds.X+region.X+region.Width/2,bounds.Y+region.Y+region.Height/2);bool clicked=false;Guard(o=>clicked||context==null||context(o)).Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Native.SendMouseButton(right,up);if(!up)clicked=true;});}
+        {Destination();var bounds=Native.ClientBounds(Window);var point=new Point(bounds.X+region.X+region.Width/2,bounds.Y+region.Y+region.Height/2);bool clicked=false;int hold=Timing.Tap();Backend.Plan(1,hold);Guard(o=>clicked||context==null||context(o)).Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Mouse(right,up);if(!up)clicked=true;},hold);}
         public void MenuKey(ushort key)
-        {Destination();if(Backend.IsKeyAlreadyDown(key))throw new InvalidOperationException("用户正按住菜单键。");try{Backend.KeyDown(key);Thread.Sleep(80);}finally{Backend.KeyUp(key);}}
+        {Destination();if(Backend.IsKeyAlreadyDown(key))throw new InvalidOperationException("用户正按住菜单键。");int hold=Timing.Tap();Backend.Plan(key,hold);try{Backend.KeyDown(key);WaitMenuHold(hold);}finally{Backend.KeyUp(key);}}
         public void MenuClick(QuickScreenText text)
-        {Destination();var bounds=Native.ClientBounds(Window);if(bounds!=menuBounds)throw new InvalidOperationException("菜单识别期间窗口尺寸变化，等待重新识别。");var p=new Point(bounds.X+text.X+text.Width/2,bounds.Y+text.Y+text.Height/2);if(!bounds.Contains(p))throw new InvalidOperationException("菜单按钮超出游戏窗口。");if(Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("用户正按住鼠标。");Native.MoveMouse(p);Destination();try{Native.SendMouseButton(false,false);Thread.Sleep(80);}finally{Native.SendMouseButton(false,true);}}
+        {Destination();var bounds=Native.ClientBounds(Window);if(bounds!=menuBounds)throw new InvalidOperationException("菜单识别期间窗口尺寸变化，等待重新识别。");var p=new Point(bounds.X+text.X+text.Width/2,bounds.Y+text.Y+text.Height/2);if(!bounds.Contains(p))throw new InvalidOperationException("菜单按钮超出游戏窗口。");if(Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("用户正按住鼠标。");Native.MoveMouse(p);Destination();int hold=Timing.Tap();Backend.Plan(1,hold);try{Mouse(false,false);WaitMenuHold(hold);}finally{Mouse(false,true);}}
         public bool Chat(string message,bool whisper,uint expectedSender=0,uint expectedEvent=0,bool command=false)
         {
             Destination();var before=Read();if(before.Farm.ChatOpen||before.Farm.Casting||before.Farm.Channeling)throw new FishingChatDeferredException("已有聊天或施法，暂不自动聊天。");
@@ -112,16 +118,16 @@ namespace WoWProbe
             };
             bool owned=false;QuickScreenText sayLabel=null;
             var actions=new FishingChatActions{
-                Open=key=>{bool opened=false;Guard(o=>recipient(o)&&(opened||!o.Farm.ChatOpen&&!o.Farm.Casting&&!o.Farm.Channeling),true).Pulse(key,80,()=>{opened=true;owned=true;});Idle(250);},
+                Open=key=>{bool opened=false;TimedPulse(Guard(o=>recipient(o)&&(opened||!o.Farm.ChatOpen&&!o.Farm.Casting&&!o.Farm.Channeling),true),key,Timing.Tap(),()=>{opened=true;owned=true;});Idle(250);},
                 LocalSay=()=>{
                     var current=Read();if(!current.Farm.ChatOpen)return false;
                     var info=Social(current);if(info.ChatTypeKnown)return info.Say;
                     var label=FishingChatText.SayEditor(ReadMenu());if(label==null)return false;
                     bool same=sayLabel==null||FishingChatText.SameEditor(sayLabel,label);sayLabel=label;return same;
                 },
-                Type=text=>{var guard=Guard(edit,true);guard.TypeText(text,Native.SendUnicodeChar);guard.Ensure();},
-                Submit=()=>{bool submitted=false;Guard(o=>submitted||edit(o),true).Pulse(13,80,()=>submitted=true);owned=false;},
-                Cancel=()=>{if(owned&&Foreground&&!cancel())try{var o=Read();if(o.Farm.ChatOpen)Guard(null,true).Pulse(27,60);}catch{}}
+                Type=text=>{var guard=Guard(edit,true);guard.TypeText(text,ch=>{int hold=Timing.Tap();long at=-1;Native.SendUnicodeChar(ch,hold,guard.WaitForHeldCharacter,up=>{if(!up){at=clock();report("文字按键按下：U+"+((int)ch).ToString("X4")+" 计划="+(hold/1000.0).ToString("0.000")+"秒。");}else if(at>=0)report("文字按键松开：U+"+((int)ch).ToString("X4")+" 实际="+((clock()-at)/1000.0).ToString("0.000")+"秒。");});});guard.Ensure();},
+                Submit=()=>{bool submitted=false;TimedPulse(Guard(o=>submitted||edit(o),true),13,Timing.Tap(),()=>submitted=true);owned=false;},
+                Cancel=()=>{if(owned&&Foreground&&!cancel())try{var o=Read();if(o.Farm.ChatOpen)TimedPulse(Guard(null,true),27,Timing.Tap());}catch{}}
             };
             bool sent=FishingChatExchange.Send(message,whisper,command,actions);
             report(sent?(whisper?"已按R和回车回复新私信："+message:command?"已选择录制的商人目标。":"已按回车发送圈末普通说话："+message):"本圈交流跳过：未确认普通说话输入框；请先把游戏聊天频道切为普通说话。不会发到大脚世界或旧私信。");
@@ -129,18 +135,18 @@ namespace WoWProbe
         }
         public void AuxiliaryPulse(ushort key,Action sent)
         {
-            bool pressed=false;Destination();Guard(o=>pressed||!o.Farm.Casting&&!o.Farm.Channeling).Pulse(key,80,()=>{pressed=true;sent();});
+            bool pressed=false;Destination();TimedPulse(Guard(o=>pressed||!o.Farm.Casting&&!o.Farm.Channeling),key,Timing.Tap(),()=>{pressed=true;sent();});
         }
         public void MovementPulse(ushort key,int hold,Func<OperationObservation,bool> context,Action sent)
-        {bool pressed=false;Destination();Guard(o=>key==32&&pressed||context(o)).Pulse(key,hold,()=>{pressed=true;sent();});}
+        {bool pressed=false;Destination();PollEnvironmentDuringInput=key!=32&&hold>=500;try{TimedPulse(Guard(o=>key==32&&pressed||context(o)),key,hold,()=>{pressed=true;sent();});}finally{PollEnvironmentDuringInput=false;}}
         public void RecoveryInput(QuickRecoveryCommand command,RouteKeyBindings keys)
         {
             Destination();bool clicked=false;
             var guard=new GrindInputGuard(Backend,()=>{CheckCancelled();var o=Read();var f=o.Farm;bool completed=clicked&&(command.Release?f.PlayerGhost:!f.PlayerDead&&!f.PlayerGhost&&f.Health>0);
                 if(!f.ChatOpenKnown||f.ChatOpen||f.InCombat||(!completed&&!QuickRecovery.Matches(command,o)))throw new InvalidOperationException("跑尸/复活输入状态发生变化。");return f;},clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
-            if(command.Action==QuickRecoveryAction.Key){guard.Pulse(FishingRecoveryRoutes.Key(command.Key,keys),command.Hold);return;}
+            if(command.Action==QuickRecoveryAction.Key){ushort key=FishingRecoveryRoutes.Key(command.Key,keys);TimedPulse(guard,key,Timing.ForKey(key,command.Hold));return;}
             if(command.Action!=QuickRecoveryAction.Click)return;var bounds=Native.ClientBounds(Window);var r=command.Region;var point=new Point(bounds.X+r.X+r.Width/2,bounds.Y+r.Y+r.Height/2);
-            guard.Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Native.SendMouseButton(right,up);if(!up)clicked=true;});
+            int hold=Timing.Tap();Backend.Plan(1,hold);guard.Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Mouse(right,up);if(!up)clicked=true;},hold);
         }
     }
     public static class FishingLoginScreen

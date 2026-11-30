@@ -29,12 +29,14 @@ namespace WoWProbe
     public sealed class FishingDiagnosticJournal
     {
         readonly Action<string> log;FarmObservation previous;string state;long snapshotAt=-100000,moveAt=-100000,damageAt=-100000;double x,y;uint damage,death,whispers;bool haveDamage,haveWhispers;string damageText="";
+        long unreadableAt=-1;string screen;
         public FishingDiagnosticJournal(Action<string> log){this.log=log;}
         public static bool Valid(OperationObservation o){return o!=null&&o.Farm!=null&&o.Fresh&&o.Farm.Fresh&&o.Farm.KnownCore&&o.Farm.ReadFailures==0;}
         public static string Position(FarmObservation f){return String.Format(CultureInfo.InvariantCulture,"实际地图={0}/{1} 区域={2} 实际坐标=({3:F4},{4:F4}) 朝向={5:F3} 血量={6}",f.MapId,f.MapMode,(f.Zone??"").Replace('\n',' '),f.X*100,f.Y*100,f.Facing,f.Health<=100?f.Health+"%":"未知");}
         public void Observe(OperationObservation o,FishingEnvironment env,long now,string phase)
         {
             if(!Valid(o))return;var f=o.Farm;env=env??new FishingEnvironment();
+            if(unreadableAt>=0){log("状态读取恢复：中断持续="+((now-unreadableAt)/1000.0).ToString("0.0",CultureInfo.InvariantCulture)+"秒；"+Position(f));unreadableAt=-1;}
             string next=f.InCombat+":"+f.PlayerDead+":"+f.PlayerGhost+":"+f.MapId+":"+f.MapMode+":"+env.StateKey();
             bool changed=state!=next;bool hurt=previous!=null&&previous.Health<=100&&f.Health<=100&&f.Health<previous.Health;
             bool moved=previous!=null&&NavigationMath.Distance(f.X-x,f.Y-y,1)>.0001;
@@ -53,6 +55,13 @@ namespace WoWProbe
                 log("死亡观察："+Position(f)+"；"+env.WaterSummary()+"；最近存活采样="+(previous!=null&&!previous.PlayerDead&&!previous.PlayerGhost?Position(previous):"未知")+"；最近伤害="+(now-damageAt<=15000?damageText:"无近期可用记录")+"。最近伤害不等同于已确认致死原因。");
             }
             if(previous==null){x=f.X;y=f.Y;}previous=o.Clone().Farm;state=next;
+        }
+        public void ReadFailed(string reason,long now)
+        {if(unreadableAt>=0)return;unreadableAt=now;log("首次状态读取中断："+reason+"；最后有效采样="+(previous==null?"无":Position(previous))+"。读不到状态不等同于服务器掉线。");}
+        public void Login(FishingLoginFrame frame,string phase)
+        {
+            string value=FishingLoginScreen.Disconnected(frame.Lines)?"服务器断线弹窗":FishingLoginScreen.Reconnect(frame.Lines)?"重新连接页面":FishingLoginScreen.Login(frame.Lines)?"账号登录页面":QuickMenuText.HasContext(frame.Lines,true)&&QuickMenuText.Find(frame.Lines,true)!=null?"角色选择页面":frame.World?(frame.ReadyWorld?"游戏内/已就绪":"游戏内/尚未就绪"):"未识别/加载中";
+            if(value==screen)return;screen=value;log("连接画面变化："+value+"；当前流程="+phase+"。本条时间是首次识别该画面的时刻。");
         }
         public void Whisper(FishingSocialObservation info)
         {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -32,9 +32,10 @@ namespace WoWProbe
             try{
                 exclusive=new Mutex(true,"WoWProbe-QuickCombat",out owner);if(!owner)throw new InvalidOperationException("请先关闭自动打怪客户端，避免同时控制游戏。");
                 if(!GrindCli.PrepareFishingWindow(focusOnStart,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds))throw new InvalidOperationException("等待游戏前台；启用自动切回时，键鼠空闲"+settings.RetrySeconds+"秒后重试。当前前台："+Native.ForegroundDescription());
-                host=new FishingNativeHost(settings.Fishing.Calibration,()=>stopping,()=>clock.ElapsedMilliseconds,Report);
+                host=new FishingNativeHost(settings.Fishing.Calibration,()=>stopping,()=>clock.ElapsedMilliseconds,Report,settings);
                 host.Observed=ObserveDiagnostic;
-                log("运行配置：自动跑尸="+settings.AutoCorpse+" 跑尸点数="+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+" 收获活动="+settings.CatchMovementEnabled+" 每轮阈值="+catchMovement.Threshold+" 当前进度="+catchMovement.Progress+"；每10秒状态摘要，位置变化及伤害/死亡事件另记，日志轮转上限约10MB，不保存截图。");
+                host.Unavailable=reason=>journal.ReadFailed(reason,clock.ElapsedMilliseconds);host.LoginObserved=frame=>journal.Login(frame,activity==null?"启动":activity.Phase);
+                log("运行配置：自动跑尸="+settings.AutoCorpse+" 跑尸点数="+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+" 定时活动="+settings.CatchMovementEnabled+" 间隔="+settings.MoveMinutes.Min+"–"+settings.MoveMinutes.Max+"分钟，按键范围="+settings.KeyHoldRange.Min+"–"+settings.KeyHoldRange.Max+"秒"+"；每10秒状态摘要，位置变化及伤害/死亡事件另记，日志轮转上限约10MB，不保存截图。");
                 activity=new FishingActivityClock(settings,clock.ElapsedMilliseconds);
                 var first=FishingConnectionRecovery.ReadInitial(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();ValidateWorld(first);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
                 splash=new FishingSplashDetector(settings.SplashSensitivity);if(settings.ChatAtLap)phrases=new FishingPhrases(Path.Combine(directory,"assets","fishing","chat-phrases.txt"));
@@ -83,8 +84,8 @@ namespace WoWProbe
                         if(activity.BagDue(now)){CancelSession("执行到期背包查看。");auxiliary.Start(FishingAuxiliaryKind.Bag,66,(long)Math.Round(settings.BagOpenSeconds*1000));Report("准备按B查看背包，保持"+settings.BagOpenSeconds.ToString("0.0")+"秒后再按B。");continue;}
                         if(catchMovement.Due&&!o.LootWindowOpen&&o.LootWindowKnown){
                             string blocked=FishingCatchMovement.BlockReason(o,environment,now-environmentAt);
-                            if(blocked!=null){Report("本轮收获活动跳过："+blocked+"；继续钓鱼，重新抽取收获次数。");catchMovement.Complete();}
-                            else{CancelSession("已达到随机成功收获次数，准备左右移动及跳跃。");catchMovement.Start(now);moveHadInput=false;log("收获活动开始：已确认收获="+catchMovement.Progress+" 本轮阈值="+catchMovement.Threshold+" 空格次数="+catchMovement.JumpCount+"；"+FishingDiagnosticJournal.Position(o.Farm));continue;}
+                            if(blocked!=null){Report("本轮定时活动跳过："+blocked+"；继续钓鱼，重新抽取活动间隔。");catchMovement.Complete();}
+                            else{CancelSession("随机活动间隔已到，准备左右移动及两次跳跃。");catchMovement.Start(now);moveHadInput=false;log("活动开始：随机时间间隔已到，累计成功收获="+catchMovement.Progress+" 空格次数="+catchMovement.JumpCount+"；"+FishingDiagnosticJournal.Position(o.Farm));continue;}
                         }
                         if(settings.RandomSpots&&arrived>=0&&(stay.Due(now)||settings.ChangeAfterCatch&&seenSessionCatches>0))
                         {CancelSession("本钓点驻留结束，沿连线换点。");int previous=picker.Segment;point=picker.Next();stay.Select(settings.StayInterval());BeginTravel(o.Farm,previous);continue;}
@@ -112,8 +113,8 @@ namespace WoWProbe
         void ObserveDiagnostic(OperationObservation o)
         {
             long now=clock.ElapsedMilliseconds;
-            if(!FishingDiagnosticJournal.Valid(o)){if(now-lastUnknown>=10000){lastUnknown=now;log("状态记录：实际坐标/血量/死亡状态暂不可读，不使用目标钓点代替实际位置。");}return;}
-            if(now>=nextEnvironment&&!host.ReadingForInput){nextEnvironment=now+1000;var info=GrindCli.FishingSocial(o.Sequence);journal.Whisper(info);if(info.Environment.Available){environment=info.Environment;environmentAt=now;}}
+            if(!FishingDiagnosticJournal.Valid(o)){journal.ReadFailed("角色核心状态未知或过期",now);if(now-lastUnknown>=10000){lastUnknown=now;log("状态记录：实际坐标/血量/死亡状态暂不可读，不使用目标钓点代替实际位置。");}return;}
+            if(now>=nextEnvironment&&(!host.ReadingForInput||host.PollEnvironmentDuringInput)){nextEnvironment=now+1000;var info=GrindCli.FishingSocial(o.Sequence);journal.Whisper(info);if(info.Environment.Available){environment=info.Environment;environmentAt=now;}}
             journal.Observe(o,now-environmentAt<=2000?environment:null,now,recovery!=null?"跑尸":vendor!=null?"售卖":catchMovement.Active?"收获活动":travel!=null?"前往钓点":activity!=null&&activity.Phase!="Online"?"上下线/"+activity.Phase:session==null?"准备":session.EngineStatus);
         }
         void TickCatchMovement(OperationObservation o,long now)
@@ -122,7 +123,7 @@ namespace WoWProbe
             // A jump may still be landing. Wait, without issuing any additional key.
             if(environment.Falling&&now-environmentAt<=2000&&now<catchMovement.LandingDeadline){Report("收获活动：等待本次跳跃落地。");return;}
             if(blocked!=null){log("收获活动中断："+blocked+"；"+FishingDiagnosticJournal.Position(o.Farm));catchMovement.Complete();if(moveHadInput&&FishingDiagnosticJournal.Valid(o)&&!o.Farm.InCombat&&!o.Farm.PlayerDead&&!o.Farm.PlayerGhost)BeginTravel(o.Farm,picker.Segment);return;}
-            if(catchMovement.Finished(now)){catchMovement.Complete();log("收获活动完成："+FishingDiagnosticJournal.Position(o.Farm)+"；下一轮成功收获阈值="+catchMovement.Threshold);BeginTravel(o.Farm,picker.Segment);return;}
+            if(catchMovement.Finished(now)){catchMovement.Complete();log("收获活动完成："+FishingDiagnosticJournal.Position(o.Farm)+"；已重新抽取下一轮随机活动间隔。");BeginTravel(o.Farm,picker.Segment);return;}
             ushort key=catchMovement.Key(now);if(key==0)return;int hold=catchMovement.Hold(key);
             host.MovementPulse(key,hold,x=>FishingCatchMovement.BlockReason(x,environment,clock.ElapsedMilliseconds-environmentAt)==null,()=>{moveHadInput=true;catchMovement.Sent(clock.ElapsedMilliseconds+hold);log("收获活动按键已发送："+(key==32?"空格":((char)key).ToString())+" 持续="+hold+"毫秒；按键前"+FishingDiagnosticJournal.Position(o.Farm));});
             var after=host.Read();if(FishingDiagnosticJournal.Valid(after))log("收获活动按键后："+FishingDiagnosticJournal.Position(after.Farm));
@@ -222,13 +223,13 @@ namespace WoWProbe
             else if(action.Action==NavigationAction.TurnLeft||action.Action==NavigationAction.TurnRight){double bearing=Math.Atan2((target.X-f.X)*cal.AxisScale,-(target.Y-f.Y));double delta=NavigationMath.Normalize(bearing-NavigationMath.Normalize(cal.FacingSign*f.Facing+cal.FacingOffset));hold=FishingTravelPolicy.FacingHold(delta,cal.TurnRadiansPerSecond);}
             Report(String.Format(System.Globalization.CultureInfo.InvariantCulture,"接近钓点：{0} {1}ms，当前位置({2:F3},{3:F3}) → 路点({4:F3},{5:F3})，距离{6:F3}坐标点。",action.Action,hold,f.X*100,f.Y*100,target.X*100,target.Y*100,distance*100));
             if(action.Action==NavigationAction.Forward){forwardAnchor=f;forwardHold=hold;}
-            host.Pulse(settings.Fishing.Movement.For(action.Action),hold,x=>!x.Farm.Casting&&!x.Farm.Channeling,release);
+            int actual=host.Pulse(settings.Fishing.Movement.For(action.Action),hold,x=>!x.Farm.Casting&&!x.Farm.Channeling,release);if(action.Action==NavigationAction.Forward)forwardHold=actual;
         }
         void PrepareSession(OperationObservation o,long now)
         {
             var plan=settings.At(point);plan.Settings.BindingsConfirmed=plan.Settings.AutoLootConfirmed=plan.Settings.AudioConfirmed=true;plan.Calibration.Confirmed=true;
             castStarted=-1;nextFrame=0;lastSignalReport=-1;lastSignalNotice=lastLootNotice=-10000;splash.Reset();if(sound!=null)sound.Reset();seenSessionCasts=seenSessionReels=seenSessionCatches=0;UpdateObservation(o,now);
-            session=new FishingSession(host.Backend,()=>clock.ElapsedMilliseconds,()=>{lock(cacheGate)return cached==null?null:cached.Clone();},message=>{if(message.StartsWith("Fishing pulse"))Report(message);},fishingSafety);session.Start(plan);
+            session=new FishingSession(host.Backend,()=>clock.ElapsedMilliseconds,()=>{lock(cacheGate)return cached==null?null:cached.Clone();},message=>{if(message.StartsWith("Fishing pulse"))Report(message);},fishingSafety,host.Timing.ForFishing,host.Backend.Plan);session.Start(plan);
         }
         void UpdateObservation(OperationObservation o,long now)
         {
@@ -245,7 +246,7 @@ namespace WoWProbe
             lock(cacheGate)cached=observation;
         }
         void CountSession()
-        {if(session==null)return;if(session.Casts>seenSessionCasts){countedCasts+=session.Casts-seenSessionCasts;seenSessionCasts=session.Casts;castStarted=clock.ElapsedMilliseconds;}if(session.Reels>seenSessionReels){countedReels+=session.Reels-seenSessionReels;seenSessionReels=session.Reels;}if(session.ConfirmedCatches>seenSessionCatches){int added=session.ConfirmedCatches-seenSessionCatches;countedCatches+=added;catchMovement.ConfirmCatches(added);seenSessionCatches=session.ConfirmedCatches;Report("已由拾取反馈确认收获，累计"+countedCatches+"次。"+(settings.CatchMovementEnabled?" 收获活动进度="+catchMovement.Progress+"/"+catchMovement.Threshold:""));}}
+        {if(session==null)return;if(session.Casts>seenSessionCasts){countedCasts+=session.Casts-seenSessionCasts;seenSessionCasts=session.Casts;castStarted=clock.ElapsedMilliseconds;}if(session.Reels>seenSessionReels){countedReels+=session.Reels-seenSessionReels;seenSessionReels=session.Reels;}if(session.ConfirmedCatches>seenSessionCatches){int added=session.ConfirmedCatches-seenSessionCatches;countedCatches+=added;catchMovement.ConfirmCatches(added);seenSessionCatches=session.ConfirmedCatches;Report("已由拾取反馈确认收获，累计"+countedCatches+"次。"+(settings.CatchMovementEnabled&&!settings.MoveOnTimer?" 收获活动进度="+catchMovement.Progress+"/"+catchMovement.Threshold:""));}}
         void CancelSession(string reason){if(session==null)return;CountSession();session.Stop(reason);session=null;castStarted=-1;}
         void TickVendor(OperationObservation o,long now,string checkpoint)
         {

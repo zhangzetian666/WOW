@@ -31,6 +31,8 @@ namespace WoWProbe
         }
         public void Wait(int milliseconds)
         {if(milliseconds<0||milliseconds>60000)throw new ArgumentOutOfRangeException("milliseconds");Ensure();for(int left=milliseconds;left>0;){int slice=Math.Min(25,left);wait(slice);left-=slice;Ensure();}}
+        public void WaitForHeldCharacter(int milliseconds)
+        {if(milliseconds<1||milliseconds>600)throw new ArgumentOutOfRangeException("milliseconds");HoldUntil(checked(clock()+milliseconds),null);}
         public void Pulse(ushort key,int milliseconds,Action afterKeyDown=null,Func<FarmObservation,bool> releaseWhen=null)
         {
             if(milliseconds<1||milliseconds>5000)throw new ArgumentOutOfRangeException("milliseconds");Ensure();
@@ -54,12 +56,13 @@ namespace WoWProbe
         }
         public void TypeText(string text,Action<char> send)
         {if(text==null||send==null)throw new ArgumentNullException("text input");foreach(char ch in text){Ensure();try{send(ch);}catch(Exception ex){safety.Fail("CLI text input failed: "+ex.Message);Stop("CLI text input failed: "+ex.Message);}Ensure();}}
-        public void Click(Point point,bool right,Func<Point,bool> allowed,Action<Point> move,Action<bool,bool> button)
+        public void Click(Point point,bool right,Func<Point,bool> allowed,Action<Point> move,Action<bool,bool> button,int holdMilliseconds=70)
         {
+            if(holdMilliseconds<1||holdMilliseconds>600)throw new ArgumentOutOfRangeException("holdMilliseconds");
             if(allowed==null||move==null||button==null)throw new ArgumentNullException("mouse input");Ensure();if(!allowed(point))Stop("CLI click lies outside the current client.");
             try{move(point);}catch(Exception ex){safety.Fail("CLI cursor movement failed: "+ex.Message);Stop("CLI cursor movement failed: "+ex.Message);}Ensure();if(!allowed(point))Stop("CLI client bounds changed before click.");Ensure();
             bool owned=false;
-            try{owned=true;try{button(right,false);}catch(Exception ex){safety.Fail("CLI mouse down failed: "+ex.Message);Stop("CLI mouse down failed: "+ex.Message);}Wait(70);}
+            try{owned=true;try{button(right,false);}catch(Exception ex){safety.Fail("CLI mouse down failed: "+ex.Message);Stop("CLI mouse down failed: "+ex.Message);}Wait(holdMilliseconds);}
             finally{if(owned)try{button(right,true);}catch(Exception ex){safety.Fail("CLI mouse release failed: "+ex.Message);Stop("CLI mouse release failed: "+ex.Message);}}
         }
     }

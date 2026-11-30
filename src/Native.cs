@@ -37,6 +37,8 @@ namespace WoWProbe
         }
         public void SendUnicode(char ch)
         {try{sendUnicode(ch,false);}finally{sendUnicode(ch,true);}wait(25);}
+        public void SendUnicode(char ch,int holdMilliseconds,Action<int> waiting,Action<bool> observed=null)
+        {if(holdMilliseconds<1||holdMilliseconds>600||waiting==null)throw new ArgumentOutOfRangeException("holdMilliseconds");try{sendUnicode(ch,false);if(observed!=null)observed(false);waiting(holdMilliseconds);}finally{sendUnicode(ch,true);if(observed!=null)observed(true);}}
     }
 
     public sealed class WindowInfo
@@ -209,6 +211,7 @@ namespace WoWProbe
         {
             characterInput.SendUnicode(ch);
         }
+        public static void SendUnicodeChar(char ch,int holdMilliseconds,Action<int> waiting,Action<bool> observed=null){characterInput.SendUnicode(ch,holdMilliseconds,waiting,observed);}
         static void SendUnicodeEvent(char ch,bool up)
         {
             var input=new INPUT{Type=1,Data=new INPUTUNION{Keyboard=new KEYBDINPUT{Key=0,Scan=(ushort)ch,Flags=KEYEVENTF_UNICODE|(up?KEYEVENTF_KEYUP:0),Extra=UIntPtr.Zero}}};

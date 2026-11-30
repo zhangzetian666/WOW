@@ -6,9 +6,10 @@ namespace WoWProbe
     public sealed class FishingSession
     {
         readonly object gate=new object();readonly IInputBackend backend;readonly Func<long> clock;readonly Func<FishingObservation> reader;readonly Action<string> log;readonly InputFailureLatch safety;
+        readonly Func<FishingCommand,int> holdTime;readonly Action<ushort,int> planned;
         FishingPlan plan;FishingEngine engine;FishingCommand command;bool running,armed,holding,ownsKey,waiting,ticking,starting,faulted;ushort key;int releasedSequence;long due,releaseAt,lastTime,generation,castDeadline=-1;string status="Idle",reason="";
-        public FishingSession(IInputBackend backend,Func<long> clock,Func<FishingObservation> reader,Action<string> log,InputFailureLatch safety)
-        {if(backend==null||clock==null||reader==null||safety==null)throw new ArgumentNullException("fishing session dependencies");this.backend=backend;this.clock=clock;this.reader=reader;this.log=log;this.safety=safety;}
+        public FishingSession(IInputBackend backend,Func<long> clock,Func<FishingObservation> reader,Action<string> log,InputFailureLatch safety,Func<FishingCommand,int> holdTime=null,Action<ushort,int> planned=null)
+        {if(backend==null||clock==null||reader==null||safety==null)throw new ArgumentNullException("fishing session dependencies");this.backend=backend;this.clock=clock;this.reader=reader;this.log=log;this.safety=safety;this.holdTime=holdTime;this.planned=planned;}
         public bool IsActive{get{lock(gate)return running;}}public bool IsHolding{get{lock(gate)return holding;}}public string Status{get{lock(gate)return status;}}public string LastReason{get{lock(gate)return reason;}}public string EngineStatus{get{lock(gate)return engine==null?"Idle":engine.Status;}}
         public FishingCheckpoint CurrentCheckpoint{get{lock(gate)return engine==null?null:engine.CurrentCheckpoint;}}
         public int Casts{get{lock(gate)return engine==null?0:engine.Casts;}}public int Reels{get{lock(gate)return engine==null?0:engine.Reels;}}public int ConfirmedCatches{get{lock(gate)return engine==null?0:engine.ConfirmedCatches;}}public int VendorVisits{get{lock(gate)return engine==null?0:engine.VendorVisits;}}
@@ -49,7 +50,8 @@ namespace WoWProbe
                     if(waiting&&o.Game.Sequence==releasedSequence)return;waiting=false;
                     var next=engine.Step(o,now);command=next;if(next.Action==FishingAction.Stop){StopCore(next.Reason);return;}if(next.Action==FishingAction.Completed){running=false;status="Completed";reason=next.Reason;return;}
                     if(next.Action==FishingAction.None){status="WaitingForFrame";reason=next.Reason;return;}
-                    if(next.Action!=FishingAction.Key||next.HoldMilliseconds<(next.Purpose==FishingPurpose.RestoreFacing?20:60)||next.HoldMilliseconds>250)throw new InvalidOperationException("Unbounded or non-keyboard fishing command rejected.");
+                    if(holdTime!=null&&next.Action==FishingAction.Key)next.HoldMilliseconds=holdTime(next);
+                    if(next.Action!=FishingAction.Key||next.HoldMilliseconds<(next.Purpose==FishingPurpose.RestoreFacing?20:60)||next.HoldMilliseconds>(holdTime==null?250:600))throw new InvalidOperationException("Unbounded or non-keyboard fishing command rejected.");
                     if(next.Purpose==FishingPurpose.Cast)castDeadline=checked(now+plan.Settings.CastTimeoutMs);
                     WriteLog("Fishing pulse "+next.Purpose+" VK="+next.Key+" "+next.HoldMilliseconds+"ms");if(!Continue(ticket))return;
                     if(!ReadCurrent(ticket,out o,out now))return;problem=GlobalProblem(plan,o,now)??CommandProblem(o,next,true,now);if(problem!=null){StopCore(problem);return;}
@@ -57,7 +59,7 @@ namespace WoWProbe
                     bool down=backend.IsKeyAlreadyDown(next.Key);if(!Continue(ticket))return;if(down){StopCore("The user is already holding this fishing key.");return;}
                     long press;if(!ReadCurrent(ticket,out o,out press))return;problem=GlobalProblem(plan,o,press)??CommandProblem(o,next,true,press);if(problem!=null){StopCore(problem);return;}
                     if(!ModifiersReleased(ticket))return;
-                    long deadline=checked(press+next.HoldMilliseconds);lastTime=press;key=next.Key;ownsKey=holding=true;releaseAt=deadline;status="Holding";reason=next.Reason;backend.KeyDown(key);
+                    long deadline=checked(press+next.HoldMilliseconds);lastTime=press;key=next.Key;ownsKey=holding=true;releaseAt=deadline;status="Holding";reason=next.Reason;if(planned!=null)planned(key,next.HoldMilliseconds);backend.KeyDown(key);
                 }catch(Exception ex){Fault(ex);}finally{ticking=false;}
             }
         }
@@ -82,6 +84,7 @@ namespace WoWProbe
             if(c==null)return null;var g=o.Game;var f=g.Farm;
             if(c.Purpose==FishingPurpose.Reel&&!o.SignalReady)return "Fishing audio became unavailable during reel input.";
             if(c.Purpose==FishingPurpose.Reel&&before&&(castDeadline<0||now>=castDeadline))return "The authorized fishing cast window elapsed before reel input.";
+            if(holdTime!=null&&c.Purpose==FishingPurpose.Reel&&before&&now+c.HoldMilliseconds>=castDeadline)return "The authorized fishing cast window cannot fit the selected reel hold.";
             if(c.Purpose==FishingPurpose.Reel&&before&&(c.ExpectedBiteAtMs<0||o.LastBiteAtMs!=c.ExpectedBiteAtMs||!NavigationMath.InRange(o.BiteConfidence,.70,1)||now<o.LastBiteAtMs||now-o.LastBiteAtMs>900+plan.Settings.ReelDelayMaxMs))return "The fishing bite candidate changed or became stale before reel input.";
             if((c.Purpose==FishingPurpose.Cast||c.Purpose==FishingPurpose.RestoreFacing)&&(NavigationMath.Distance(f.X-plan.Spot.X,f.Y-plan.Spot.Y,plan.Calibration.AxisScale)>plan.Spot.Tolerance))return "Fishing cast or facing input is allowed only at the recorded fishing spot.";
             if(c.Purpose==FishingPurpose.Cast&&before&&(Math.Abs(NavigationMath.Normalize(plan.Facing-f.Facing))>.12||f.Casting||f.Channeling))return "Fishing facing or the current cast changed before pending cast input.";
