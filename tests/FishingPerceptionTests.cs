@@ -21,6 +21,51 @@ class FishingPerceptionTests
     static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--replay"){try{return Replay(args[1],args[2]);}catch(Exception ex){Console.WriteLine("FISHING_REPLAY_FAILED "+ex.Message);return 1;}}
+        Test("diagnostic recording writes playable float WAV and correlated event offsets",delegate{
+            string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));string path;
+            try{using(var r=new FishingAudioRecording(dir,1000,42,null,2)){
+                path=r.WavePath;Assert(!File.Exists(path),"recorded without samples");
+                r.Push(new[]{.5f,-.5f,Single.NaN,Single.PositiveInfinity},16000,1001,false);r.Mark(1002,"cast");
+            }
+            using(var b=new BinaryReader(File.OpenRead(path))){Assert(new string(b.ReadChars(4))=="RIFF","header");Assert(b.ReadInt32()==52,"riff size");b.BaseStream.Position=24;Assert(b.ReadInt32()==16000,"rate");b.BaseStream.Position=40;Assert(b.ReadInt32()==16,"data size");Assert(b.ReadSingle()==.5f&&b.ReadSingle()==-.5f&&b.ReadSingle()==0&&b.ReadSingle()==0,"samples");}
+            Assert(File.ReadAllText(Path.ChangeExtension(path,"tsv")).Contains("1002\t4\tcast"),"event clock missing");
+            }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        });
+        Test("diagnostic recording caps duration and preserves discontinuity markers",delegate{
+            string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));
+            try{using(var r=new FishingAudioRecording(dir,0,42,null,1)){
+                r.Push(new float[16000],16000,1000,false);Assert(!r.Active,"duration not capped");
+                r.Push(new float[16000],16000,2000,false);Assert(new FileInfo(r.WavePath).Length==64044,"extra audio saved");
+            }
+            using(var r=new FishingAudioRecording(dir,0,42,null,1)){
+                r.Push(new float[160],16000,10,false);r.Push(new float[0],16000,20,true);r.Dispose();
+                Assert(File.ReadAllText(Path.ChangeExtension(r.WavePath,"tsv")).Contains("DISCONTINUITY"),"gap missing");
+            }}finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        });
+        Test("diagnostic rate changes stop recording without breaking capture",delegate{
+            string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));
+            try{using(var r=new FishingAudioRecording(dir,0,42,null,1)){
+                r.Push(new float[160],16000,10,false);r.Push(new float[480],48000,20,false);
+                Assert(!r.Active,"rate change not stopped");Assert(new FileInfo(r.WavePath).Length==684,"partial WAV not finalized");
+            }}finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        });
+        Test("diagnostic float audio preserves quiet samples and refuses full directory",delegate{
+            string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));
+            try{using(var r=new FishingAudioRecording(dir,0,42,null,1)){
+                r.Push(new[]{.000001f},16000,1,false);r.Dispose();using(var b=new BinaryReader(File.OpenRead(r.WavePath))){b.BaseStream.Position=44;Assert(b.ReadSingle()==.000001f,"quiet sample quantized away");}
+            }
+            using(var f=File.Create(Path.Combine(dir,"quota.bin")))f.SetLength(76L*1024*1024);
+            bool rejected=false;try{using(var r=new FishingAudioRecording(dir,0,42,null,1)){} }catch(IOException){rejected=true;}
+            Assert(rejected,"full recording directory accepted");
+            }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        });
+        Test("diagnostic recording deadline stops even without audio packets",delegate{
+            string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));
+            try{using(var r=new FishingAudioRecording(dir,0,42,null,1)){
+                var limit=System.Diagnostics.Stopwatch.StartNew();while(r.Active&&limit.ElapsedMilliseconds<3000)System.Threading.Thread.Sleep(20);
+                Assert(!r.Active,"silent capture never stopped");Assert(!File.Exists(r.WavePath),"fabricated audio");
+            }}finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        });
         Test("assisted bite requires fresh same-cast sound and tracked dip",delegate{
             var a=new FishingSoundSnapshot{CandidateAtMs=3000,CandidateConfidence=.70};
             Assert(FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,true,true),"valid pair rejected");

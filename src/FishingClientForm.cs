@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.27";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.28";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -60,11 +60,11 @@ namespace WoWProbe
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
             page=Page(tabs,"死亡跑尸");Check(page,"corpse","启用死亡后自动跑尸并返回钓点",settings.AutoCorpse);row=Row();row.Controls.Add(Button("开始录制跑尸路线",()=>BeginRecording(true)));row.Controls.Add(Button("结束并保存跑尸路线",EndRecording));cancelCorpseRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelCorpseRecording);row.Controls.Add(Button("继续上次跑尸录制",()=>ResumeRecording(true)));row.Controls.Add(Button("导入打怪跑尸路线",ImportCorpse));page.Controls.Add(row);page.Controls.Add(corpseLabel);
             Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。已记录死亡朝向时，复活前后均校准（角度容差约3.4度）；旧记录未记录朝向则不猜测。按钮提前出现不会提前复活，受阻不扩大误差。NPC与跑尸路线分别保存。");
-            page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
+            page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("录制游戏声音60秒",()=>{if(runtime==null)throw new InvalidOperationException("请先开始钓鱼并启用声音识别。");runtime.StartAudioRecording();}));row.Controls.Add(Button("结束诊断录音",()=>{if(runtime!=null)runtime.StopAudioRecording();}));page.Controls.Add(row);row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
             Check(page,"quadrants","启用田字格独立视觉阈值（按锁定的浮标所在区域选择）",settings.QuadrantThresholds);
             string[] quadrantNames={"A 左上","B 右上","C 左下","D 右下"};for(int i=0;i<4;i++)Number(page,"quadrant"+i,quadrantNames[i]+" 水花阈值",1.5m,10,settings.QuadrantSensitivity(i),1);
             Info(page,"选框按中线分为 A/B（上）及 C/D（下），分区模式须先锁定浮标，未锁定不把普通反光当作水花。阈值越高越保守。声画主判：声音至少0.700且0.8秒内有浮标下沉证据；声音≥0.800独立触发。关闭图像时使用上方手动声音阈值，默认0.6900；保存后下次开始生效。分区灵敏度建议4.8。声音仅需一次短水花，不需等待10秒素材。游戏音效须开启；仅采集当前游戏进程，无需虚拟声卡，需Windows 10内部版本20348或更新版本。");
-            Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不会保存截图或原始录音。");
+            Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不保存截图；仅手动点击诊断录音时保存最多60秒游戏声音。");
             Check(page,"chat","每完成全部钓点连线一圈，回车随机发一句普通说话",settings.ChatAtLap);Check(page,"whisper","自动回复新私信（首次电话回复，再次回复稍等）",settings.WhisperReply);
             Info(page,"普通说话：回车→随机话术→回车，不输入频道命令，不使用大脚。请先将游戏频道设为普通说话；发送前核对频道，其他频道本圈跳过。私信：已有WoWProbe识别新消息→R→固定回复→回车，核对收件人并去重；缺少反馈只暂缓私信，不阻止普通说话和钓鱼。配套插件0.5.20-fishing，更新后需/reload。");
             page=Page(tabs,"工作报告");row=Row();row.Controls.Add(new Label{Text="统计范围",AutoSize=true,Margin=new Padding(4,8,4,0)});foreach(int hours in new[]{3,6,8,12,24})reportHours.Items.Add(hours);reportHours.SelectedItem=6;row.Controls.Add(reportHours);row.Controls.Add(new Label{Text="小时",AutoSize=true,Margin=new Padding(4,8,4,0)});row.Controls.Add(Button("预览工作总结",PreviewWorkReport));row.Controls.Add(Button("导出工作总结",ExportWorkReport));page.Controls.Add(row);page.Controls.Add(reportPreview);
