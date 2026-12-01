@@ -10,7 +10,7 @@ namespace WoWProbe
     public sealed class FishingSoundSnapshot
     {
         public long LastBiteAtMs=-1,LastBagVoiceAtMs=-1;
-        public double BiteConfidence,BagVoiceConfidence,PeakBiteScore,CandidateConfidence; public long CandidateAtMs=-1;
+        public double BiteConfidence,BagVoiceConfidence,PeakBiteScore,CandidateConfidence; public long CandidateAtMs=-1,StrongBiteAtMs=-1; public double StrongBiteConfidence;
     }
     public sealed class FishingSoundDetector
     {
@@ -52,7 +52,7 @@ namespace WoWProbe
             for(int i=0;i<320;i++)taper[i]=.54-.46*Math.Cos(2*Math.PI*i/319);
             for(int i=0;i<16;i++){starts[i]=(int)Math.Ceiling(100*Math.Pow(78,i/16.0)*512/16000);ends[i]=(int)Math.Ceiling(100*Math.Pow(78,(i+1)/16.0)*512/16000);}
         }
-        public void BeginCast(){lock(gate){result.PeakBiteScore=0;result.CandidateAtMs=-1;result.CandidateConfidence=0;result.LastBiteAtMs=-1;result.BiteConfidence=0;history.Clear();}}
+        public void BeginCast(){lock(gate){result.PeakBiteScore=0;result.CandidateAtMs=-1;result.CandidateConfidence=0;result.LastBiteAtMs=-1;result.BiteConfidence=0;result.StrongBiteAtMs=-1;result.StrongBiteConfidence=0;history.Clear();}}
         public void Push(float[] mono,int sampleRate,long endedAtMs)
         {
             lock(gate)
@@ -104,9 +104,15 @@ namespace WoWProbe
                 if(variance<.0001)continue;double score=Math.Max(0,Math.Min(1,dot/(t.Norm*Math.Sqrt(variance))));
                 if(t.Bite){result.PeakBiteScore=Math.Max(result.PeakBiteScore,score);if(score>=.70){result.CandidateAtMs=(long)Math.Round(end);result.CandidateConfidence=score;}}
                 long at=(long)Math.Round(end-(t.SourceFrames-1)*10-20);if(at<0)continue;
-                if(t.Bite&&score>=biteThreshold&&(result.LastBiteAtMs<0||at-result.LastBiteAtMs>=1000)){result.LastBiteAtMs=at;result.BiteConfidence=score;}
+                if(t.Bite)RecordBite(result,score,at,biteThreshold);
                 if(!t.Bite&&score>=voiceThreshold&&(result.LastBagVoiceAtMs<0||at-result.LastBagVoiceAtMs>=2000)){result.LastBagVoiceAtMs=at;result.BagVoiceConfidence=score;}
             }
+        }
+        internal static void RecordBite(FishingSoundSnapshot result,double score,long at,double threshold)
+        {
+            if(score>=threshold&&(result.LastBiteAtMs<0||at-result.LastBiteAtMs>=1000)){result.LastBiteAtMs=at;result.BiteConfidence=score;}
+            // Weak-event debounce must not suppress a stronger match from this same splash.
+            if(score>=.80&&(result.StrongBiteAtMs<0||at-result.StrongBiteAtMs>=1000)){result.StrongBiteAtMs=at;result.StrongBiteConfidence=score;}
         }
         static void Transform(double[] real,double[] imaginary)
         {
@@ -115,7 +121,7 @@ namespace WoWProbe
         }
         void ResetCore(){history.Clear();Array.Clear(ring,0,ring.Length);write=rate=0;canonicalCount=sourceCount=0;sourcePosition=streamStart=0;previous=0;lastEnded=-1;result=new FishingSoundSnapshot();}
         public void Reset(){lock(gate)ResetCore();}
-        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore,CandidateAtMs=result.CandidateAtMs,CandidateConfidence=result.CandidateConfidence};}
+        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore,CandidateAtMs=result.CandidateAtMs,CandidateConfidence=result.CandidateConfidence,StrongBiteAtMs=result.StrongBiteAtMs,StrongBiteConfidence=result.StrongBiteConfidence};}
     }
     public sealed class FishingBagTextDetector
     {

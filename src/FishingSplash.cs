@@ -108,7 +108,7 @@ namespace WoWProbe
             // With visual corroboration enabled, weak short audio matches alone are ambiguous.
             if(audioPrimary&&visualEnabled){
                 if(joint){BiteAt=visualAt;Confidence=visualConfidence;Source="声画联合："+evidence;}
-                else if(soundEvent&&sound.BiteConfidence>=.80){BiteAt=sound.LastBiteAtMs;Confidence=sound.BiteConfidence;Source="高置信声音";}
+                else if(audioFresh&&sound!=null&&sound.StrongBiteConfidence>=.80&&sound.StrongBiteAtMs>=cast+1500&&sound.StrongBiteAtMs<=now&&now-sound.StrongBiteAtMs<=900){BiteAt=sound.StrongBiteAtMs;Confidence=sound.StrongBiteConfidence;Source="高置信声音";}
             }else{
                 if(soundEvent){BiteAt=sound.LastBiteAtMs;Confidence=sound.BiteConfidence;Source="声音";}
                 if(visualEnabled&&!audioPrimary&&visualAt>=cast+1500&&visualAt<=now&&now-visualAt<=800){BiteAt=visualAt;Confidence=visualConfidence;Source="视觉："+evidence;}

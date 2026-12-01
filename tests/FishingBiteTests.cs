@@ -25,7 +25,7 @@ class FishingBiteTests
             f.Observe(4300,4400,a,true,true,true,3150,.9,"浮标下沉",true);Check(f.BiteAt<0);
         });
         Test("strong fresh audio fallback and audio only mode remain available",()=>{
-            var f=new FishingBiteFusion();var a=new FishingSoundSnapshot{LastBiteAtMs=3000,BiteConfidence=.81};
+            var f=new FishingBiteFusion();var a=new FishingSoundSnapshot{LastBiteAtMs=3000,BiteConfidence=.81,StrongBiteAtMs=3000,StrongBiteConfidence=.81};
             f.Observe(0,3100,a,true,true,true,-1,0,"",false);Check(f.BiteAt==3000);
             f.Reset(0);a.BiteConfidence=.725;f.Observe(0,3100,a,true,true,false,-1,0,"",false);Check(f.BiteAt==3000);
         });
@@ -44,6 +44,14 @@ class FishingBiteTests
                 for(int i=0;i<80;i++){Paint(b,35,35+i/4);d.Push(b,r,i*100,0,true);}
                 Check(d.LastBiteAtMs<0);
             }
+        });
+        Test("weak event debounce cannot hide a later strong match in same second",()=>{
+            var a=new FishingSoundSnapshot();FishingSoundDetector.RecordBite(a,.721,3000,.72);
+            FishingSoundDetector.RecordBite(a,.825,3150,.72);
+            Check(a.BiteConfidence==.721&&a.StrongBiteAtMs==3150);
+            var f=new FishingBiteFusion();f.Observe(0,3200,a,true,true,true,-1,0,"",false);Check(f.BiteAt==3150);
+            f.Reset(0);f.Observe(0,4200,a,true,true,true,-1,0,"",false);Check(f.BiteAt<0);
+            f.Observe(0,3200,a,false,true,true,-1,0,"",false);Check(f.BiteAt<0);
         });
         Console.WriteLine("Fishing bite tests: "+passed+" passed, "+failed+" failed. No native game input.");return failed==0?0:1;
     }
