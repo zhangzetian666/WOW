@@ -13,6 +13,12 @@ namespace WoWProbe
             try{var region=new Rectangle(firstCenter.X-cell/2,firstCenter.Y-cell/2+20*cell,32*cell,12*cell);if(!client.Contains(region))return new FishingSocialObservation();using(var bitmap=Native.Capture(region))return FishingSocialObservation.Decode(PixelCodec.Decode(bitmap,cell/2,cell/2,cell),expectedSequence);}catch(FormatException){return new FishingSocialObservation();}
         }
         internal static QuickScreenText[] FishingMenus(Func<bool> cancel){return MenuRead(Native.ClientBounds(target),cancel);}
+        internal static FishingLootPacket FishingLoot()
+        {
+            if(!located)return null;
+            try{var region=new Rectangle(firstCenter.X-cell/2,firstCenter.Y-cell/2+32*cell,32*cell,12*cell);if(!client.Contains(region))return null;using(var bitmap=Native.Capture(region))return FishingLootPacket.Decode(PixelCodec.Decode(bitmap,cell/2,cell/2,cell));}
+            catch(FormatException){return null;}catch(System.Text.DecoderFallbackException){return null;}
+        }
         internal static void FishingForgetPanels(){located=false;heartbeat=new Heartbeat();}
         internal static bool FishingTryWorld(){return SessionObservation()!=null;}
         internal static WindowInfo AttachFishingWindow()
@@ -139,14 +145,14 @@ namespace WoWProbe
         }
         public void MovementPulse(ushort key,int hold,Func<OperationObservation,bool> context,Action sent)
         {bool pressed=false;Destination();PollEnvironmentDuringInput=key!=32&&hold>=500;try{TimedPulse(Guard(o=>key==32&&pressed||context(o)),key,hold,()=>{pressed=true;sent();});}finally{PollEnvironmentDuringInput=false;}}
-        public void RecoveryInput(QuickRecoveryCommand command,RouteKeyBindings keys)
+        public int RecoveryInput(QuickRecoveryCommand command,RouteKeyBindings keys)
         {
             Destination();bool clicked=false;
             var guard=new GrindInputGuard(Backend,()=>{CheckCancelled();var o=Read();var f=o.Farm;bool completed=clicked&&(command.Release?f.PlayerGhost:!f.PlayerDead&&!f.PlayerGhost&&f.Health>0);
                 if(!f.ChatOpenKnown||f.ChatOpen||f.InCombat||(!completed&&!QuickRecovery.Matches(command,o)))throw new InvalidOperationException("跑尸/复活输入状态发生变化。");return f;},clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
-            if(command.Action==QuickRecoveryAction.Key){ushort key=FishingRecoveryRoutes.Key(command.Key,keys);TimedPulse(guard,key,command.PreciseMovement?Timing.PreciseNavigation(command.Hold):Timing.ForKey(key,command.Hold),null,command.PreciseMovement&&command.Key==QuickMovement.Forward?(Func<FarmObservation,bool>)(f=>CorpseArrival.At(f,command.DeathX,command.DeathY)):null);return;}
-            if(command.Action!=QuickRecoveryAction.Click)return;var bounds=Native.ClientBounds(Window);var r=command.Region;var point=new Point(bounds.X+r.X+r.Width/2,bounds.Y+r.Y+r.Height/2);
-            int hold=Timing.Tap();Backend.Plan(1,hold);guard.Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Mouse(right,up);if(!up)clicked=true;},hold);
+            if(command.Action==QuickRecoveryAction.Key){ushort key=FishingRecoveryRoutes.Key(command.Key,keys);if(command.PreciseMovement&&CorpseArrival.At(Read().Farm,command.DeathX,command.DeathY))return 0;TimedPulse(guard,key,command.PreciseMovement?Timing.PreciseNavigation(command.Hold):Timing.ForKey(key,command.Hold),null,command.PreciseMovement&&command.Key==QuickMovement.Forward?(Func<FarmObservation,bool>)(f=>CorpseArrival.At(f,command.DeathX,command.DeathY)):null);return Backend.LastHoldMilliseconds;}
+            if(command.Action!=QuickRecoveryAction.Click)return 0;var bounds=Native.ClientBounds(Window);var r=command.Region;var point=new Point(bounds.X+r.X+r.Width/2,bounds.Y+r.Y+r.Height/2);
+            int hold=Timing.Tap();Backend.Plan(1,hold);guard.Click(point,false,p=>Native.ClientBounds(Window)==bounds&&bounds.Contains(p),Native.MoveMouse,(right,up)=>{Mouse(right,up);if(!up)clicked=true;},hold);return Backend.LastHoldMilliseconds;
         }
     }
     public static class FishingLoginScreen

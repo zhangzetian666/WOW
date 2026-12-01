@@ -915,6 +915,10 @@ local function update()
             else errorRecord("operations.packet",operations);if P.operationsPanel then P.operationsPanel:Hide() end end
         end
         if P.BuildFishingPacket then
+            if P.BuildFishingLootPacket and P.fishingLootCells then
+                local good,loot=pcall(P.BuildFishingLootPacket,packet)
+                if good then pcall(P.RenderPacket,loot,P.fishingLootCells) end
+            end
             local built,packet=pcall(P.BuildFishingPacket,packet)
             if built then local rendered=pcall(P.RenderPacket,packet,P.fishingCells);if rendered and WoWProbeDB.visible~=false then P.fishingPanel:Show() else P.fishingPanel:Hide() end
             else P.fishingPanel:Hide() end

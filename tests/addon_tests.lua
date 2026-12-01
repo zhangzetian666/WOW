@@ -966,6 +966,35 @@ test("WF1 ignores damage to others and bounds UTF8 damage source name",function(
     wp.FishingEvent(nil,"COMBAT_LOG_EVENT_UNFILTERED",0,"SWING_DAMAGE",false,"Creature-9",string.rep("鱼",30),0,0,env.UnitGUID("player"),"player",0,0,12)
     local p=wp.BuildFishingPacket(wp.BuildPacket());eq(dword(p,26),1);eq(p[46],63);eq(p[31],1);eq(dword(p,31),12)
 end)
+test("WL1 captures only personal fishing loot quantities with a bounded replay",function()
+    local env=environment();local wp=load(env);local clock=100
+    env.GetTime=function()return clock end;env.GetServerTime=function()return 1796040000 end
+    env.UnitGUID=function()return "Player-1" end;env.UnitChannelInfo=function()return "钓鱼" end;env.GetSpellInfo=function()return "钓鱼" end
+    env.LOOT_ITEM_SELF="你获得了物品：%s。";env.LOOT_ITEM_SELF_MULTIPLE="你获得了物品：%sx%d。"
+    local chunk=assert(loadfile("addon/WoWProbe/FishingLoot.lua"));setfenv(chunk,env);chunk()
+    local message="你获得了物品：|cffffffff|Hitem:6289:0|h[新鲜的长嘴泥鳅]|h|rx3。"
+    wp.FishingLootEvent(nil,"CHAT_MSG_LOOT",message);eq(wp.BuildFishingLootPacket(wp.BuildPacket())[8],0)
+    wp.FishingLootEvent(nil,"UNIT_SPELLCAST_CHANNEL_START","player");clock=110;wp.FishingLootEvent(nil,"LOOT_OPENED")
+    wp.FishingLootEvent(nil,"CHAT_MSG_LOOT","别人获得了物品：|Hitem:6289|h[鱼]|hx99。");eq(wp.BuildFishingLootPacket(wp.BuildPacket())[8],0)
+    wp.FishingLootEvent(nil,"CHAT_MSG_LOOT",message);local p=wp.BuildFishingLootPacket(wp.BuildPacket());eq(p[2],76);eq(dword(p,20),6289);eq(dword(p,24),3);eq(p[8],1);WoWProbeFishingLootFixture=p
+    clock=120;wp.FishingLootEvent(nil,"CHAT_MSG_LOOT",message);eq(wp.BuildFishingLootPacket(wp.BuildPacket())[8],1)
+    for i=1,70 do clock=clock+10;wp.FishingLootEvent(nil,"UNIT_SPELLCAST_CHANNEL_START","player");wp.FishingLootEvent(nil,"LOOT_OPENED");wp.FishingLootEvent(nil,"CHAT_MSG_LOOT",message) end
+    p=wp.BuildFishingLootPacket(wp.BuildPacket());eq(p[8],64);eq(dword(p,118),8);eq(dword(p,122),71)
+end)
+test("WL1 ignores nonfishing channels and handles single items",function()
+    local env=environment();local wp=load(env);env.GetTime=function()return 100 end;env.GetServerTime=function()return 1796040000 end
+    env.UnitGUID=function()return "Player-1" end;local name="治疗";env.UnitChannelInfo=function()return name end;env.GetSpellInfo=function()return "钓鱼" end
+    env.LOOT_ITEM_SELF="You receive loot: %s.";env.LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d."
+    local chunk=assert(loadfile("addon/WoWProbe/FishingLoot.lua"));setfenv(chunk,env);chunk()
+    wp.FishingLootEvent(nil,"UNIT_SPELLCAST_CHANNEL_START","player");wp.FishingLootEvent(nil,"LOOT_OPENED");wp.FishingLootEvent(nil,"CHAT_MSG_LOOT","You receive loot: |Hitem:6289|h[Fish]|h.");eq(wp.BuildFishingLootPacket(wp.BuildPacket())[8],0)
+    name="钓鱼";wp.FishingLootEvent(nil,"UNIT_SPELLCAST_CHANNEL_START","player");wp.FishingLootEvent(nil,"LOOT_OPENED");wp.FishingLootEvent(nil,"CHAT_MSG_LOOT","You receive loot: |Hitem:6289|h[Fish]|h.");eq(dword(wp.BuildFishingLootPacket(wp.BuildPacket()),24),1)
+end)
+test("WL1 interrupted fishing cannot attribute later unrelated loot to fishing",function()
+    local env=environment();local wp=load(env);env.GetTime=function()return 100 end;env.GetServerTime=function()return 1796040000 end;env.UnitGUID=function()return "Player-1" end
+    env.UnitChannelInfo=function()return "钓鱼" end;env.GetSpellInfo=function()return "钓鱼" end;env.LOOT_ITEM_SELF="You receive loot: %s."
+    local chunk=assert(loadfile("addon/WoWProbe/FishingLoot.lua"));setfenv(chunk,env);chunk()
+    wp.FishingLootEvent(nil,"UNIT_SPELLCAST_CHANNEL_START","player");wp.FishingLootEvent(nil,"UNIT_SPELLCAST_INTERRUPTED","player");wp.FishingLootEvent(nil,"LOOT_OPENED");wp.FishingLootEvent(nil,"CHAT_MSG_LOOT","You receive loot: |Hitem:6289|h[Fish]|h.");eq(wp.BuildFishingLootPacket(wp.BuildPacket())[8],0)
+end)
 for _, t in ipairs(tests) do
     local ok, message = pcall(t[2])
     if ok then passed = passed + 1; print("PASS " .. t[1])

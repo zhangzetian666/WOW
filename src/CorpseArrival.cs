@@ -7,7 +7,7 @@ namespace WoWProbe
     {
         public const double CoordinateTolerance=2.0/65534;
         readonly NavigationCalibration calibration;readonly double x,y;
-        long stableSince=-1,last=-1;int sequence=-1,stableFrames,pendingHold,blockedMs;
+        long stableSince=-1,last=-1,lastCall=-1;int sequence=-1,stableFrames,pendingHold,blockedMs;
         double stableX,stableY,pendingX,pendingY,speed;bool pending;
         public CorpseArrival(NavigationCalibration calibration,double x,double y)
         {this.calibration=calibration.Clone();this.x=x;this.y=y;speed=calibration.ForwardUnitsPerSecond;}
@@ -18,16 +18,16 @@ namespace WoWProbe
         QuickRecoveryCommand C(QuickRecoveryAction action,string reason,ushort key=0,int hold=0)
         {return new QuickRecoveryCommand{Action=action,Reason=reason,Key=key,Hold=hold,PreciseMovement=action==QuickRecoveryAction.Key,DeathX=x,DeathY=y};}
         public void ObserveInput(QuickRecoveryCommand command,int actualHold)
-        {if(pending&&command.PreciseMovement&&command.Key==QuickMovement.Forward)pendingHold=Math.Max(1,actualHold);}
+        {if(pending&&command.PreciseMovement&&command.Key==QuickMovement.Forward){if(actualHold<=0)pending=false;else pendingHold=actualHold;}}
         // null means three fresh, stationary samples over at least 500 ms agreed.
         public QuickRecoveryCommand Step(FarmObservation f,long now)
         {
             if(f==null||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||!f.PlayerGhost||f.InCombat||!NavigationMath.InRange(f.X,0,1)||!NavigationMath.InRange(f.Y,0,1)||!NavigationMath.Finite(f.Facing))
                 return C(QuickRecoveryAction.Stop,"死亡点精细定位状态不可读，暂不复活。");
-            if(now<0||now<last)return C(QuickRecoveryAction.Stop,"死亡点定位时钟异常。");
+            if(now<0||now<lastCall)return C(QuickRecoveryAction.Stop,"死亡点定位时钟异常。");lastCall=now;
+            if(sequence==f.Sequence)return C(QuickRecoveryAction.None,"等待新的死亡点位置采样。");sequence=f.Sequence;
             if(last>=0&&now-last>600){stableSince=-1;stableFrames=0;if(now-last>3000)pending=false;}
             last=now;
-            if(sequence==f.Sequence)return C(QuickRecoveryAction.None,"等待新的死亡点位置采样。");sequence=f.Sequence;
             if(pending){double moved=NavigationMath.Distance(f.X-pendingX,f.Y-pendingY,calibration.AxisScale);pending=false;
                 if(moved>=1.0/65534){blockedMs=0;double measured=moved*1000/Math.Max(1,pendingHold);if(NavigationMath.InRange(measured,NavigationCalibration.MinimumForwardSpeed,NavigationCalibration.MaximumForwardSpeed))speed=measured;}
                 else blockedMs+=pendingHold;}

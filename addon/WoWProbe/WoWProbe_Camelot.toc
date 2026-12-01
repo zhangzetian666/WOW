@@ -2,8 +2,9 @@
 ## Title: WoWProbe
 ## Notes: Read-only WP1, WC3 combat and WO4 recovery/inventory and WF1 whisper panels. No protected actions.
 ## Author: WoWProbe
-## Version: 0.5.20-fishing
+## Version: 0.5.21-fishing
 ## SavedVariables: WoWProbeDB
 WoWProbe.lua
 Operations.lua
 Fishing.lua
+FishingLoot.lua

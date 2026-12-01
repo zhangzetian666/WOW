@@ -3,6 +3,7 @@ dist/
 .tools/
 test-output/
 reports/
+work-journal/
 *.user
 __pycache__/
 *.pyc

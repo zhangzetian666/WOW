@@ -52,6 +52,9 @@ class FishingRecoveryTests
             var o=O();o.Farm.PlayerGhost=true;o.Farm.PlayerDead=false;var arrival=new CorpseArrival(Map(),o.Farm.X,o.Farm.Y);
             Check(arrival.Step(o.Farm,0)!=null);Check(arrival.Step(o.Farm,500)!=null);o.Farm.Sequence++;Check(arrival.Step(o.Farm,1200)!=null);o.Farm.Sequence++;Check(arrival.Step(o.Farm,1450)!=null);o.Farm.Sequence++;Check(arrival.Step(o.Farm,1700)==null);
         });
+        Test("duplicate frames cannot hide a gap between fresh stationary samples",()=>{
+            var o=O();o.Farm.PlayerGhost=true;var a=new CorpseArrival(Map(),o.Farm.X,o.Farm.Y);a.Step(o.Farm,0);for(int t=100;t<=1000;t+=100)Check(a.Step(o.Farm,t)!=null);o.Farm.Sequence++;Check(a.Step(o.Farm,1100)!=null);o.Farm.Sequence++;Check(a.Step(o.Farm,1350)!=null);o.Farm.Sequence++;Check(a.Step(o.Farm,1600)==null);
+        });
         Test("leaving the tiny death position tolerance resets settling",()=>{
             var o=O();o.Farm.PlayerGhost=true;o.Farm.PlayerDead=false;double x=o.Farm.X;var a=new CorpseArrival(Map(),x,o.Farm.Y);a.Step(o.Farm,0);o.Farm.Sequence++;o.Farm.X+=.0001;Check(a.Step(o.Farm,250).Action==QuickRecoveryAction.Key);o.Farm.Sequence++;o.Farm.X=x;Check(a.Step(o.Farm,500)!=null);o.Farm.Sequence++;Check(a.Step(o.Farm,750)!=null);o.Farm.Sequence++;Check(a.Step(o.Farm,1000)==null);
         });

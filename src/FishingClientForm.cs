@@ -14,12 +14,15 @@ namespace WoWProbe
         readonly TextBox pointsLabel=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=160};
         readonly Button cancelRecording,cancelCorpseRecording;readonly Label regionStatus=new Label{AutoSize=true,MaximumSize=new Size(900,0),Margin=new Padding(4,6,4,8)};
         readonly TextBox npc=new TextBox{Width=200};
+        readonly ComboBox reportHours=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=130};
+        readonly TextBox reportPreview=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=280};FishingReportJournal workJournal;bool journalWarning;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=300};readonly object logGate=new object();FishingRouteRecorder recorder;bool busy;DateTime nextRecord;string recordingWarning="";DateTime lastRecordingWarning;
         bool recordingCorpse;string DraftPath{get{return Path.Combine(directory,recordingCorpse?"fishing-corpse-recording.json":"fishing-npc-recording.json");}}
         readonly FishingRestartSchedule restart=new FishingRestartSchedule();readonly Stopwatch restartClock=Stopwatch.StartNew();
         public FishingClientForm()
         {
-            Text="独立钓鱼客户端 · FISHING 1.0.18";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            workJournal=new FishingReportJournal(directory);
+            Text="独立钓鱼客户端 · FISHING 1.0.19";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -55,11 +58,13 @@ namespace WoWProbe
             Info(page,"前进标定上限已提高到1.0000。0.01代表每秒移动1个地图坐标点；它用于估算按键时长，不改变游戏跑速，填得越大反而按得越短。请按当前地图实测位移÷前进时间填写，不要把游戏的7码/秒填成7。");
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
             page=Page(tabs,"死亡跑尸");Check(page,"corpse","启用死亡后自动跑尸并返回钓点",settings.AutoCorpse);row=Row();row.Controls.Add(Button("开始录制跑尸路线",()=>BeginRecording(true)));row.Controls.Add(Button("结束并保存跑尸路线",EndRecording));cancelCorpseRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelCorpseRecording);row.Controls.Add(Button("继续上次跑尸录制",()=>ResumeRecording(true)));row.Controls.Add(Button("导入打怪跑尸路线",ImportCorpse));page.Controls.Add(row);page.Controls.Add(corpseLabel);
-            Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制，途中复活也可继续。死亡后只点击释放灵魂，不与灵魂医者交互；先到录制终点，再到实际死亡点接受尸体复活，确认存活后返回钓点。NPC与跑尸路线分别保存，死亡坐标自动记录。");
+            Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。按钮提前出现不会提前复活；点击前再次核对位置，受阻不扩大误差。NPC与跑尸路线分别保存。");
             page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
             Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不会保存截图或原始录音。");
             Check(page,"chat","每完成全部钓点连线一圈，回车随机发一句普通说话",settings.ChatAtLap);Check(page,"whisper","自动回复新私信（首次电话回复，再次回复稍等）",settings.WhisperReply);
             Info(page,"普通说话：回车→随机话术→回车，不输入频道命令，不使用大脚。请先将游戏频道设为普通说话；发送前核对频道，其他频道本圈跳过。私信：已有WoWProbe识别新消息→R→固定回复→回车，核对收件人并去重；缺少反馈只暂缓私信，不阻止普通说话和钓鱼。配套插件0.5.20-fishing，更新后需/reload。");
+            page=Page(tabs,"工作报告");row=Row();row.Controls.Add(new Label{Text="统计范围",AutoSize=true,Margin=new Padding(4,8,4,0)});foreach(int hours in new[]{3,6,8,12,24})reportHours.Items.Add(hours);reportHours.SelectedItem=6;row.Controls.Add(reportHours);row.Controls.Add(new Label{Text="小时",AutoSize=true,Margin=new Padding(4,8,4,0)});row.Controls.Add(Button("预览工作总结",PreviewWorkReport));row.Controls.Add(Button("导出工作总结",ExportWorkReport));page.Controls.Add(row);page.Controls.Add(reportPreview);
+            Info(page,"按当前时间向前统计，导出Markdown报告。汇总抛竿/收竿、确认收获、鱼名和数量、背包查看、跑尸复活、上下线、断线、发言及实际坐标。旧日志没有物品明细，无法补算；新版需加载配套0.5.21-fishing插件后开始记录本人钓鱼拾取事件。缺失时段及未确认事项在报告里注明。停止、重启和累计清零不删除历史日志。");
             var timePath=Path.Combine(directory,"fishing-time.json");
             try{cumulative=new FishingRunTime(timePath,()=>restartClock.ElapsedMilliseconds);}catch(Exception ex){Write("累计时长读取失败："+ex.Message+"；原文件保留，使用内存计时，清零后可重新保存。");cumulative=new FishingRunTime(null,()=>restartClock.ElapsedMilliseconds);}
             elapsedLabel.Text="累计时长 "+cumulative.Display;
@@ -167,6 +172,11 @@ namespace WoWProbe
         void SetNumber(string key,double value){var n=numbers[key];n.Value=Math.Max(n.Minimum,Math.Min(n.Maximum,(decimal)value));}
         void SetRange(string key,FishingRange range){SetNumber(key+"Min",range.Min);SetNumber(key+"Max",range.Max);}
         void Export(){Apply();using(var d=new SaveFileDialog{Filter="钓鱼方案 (*.json)|*.json",FileName="我的钓鱼方案.json"})if(d.ShowDialog(this)==DialogResult.OK)settings.Save(d.FileName);}
+        string WorkReport()
+        {var warnings=new List<string>();List<string> lines;lock(logGate)lines=FishingReportJournal.Read(directory,warnings);return FishingWorkReport.Build(lines,DateTime.Now,(int)reportHours.SelectedItem,warnings).Markdown();}
+        void PreviewWorkReport(){reportPreview.Text=WorkReport();}
+        void ExportWorkReport()
+        {string folder=Path.Combine(directory,"reports");Directory.CreateDirectory(folder);using(var d=new SaveFileDialog{Filter="工作总结 (*.md)|*.md",DefaultExt="md",AddExtension=true,OverwritePrompt=true,InitialDirectory=folder,FileName="钓鱼工作总结-最近"+reportHours.SelectedItem+"小时-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".md"})if(d.ShowDialog(this)==DialogResult.OK){string report=WorkReport();File.WriteAllText(d.FileName,report,new System.Text.UTF8Encoding(true));reportPreview.Text=report;Write("工作总结已导出："+d.FileName);}}
         void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束NPC路线录制。");Save();settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
         void StopFishing(){restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，自动重试已取消。");}
         void ClearRunTime(){var path=Path.Combine(directory,"fishing-time.json");if(File.Exists(path))File.Copy(path,path+".before-clear",true);cumulative=new FishingRunTime(null,()=>restartClock.ElapsedMilliseconds);cumulative.Clear();RouteFiles.Save(path,"{\"Version\":1,\"ElapsedMilliseconds\":0}");cumulative=new FishingRunTime(path,()=>restartClock.ElapsedMilliseconds);elapsedLabel.Text="累计时长 00:00:00（下次开始计时）";Write("累计时长已清零，从下次点击开始钓鱼重新计时。");}
@@ -188,6 +198,7 @@ namespace WoWProbe
         {
             string line=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+message;
             lock(logGate){var path=Path.Combine(directory,"fishing-runtime.log");if(File.Exists(path)&&new FileInfo(path).Length>2*1024*1024){for(int i=4;i>=1;i--){string old=path+"."+i;if(File.Exists(old)){if(i==4)File.Delete(old);else File.Move(old,path+"."+(i+1));}}File.Move(path,path+".1");}File.AppendAllText(path,line+Environment.NewLine,System.Text.Encoding.UTF8);}
+            lock(logGate)try{workJournal.Append(line);}catch(Exception ex){if(!journalWarning){journalWarning=true;File.AppendAllText(Path.Combine(directory,"fishing-runtime.log"),DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 工作摘要记录失败："+ex.Message+Environment.NewLine,System.Text.Encoding.UTF8);}}
             if(IsDisposed)return;if(InvokeRequired){try{BeginInvoke(new Action<string>(WriteUi),line);}catch(InvalidOperationException){}return;}WriteUi(line);
         }
         void WriteUi(string line){if(IsDisposed)return;if(log.TextLength>60000){log.Select(0,log.TextLength-30000);log.SelectedText="";}log.Select(log.TextLength,0);log.SelectionColor=FishingLogColors.For(line);log.AppendText(line+Environment.NewLine);log.SelectionColor=log.ForeColor;log.ScrollToCaret();}
