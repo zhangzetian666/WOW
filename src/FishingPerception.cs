@@ -80,9 +80,16 @@ namespace WoWProbe
             if(canonicalCount<320||(canonicalCount-320)%40!=0)return;
             double rms=0;var real=new double[512];var imaginary=new double[512];
             for(int i=0;i<320;i++){double n=ring[(write+i)%320];rms+=n*n;real[i]=n*taper[i];}rms=Math.Sqrt(rms/320);
+            // Only exclude numerical silence. Loudness must not decide a bite:
+            // retain quiet but structured audio, and never bridge silent gaps.
+            if(rms<1e-7){history.Clear();return;}
             Transform(real,imaginary);var features=new double[16];
-            for(int band=0;band<16;band++){double sum=0;for(int k=starts[band];k<ends[band];k++)sum+=real[k]*real[k]+imaginary[k]*imaginary[k];features[band]=Math.Log10(1e-10+sum/(ends[band]-starts[band]));}
-            history.Add(features);if(history.Count>maximumFrames*4)history.RemoveAt(0);if(rms<.0035)return;
+            // A relative numerical floor scales with the signal instead of
+            // flattening quiet bands against a fixed floor. Multiplying audio
+            // by a constant adds one log offset, removed by temporal centering.
+            double floor=rms*rms*1e-10;
+            for(int band=0;band<16;band++){double sum=0;for(int k=starts[band];k<ends[band];k++)sum+=real[k]*real[k]+imaginary[k]*imaginary[k];features[band]=Math.Log10(floor+sum/(ends[band]-starts[band]));}
+            history.Add(features);if(history.Count>maximumFrames*4)history.RemoveAt(0);
             double end=streamStart+canonicalCount*1000.0/16000;
             foreach(var t in templates)
             {
