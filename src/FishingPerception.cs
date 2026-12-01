@@ -21,14 +21,14 @@ namespace WoWProbe
         readonly double biteThreshold,voiceThreshold;int maximumFrames,write,rate;long canonicalCount,sourceCount,lastEnded=-1;
         double sourcePosition,streamStart;float previous;FishingSoundSnapshot result=new FishingSoundSnapshot();
         public double BiteThreshold {get{return biteThreshold;}}
-        public FishingSoundDetector(string templateDirectory)
+        public FishingSoundDetector(string templateDirectory,double? thresholdOverride=null)
         {
             var data=FishingPerceptionFiles.Read(templateDirectory,"sound-templates.json");
             RouteJson.Keys(data,"schema_version,sample_rate,frame_size,hop_size,bands,bite_threshold,voice_threshold,templates",null);
             if(RouteJson.Integer(data,"schema_version",1,1)!=1||RouteJson.Integer(data,"sample_rate",16000,16000)!=16000||
                 RouteJson.Integer(data,"frame_size",320,320)!=320||RouteJson.Integer(data,"hop_size",160,160)!=160||RouteJson.Integer(data,"bands",16,16)!=16)throw new FormatException("Unsupported fishing audio feature format.");
-            biteThreshold=RouteJson.Number(data,"bite_threshold");voiceThreshold=RouteJson.Number(data,"voice_threshold");
-            if(biteThreshold<.5||biteThreshold>.99||voiceThreshold<.5||voiceThreshold>.99)throw new FormatException("Invalid fishing audio match threshold.");
+            biteThreshold=thresholdOverride??RouteJson.Number(data,"bite_threshold");voiceThreshold=RouteJson.Number(data,"voice_threshold");
+            if(!NavigationMath.InRange(biteThreshold,.5,.99)||voiceThreshold<.5||voiceThreshold>.99)throw new FormatException("Invalid fishing audio match threshold.");
             var list=data["templates"] as List<object>;if(list==null||list.Count<1||list.Count>16)throw new FormatException("Invalid fishing audio template count.");
             bool bite=false,voice=false;var names=new HashSet<string>(StringComparer.Ordinal);
             foreach(var value in list)

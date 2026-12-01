@@ -11,6 +11,13 @@ class FishingTests
     {
         Test("defaults keep vendor and all live confirmations disabled",delegate{var s=new FishingSettings();Assert(s.CastKey==49&&s.InteractKey==70&&s.CastTimeoutMs==30000&&s.PostCatchDelayMs==1000&&!s.EnableVendor&&!s.BindingsConfirmed&&!s.AutoLootConfirmed&&!s.AudioConfirmed&&!s.AutoSellConfirmed,"unsafe defaults");FishingFixtures.Plan().Validate();});
         Test("first fresh frame casts once without native input",delegate{var p=FishingFixtures.Plan();var e=new FishingEngine(p);var o=FishingFixtures.Observation(p);var c=e.Step(o,0);Assert(c.Action==FishingAction.Key&&c.Purpose==FishingPurpose.Cast&&c.Key==49&&e.Casts==1,"initial cast missing");});
+        Test("custom bite threshold rejects just below and accepts exact boundary",delegate{
+            foreach(double score in new[]{.6899,.69}){
+                var p=FishingFixtures.Plan();var e=new FishingEngine(p);var o=FishingFixtures.Observation(p);e.Step(o,0);FishingFixtures.Frame(o,1000);
+                o.LastBiteAtMs=1000;o.BiteThreshold=.69;o.BiteConfidence=score;var c=e.Step(o,1000);
+                Assert((c.Purpose==FishingPurpose.Reel)==(score==.69),"threshold boundary failed");
+            }
+        });
         Test("one bite emits one reel and duplicate events never reel again",delegate{var p=FishingFixtures.Plan();var e=new FishingEngine(p);var o=FishingFixtures.Observation(p);e.Step(o,0);FishingFixtures.Frame(o,1000);o.LastBiteAtMs=1000;o.BiteConfidence=.95;var c=e.Step(o,1000);Assert(c.Purpose==FishingPurpose.Reel&&c.Key==70&&c.ExpectedBiteAtMs==1000,"bite not reeled");FishingFixtures.Frame(o,1100);Assert(e.Step(o,1100).Action!=FishingAction.Key&&e.Reels==1,"repeated reel");});
         Test("no bite recasts on the original thirty second deadline",delegate{var p=FishingFixtures.Plan();var e=new FishingEngine(p);var o=FishingFixtures.Observation(p);e.Step(o,0);FishingFixtures.Frame(o,29999);Assert(e.Step(o,29999).Action==FishingAction.None,"early recast");FishingFixtures.Frame(o,30000);var c=e.Step(o,30000);Assert(c.Purpose==FishingPurpose.Cast&&e.Casts==2&&e.Reels==0,"deadline lost");});
         Test("confirmed loot waits a full second before the next cast",delegate{var p=FishingFixtures.Plan();var e=new FishingEngine(p);var o=FishingFixtures.Observation(p);e.Step(o,0);FishingFixtures.Frame(o,1000);o.LastBiteAtMs=1000;o.BiteConfidence=.9;e.Step(o,1000);FishingFixtures.Frame(o,1200);o.Game.Farm.LootOpened++;o.Game.Farm.LootClosed++;e.Step(o,1200);Assert(e.ConfirmedCatches==1,"catch not confirmed");FishingFixtures.Frame(o,2199);Assert(e.Step(o,2199).Action==FishingAction.None,"early post-catch cast");FishingFixtures.Frame(o,2200);Assert(e.Step(o,2200).Purpose==FishingPurpose.Cast,"post-catch cast missing");});

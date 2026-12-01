@@ -43,7 +43,7 @@ namespace WoWProbe
     }
     public sealed class FishingObservation
     {
-        public OperationObservation Game=new OperationObservation();public long CapturedAtMs,LastBiteAtMs=-1,LastBagVoiceAtMs=-1,LastBagTextAtMs=-1;public bool AudioReady,VisualReady;public bool SignalReady {get{return AudioReady||VisualReady;}}public double BiteConfidence,BagVoiceConfidence,BagTextConfidence;
+        public OperationObservation Game=new OperationObservation();public long CapturedAtMs,LastBiteAtMs=-1,LastBagVoiceAtMs=-1,LastBagTextAtMs=-1;public bool AudioReady,VisualReady;public bool SignalReady {get{return AudioReady||VisualReady;}}public double BiteConfidence,BagVoiceConfidence,BagTextConfidence;public double BiteThreshold=.7;
         public FishingObservation Clone(){var o=(FishingObservation)MemberwiseClone();o.Game=Game==null?null:Game.Clone();return o;}
     }
     public enum FishingAction{None,Key,Stop,Completed}
@@ -137,7 +137,7 @@ namespace WoWProbe
         FishingCommand Fail(string reason){Stop(reason);return Result(FishingAction.Stop,LastReason);}
         FishingCommand Key(FishingPurpose purpose,ushort key,int hold,string reason,uint token=0,uint name=0,long bite=-1){LastReason=reason;return new FishingCommand{Action=FishingAction.Key,Purpose=purpose,Key=key,HoldMilliseconds=hold,Reason=reason,ExpectedTargetToken=token,ExpectedNameHash=name,ExpectedBiteAtMs=bite};}
         bool AtSpot(FarmObservation f){return NavigationMath.Distance(f.X-plan.Spot.X,f.Y-plan.Spot.Y,plan.Calibration.AxisScale)<=plan.Spot.Tolerance;}
-        bool Event(long at,double confidence,long now,int age){return at>=0&&at<=now&&now-at<=age&&NavigationMath.InRange(confidence,.7,1);}
+        bool Event(long at,double confidence,long now,int age,double threshold=.7){return NavigationMath.InRange(threshold,.5,.99)&&at>=0&&at<=now&&now-at<=age&&NavigationMath.InRange(confidence,threshold,1);}
         bool IsBagFull(FishingObservation o,long now,out long acceptedAt)
         {
             bool voice=o.AudioReady&&o.LastBagVoiceAtMs>eventFloor&&o.LastBagVoiceAtMs!=rejectedVoice&&Event(o.LastBagVoiceAtMs,o.BagVoiceConfidence,now,plan.Settings.BagCandidateMs),text=o.LastBagTextAtMs>eventFloor&&o.LastBagTextAtMs!=rejectedText&&Event(o.LastBagTextAtMs,o.BagTextConfidence,now,plan.Settings.BagCandidateMs);
@@ -239,7 +239,7 @@ namespace WoWProbe
             if(Status=="PreCast")
             {if(nowMs<delayUntil||!distinct)return None("等待本杆随机抛竿延迟结束。");if(f.Casting||f.Channeling)return None("等待已有施法结束。");if(Math.Abs(NavigationMath.Normalize(plan.Facing-f.Facing))>.12){Status="RestoreFacing";stateAt=nowMs;return None("抛竿前重新确认面水朝向。");}return Cast(nowMs);}
             if(Status=="ReelDelay")
-            {if(nowMs>=castDeadline)return TimeoutCast(f,nowMs,distinct);if(!o.SignalReady||o.LastBiteAtMs!=pendingBite||!Event(pendingBite,o.BiteConfidence,nowMs,900+s.ReelDelayMaxMs)){Status="WaitBite";return None("延迟期间鱼讯失效，本杆不补按F。");}if(nowMs<reelDue||!distinct)return None("等待本杆随机收杆延迟结束。");return Reel(o,nowMs);}
+            {if(nowMs>=castDeadline)return TimeoutCast(f,nowMs,distinct);if(!o.SignalReady||o.LastBiteAtMs!=pendingBite||!Event(pendingBite,o.BiteConfidence,nowMs,900+s.ReelDelayMaxMs,o.BiteThreshold)){Status="WaitBite";return None("延迟期间鱼讯失效，本杆不补按F。");}if(nowMs<reelDue||!distinct)return None("等待本杆随机收杆延迟结束。");return Reel(o,nowMs);}
             if(Status=="RecastDelay")
             {if(nowMs<delayUntil)return None("Waiting one second after observed loot completion.");if(f.Casting||f.Channeling)return Fail("An active cast remains after the post-catch delay; fishing will not cast over it.");if(!distinct)return None("Awaiting a fresh frame before recast.");return QueueCast(nowMs);}
             if(Status=="LootWait")
@@ -257,7 +257,7 @@ namespace WoWProbe
             {
                 if(CastEnded(g,nowMs,distinct))return RecastAfterCompletion(nowMs);
                 if(nowMs>=castDeadline)return TimeoutCast(f,nowMs,distinct);
-                if(distinct&&!reelUsed&&o.SignalReady&&o.LastBiteAtMs>eventFloor&&o.LastBiteAtMs!=rejectedBite&&Event(o.LastBiteAtMs,o.BiteConfidence,nowMs,900)&&o.LastBiteAtMs>=castAt+s.MinimumBiteDelayMs&&o.LastBiteAtMs>lastBite&&(lastBite<0||o.LastBiteAtMs-lastBite>=s.BiteDebounceMs))
+                if(distinct&&!reelUsed&&o.SignalReady&&o.LastBiteAtMs>eventFloor&&o.LastBiteAtMs!=rejectedBite&&Event(o.LastBiteAtMs,o.BiteConfidence,nowMs,900,o.BiteThreshold)&&o.LastBiteAtMs>=castAt+s.MinimumBiteDelayMs&&o.LastBiteAtMs>lastBite&&(lastBite<0||o.LastBiteAtMs-lastBite>=s.BiteDebounceMs))
                 {reelUsed=true;lastBite=pendingBite=o.LastBiteAtMs;int delay=Draw(s.ReelDelayMinMs,s.ReelDelayMaxMs);long remaining=castDeadline-nowMs-s.TapMs-100;if(remaining<0)return None("鱼讯距离本杆截止过近，不发送过期收杆。");delay=(int)Math.Min(delay,remaining);if(delay==0)return Reel(o,nowMs);reelDue=nowMs+delay;Status="ReelDelay";return None("本杆收杆随机等待 "+delay+" 毫秒。");}
                 return None("等待本杆鱼讯（水花或已启用的声音识别），正常运行中。");
             }

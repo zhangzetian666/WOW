@@ -32,6 +32,12 @@ class FishingPerceptionTests
             a.CandidateConfidence=.699;
             Assert(!FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,true,true),"weak audio accepted");
         });
+        Test("manual audio threshold overrides asset and survives profile persistence",delegate{
+            var d=new FishingSoundDetector(Assets(),.6900);Assert(d.BiteThreshold==.69,"override missing");
+            var p=new FishingClientSettings{AudioThreshold=.7134};Assert(p.Clone().AudioThreshold==.7134,"precision lost");
+            p.AudioThreshold=Double.NaN;Reject(()=>p.Validate(false));Reject(()=>new FishingSoundDetector(Assets(),.4999));
+            Reject(()=>new FishingSoundDetector(Assets(),Double.NaN));
+        });
         Test("fixed reference assets load without a native input or audio device",delegate{var d=new FishingSoundDetector(Assets());Assert(d.Snapshot().LastBiteAtMs==-1,"new detector retained a bite");new FishingBagTextDetector(Assets());});
         Test("a short reference event survives arbitrary audio chunk boundaries",delegate{Synthetic(d=>{Feed(d,Tone(16000,.3),16000,137);Assert(d.Snapshot().LastBiteAtMs>=0&&d.Snapshot().BiteConfidence>=.74,"tone event was not recognized");});});
         Test("audio gain and 48kHz resampling preserve the event",delegate{Synthetic(d=>{Feed(d,Tone(48000,.12),48000,503);Assert(d.Snapshot().LastBiteAtMs>=0,"resampled quiet event was not recognized");});});

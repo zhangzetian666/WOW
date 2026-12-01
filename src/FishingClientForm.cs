@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.26";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.27";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -30,6 +30,7 @@ namespace WoWProbe
             Number(page,"cast","抛竿快捷键（数字）",1,9,settings.Fishing.Settings.CastKey-48,0);
             Pair(page,"castMin","castMax","每次抛竿前随机等待（秒）",settings.CastDelay,0,60,2);
             Pair(page,"reelMin","reelMax","鱼讯后随机收杆延迟（秒，最高1秒）",settings.ReelDelay,0,1,2);
+            Number(page,"audioThreshold","纯声音触发阈值（关闭图像时生效）",.5m,.99m,settings.AudioThreshold,4);
             Check(page,"audio","声音识别（仅魔兽世界进程，不采集其他应用或麦克风）",settings.UseAudio);Check(page,"audioPrimary","声音主判：水花声音触发，临界声音结合浮标下沉辅助（推荐）",settings.AudioPrimary);Check(page,"visual","水花图像识别（静音可用，需要选择观察区域）",settings.UseVisual);
             Check(page,"random","启用钓点连线随机位置（按保存顺序循环，不勾选则固定在最近保存点）",settings.RandomSpots);Pair(page,"stayMin","stayMax","每个随机钓点驻留（分钟）",settings.StayInterval(),.1m,1440,1,true);
             Check(page,"bags","定时按B查看背包，等待后再按B（无需扩展插件反馈）",settings.PeekBags);Pair(page,"bagMin","bagMax","查看背包间隔（分钟）",settings.BagMinutes,.1m,1440,1,true);Number(page,"bagOpenSeconds","背包保持打开（秒）",.1m,3600,settings.BagOpenSeconds,1);
@@ -62,7 +63,7 @@ namespace WoWProbe
             page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
             Check(page,"quadrants","启用田字格独立视觉阈值（按锁定的浮标所在区域选择）",settings.QuadrantThresholds);
             string[] quadrantNames={"A 左上","B 右上","C 左下","D 右下"};for(int i=0;i<4;i++)Number(page,"quadrant"+i,quadrantNames[i]+" 水花阈值",1.5m,10,settings.QuadrantSensitivity(i),1);
-            Info(page,"选框按中线分为 A/B（上）及 C/D（下），分区模式须先锁定浮标，未锁定不把普通反光当作水花。阈值越高越保守。声画主判：声音至少0.700且0.8秒内有浮标下沉证据；声音≥0.800独立触发。关闭图像时声音阈值0.720。分区灵敏度建议4.8。声音仅需一次短水花，不需等待10秒素材。游戏音效须开启；仅采集当前游戏进程，无需虚拟声卡，需Windows 10内部版本20348或更新版本。");
+            Info(page,"选框按中线分为 A/B（上）及 C/D（下），分区模式须先锁定浮标，未锁定不把普通反光当作水花。阈值越高越保守。声画主判：声音至少0.700且0.8秒内有浮标下沉证据；声音≥0.800独立触发。关闭图像时使用上方手动声音阈值，默认0.6900；保存后下次开始生效。分区灵敏度建议4.8。声音仅需一次短水花，不需等待10秒素材。游戏音效须开启；仅采集当前游戏进程，无需虚拟声卡，需Windows 10内部版本20348或更新版本。");
             Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不会保存截图或原始录音。");
             Check(page,"chat","每完成全部钓点连线一圈，回车随机发一句普通说话",settings.ChatAtLap);Check(page,"whisper","自动回复新私信（首次电话回复，再次回复稍等）",settings.WhisperReply);
             Info(page,"普通说话：回车→随机话术→回车，不输入频道命令，不使用大脚。请先将游戏频道设为普通说话；发送前核对频道，其他频道本圈跳过。私信：已有WoWProbe识别新消息→R→固定回复→回车，核对收件人并去重；缺少反馈只暂缓私信，不阻止普通说话和钓鱼。配套插件0.5.20-fishing，更新后需/reload。");
@@ -83,7 +84,7 @@ namespace WoWProbe
         static void Info(Control page,string text){page.Controls.Add(new Label{Text=text,AutoSize=true,MaximumSize=new Size(900,0),Margin=new Padding(4,6,4,8)});}
         Button Button(string text,Action action){var b=new Button{Text=text,AutoSize=true,MinimumSize=new Size(105,32)};b.Click+=delegate{try{action();}catch(Exception e){Write(e.Message);MessageBox.Show(this,e.Message,"钓鱼客户端",MessageBoxButtons.OK,MessageBoxIcon.Information);}};return b;}
         void Check(Control page,string key,string title,bool value){var c=new CheckBox{Text=title,Checked=value,AutoSize=true,Margin=new Padding(4,6,4,6)};checks.Add(key,c);page.Controls.Add(c);}
-        NumericUpDown N(string key,decimal min,decimal max,double value,int places){var n=new NumericUpDown{Minimum=min,Maximum=max,Value=Math.Max(min,Math.Min(max,(decimal)value)),DecimalPlaces=places,Increment=places==0?1m:places==1?.1m:.01m,Width=100};numbers.Add(key,n);return n;}
+        NumericUpDown N(string key,decimal min,decimal max,double value,int places){var n=new NumericUpDown{Minimum=min,Maximum=max,Value=Math.Max(min,Math.Min(max,(decimal)value)),DecimalPlaces=places,Increment=places==0?1m:places==1?.1m:places==4?.0001m:.01m,Width=100};numbers.Add(key,n);return n;}
         void Number(Control page,string key,string text,decimal min,decimal max,double value,int places){var row=Row();row.Controls.Add(new Label{AutoSize=true,Text=text,Width=350,Margin=new Padding(4,6,4,0)});row.Controls.Add(N(key,min,max,value,places));page.Controls.Add(row);}
         void Pair(Control page,string a,string b,string text,FishingRange range,decimal min,decimal max,int places,bool labels=false){var row=Row();row.Controls.Add(new Label{AutoSize=true,Text=text+(labels?"　最短":""),Margin=new Padding(4,6,4,0)});row.Controls.Add(N(a,min,max,range.Min,places));row.Controls.Add(new Label{Text=labels?"最长":"至",AutoSize=true,Margin=new Padding(6,6,6,0)});row.Controls.Add(N(b,min,max,range.Max,places));page.Controls.Add(row);}
         double V(string key){return (double)numbers[key].Value;}bool C(string key){return checks[key].Checked;}FishingRange Range(string a,string b){return new FishingRange(V(a),V(b));}
@@ -91,7 +92,7 @@ namespace WoWProbe
         {
             settings.Fishing.Settings.CastKey=(ushort)(48+V("cast"));settings.CastDelay=Range("castMin","castMax");settings.ReelDelay=Range("reelMin","reelMax");settings.BagMinutes=Range("bagMin","bagMax");settings.OnlineHours=Range("onMin","onMax");settings.OfflineHours=Range("offMin","offMax");
             settings.RandomSpots=C("random");settings.StayRange=Range("stayMin","stayMax");settings.StayMinutes=settings.StayRange.Min;settings.PeekBags=C("bags");settings.TimedSessions=C("timed");settings.UseAudio=C("audio");settings.UseVisual=C("visual");settings.ChatAtLap=C("chat");settings.WhisperReply=C("whisper");settings.SplashSensitivity=V("splash");
-            settings.AudioPrimary=C("audioPrimary");settings.QuadrantThresholds=C("quadrants");settings.SplashQuadrants=new[]{V("quadrant0"),V("quadrant1"),V("quadrant2"),V("quadrant3")};
+            settings.AudioThreshold=V("audioThreshold");settings.AudioPrimary=C("audioPrimary");settings.QuadrantThresholds=C("quadrants");settings.SplashQuadrants=new[]{V("quadrant0"),V("quadrant1"),V("quadrant2"),V("quadrant3")};
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
             settings.BagOpenSeconds=V("bagOpenSeconds");
             settings.AutoCorpse=C("corpse");
@@ -166,7 +167,7 @@ namespace WoWProbe
         {
             SetNumber("cast",settings.Fishing.Settings.CastKey-48);SetRange("cast",settings.CastDelay);SetRange("reel",settings.ReelDelay);SetRange("bag",settings.BagMinutes);SetRange("on",settings.OnlineHours);SetRange("off",settings.OfflineHours);
             SetRange("stay",settings.StayInterval());SetNumber("splash",settings.SplashSensitivity);SetNumber("axis",settings.Fishing.Calibration.AxisScale);SetNumber("turn",settings.Fishing.Calibration.TurnRadiansPerSecond);SetNumber("speed",settings.Fishing.Calibration.ForwardUnitsPerSecond);
-            checks["audioPrimary"].Checked=settings.AudioPrimary;checks["quadrants"].Checked=settings.QuadrantThresholds;for(int i=0;i<4;i++)SetNumber("quadrant"+i,settings.QuadrantSensitivity(i));
+            SetNumber("audioThreshold",settings.AudioThreshold);checks["audioPrimary"].Checked=settings.AudioPrimary;checks["quadrants"].Checked=settings.QuadrantThresholds;for(int i=0;i<4;i++)SetNumber("quadrant"+i,settings.QuadrantSensitivity(i));
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);
             checks["corpse"].Checked=settings.AutoCorpse;
