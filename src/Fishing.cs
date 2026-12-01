@@ -273,7 +273,7 @@ namespace WoWProbe
             if(!NavigationMath.InRange(f.X,0,1)||!NavigationMath.InRange(f.Y,0,1)||!NavigationMath.InRange(f.Facing,0,Math.PI*2))return "Fishing player position or facing is invalid.";
             if(!g.CursorKnown||!g.CursorEmpty||!g.ConfirmationKnown||g.ConfirmationVisible||!g.IncomingResurrectionKnown||g.IncomingResurrection)return "Fishing cursor, confirmation or resurrection state is unsafe or unknown.";
             if(!f.CastingKnown)return "Fishing casting state is unknown.";
-            if(plan.Settings.RequireAudio&&!o.SignalReady)return "声音和水花图像均不可用，请核对观察区域。";
+            if(plan.Settings.RequireAudio&&!o.SignalReady)return "鱼讯识别通道尚未就绪（声音采集或水花图像）；诊断录音不是启动条件。";
             if(g.FreeSlotsKnown&&(g.FreeSlots<0||g.FreeSlots>200))return "Fishing free-slot evidence is invalid.";
             return null;
         }

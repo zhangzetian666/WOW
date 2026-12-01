@@ -10,11 +10,12 @@ namespace WoWProbe
     public sealed class FishingSoundSnapshot
     {
         public long LastBiteAtMs=-1,LastBagVoiceAtMs=-1;
+        public string BiteTemplateName="";public int BiteWindowMs;public double BiteShapeConfidence,RawPeakBiteScore;
         public double BiteConfidence,BagVoiceConfidence,PeakBiteScore,CandidateConfidence; public long CandidateAtMs=-1,StrongBiteAtMs=-1; public double StrongBiteConfidence;
     }
     public sealed class FishingSoundDetector
     {
-        sealed class Template{public bool Bite;public int Frames,SourceFrames,Smooth;public double[] Values;public double Norm;}
+        sealed class Template{public string Name;public bool Bite;public int Frames,SourceFrames,Smooth;public double[] Values,ShapeValues;public double Norm,ShapeNorm;}
         readonly object gate=new object();readonly List<Template> templates=new List<Template>();
         readonly List<double[]> history=new List<double[]>();readonly float[] ring=new float[320];
         readonly double[] taper=new double[320];readonly int[] starts=new int[16],ends=new int[16];
@@ -37,7 +38,7 @@ namespace WoWProbe
                 if((kind!="bite"&&kind!="bag_voice")||name.Length<1||name.Length>80||!names.Add(name))throw new FormatException("Invalid or duplicate fishing template identity.");
                 int frames=RouteJson.Integer(t,"frames",10,200);var values=t["values"] as List<object>;
                 if(values==null||values.Count!=frames*16)throw new FormatException("Fishing audio template dimensions disagree.");
-                var temp=new Template{Bite=kind=="bite",Frames=frames,SourceFrames=frames,Smooth=kind=="bite"?5:1,Values=new double[frames*16]};
+                var temp=new Template{Name=name,Bite=kind=="bite",Frames=frames,SourceFrames=frames,Smooth=kind=="bite"?5:1,Values=new double[frames*16]};
                 for(int i=0;i<values.Count;i++){double n=FishingPerceptionFiles.Number(values[i]);if(n< -20||n>20)throw new FormatException("Fishing feature value outside bounds.");temp.Values[i]=n;}
                 // Average a short frequency envelope, not the raw waveform.
                 // Playback resampling/effects can shift fine spectral detail;
@@ -46,13 +47,18 @@ namespace WoWProbe
                 frames=temp.Frames;
                 for(int band=0;band<16;band++){double mean=0;for(int i=0;i<frames;i++)mean+=temp.Values[i*16+band];mean/=frames;for(int i=0;i<frames;i++)temp.Values[i*16+band]-=mean;}
                 double norm=0;foreach(double n in temp.Values)norm+=n*n;temp.Norm=Math.Sqrt(norm);if(temp.Norm<.01)throw new FormatException("Fishing audio template has no temporal variation.");
+                if(temp.Bite){
+                    temp.ShapeValues=(double[])temp.Values.Clone();double shapeNorm=0;
+                    for(int i=0;i<frames;i++){double mean=0;for(int b=0;b<16;b++)mean+=temp.Values[i*16+b]/16;for(int b=0;b<16;b++){double v=temp.Values[i*16+b]-mean;temp.ShapeValues[i*16+b]=v;shapeNorm+=v*v;}}
+                    temp.ShapeNorm=Math.Sqrt(shapeNorm);if(temp.ShapeNorm<.01)throw new FormatException("Bite reference must vary in spectral shape, not only loudness.");
+                }
                 templates.Add(temp);maximumFrames=Math.Max(maximumFrames,temp.SourceFrames);bite|=temp.Bite;voice|=!temp.Bite;
             }
             if(!bite||!voice)throw new FormatException("Both bite and bag-voice references are required.");
             for(int i=0;i<320;i++)taper[i]=.54-.46*Math.Cos(2*Math.PI*i/319);
             for(int i=0;i<16;i++){starts[i]=(int)Math.Ceiling(100*Math.Pow(78,i/16.0)*512/16000);ends[i]=(int)Math.Ceiling(100*Math.Pow(78,(i+1)/16.0)*512/16000);}
         }
-        public void BeginCast(){lock(gate){result.PeakBiteScore=0;result.CandidateAtMs=-1;result.CandidateConfidence=0;result.LastBiteAtMs=-1;result.BiteConfidence=0;result.StrongBiteAtMs=-1;result.StrongBiteConfidence=0;history.Clear();}}
+        public void BeginCast(){lock(gate){result.PeakBiteScore=result.RawPeakBiteScore=result.BiteShapeConfidence=0;result.CandidateAtMs=-1;result.CandidateConfidence=0;result.LastBiteAtMs=-1;result.BiteConfidence=0;result.StrongBiteAtMs=-1;result.StrongBiteConfidence=0;history.Clear();}}
         public void Push(float[] mono,int sampleRate,long endedAtMs)
         {
             lock(gate)
@@ -95,16 +101,26 @@ namespace WoWProbe
             double end=streamStart+canonicalCount*1000.0/16000;
             foreach(var t in templates)
             {
-                int span=(t.SourceFrames-1)*4+1;if(history.Count<span)continue;int offset=history.Count-span;double dot=0,variance=0;
+                int span=(t.SourceFrames-1)*4+1;if(history.Count<span)continue;int offset=history.Count-span;double dot=0,variance=0,shapeDot=0;var frameSums=t.Bite?new double[t.Frames]:null;
                 for(int band=0;band<16;band++)
                 {
-                    double sum=0,square=0;for(int i=0;i<t.Frames;i++){double x=0;for(int j=0;j<t.Smooth;j++)x+=history[offset+(i+j)*4][band]/t.Smooth;sum+=x;square+=x*x;dot+=x*t.Values[i*16+band];}
+                    double sum=0,square=0;for(int i=0;i<t.Frames;i++){double x=0;for(int j=0;j<t.Smooth;j++)x+=history[offset+(i+j)*4][band]/t.Smooth;sum+=x;square+=x*x;dot+=x*t.Values[i*16+band];if(t.Bite){frameSums[i]+=x;shapeDot+=x*t.ShapeValues[i*16+band];}}
                     variance+=Math.Max(0,square-sum*sum/t.Frames);
                 }
                 if(variance<.0001)continue;double score=Math.Max(0,Math.Min(1,dot/(t.Norm*Math.Sqrt(variance))));
+                double shapeScore=0;
+                if(t.Bite){
+                    result.RawPeakBiteScore=Math.Max(result.RawPeakBiteScore,score);
+                    double sum=0,squares=0;foreach(double x in frameSums){sum+=x;squares+=x*x;}
+                    double shapeVariance=Math.Max(0,variance-(squares-sum*sum/t.Frames)/16);
+                    shapeScore=shapeVariance<.0001?0:Math.Max(0,Math.Min(1,shapeDot/(t.ShapeNorm*Math.Sqrt(shapeVariance))));
+                    // Remove instantaneous broadband gain as well as constant gain.
+                    // Both temporal envelope and changing spectral shape must agree.
+                    if(shapeScore<.50)continue;
+                }
                 if(t.Bite){result.PeakBiteScore=Math.Max(result.PeakBiteScore,score);if(score>=.70){result.CandidateAtMs=(long)Math.Round(end);result.CandidateConfidence=score;}}
                 long at=(long)Math.Round(end-(t.SourceFrames-1)*10-20);if(at<0)continue;
-                if(t.Bite)RecordBite(result,score,at,biteThreshold);
+                if(t.Bite){long before=result.LastBiteAtMs;RecordBite(result,score,at,biteThreshold);if(before!=result.LastBiteAtMs){result.BiteShapeConfidence=shapeScore;result.BiteTemplateName=t.Name;result.BiteWindowMs=(t.SourceFrames-1)*10+20;}}
                 if(!t.Bite&&score>=voiceThreshold&&(result.LastBagVoiceAtMs<0||at-result.LastBagVoiceAtMs>=2000)){result.LastBagVoiceAtMs=at;result.BagVoiceConfidence=score;}
             }
         }
@@ -121,7 +137,7 @@ namespace WoWProbe
         }
         void ResetCore(){history.Clear();Array.Clear(ring,0,ring.Length);write=rate=0;canonicalCount=sourceCount=0;sourcePosition=streamStart=0;previous=0;lastEnded=-1;result=new FishingSoundSnapshot();}
         public void Reset(){lock(gate)ResetCore();}
-        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore,CandidateAtMs=result.CandidateAtMs,CandidateConfidence=result.CandidateConfidence,StrongBiteAtMs=result.StrongBiteAtMs,StrongBiteConfidence=result.StrongBiteConfidence};}
+        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{BiteShapeConfidence=result.BiteShapeConfidence,RawPeakBiteScore=result.RawPeakBiteScore,BiteTemplateName=result.BiteTemplateName,BiteWindowMs=result.BiteWindowMs,LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore,CandidateAtMs=result.CandidateAtMs,CandidateConfidence=result.CandidateConfidence,StrongBiteAtMs=result.StrongBiteAtMs,StrongBiteConfidence=result.StrongBiteConfidence};}
     }
     public sealed class FishingBagTextDetector
     {

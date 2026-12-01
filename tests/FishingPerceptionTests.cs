@@ -20,7 +20,22 @@ class FishingPerceptionTests
     static Bitmap TextImage(bool bottom,bool rectangle,int width=1280,int height=720){var b=new Bitmap(width,height);using(var g=Graphics.FromImage(b)){g.Clear(Color.Black);if(rectangle)g.FillRectangle(Brushes.DarkRed,width*.474f,height*.125f,width*.052f,height*.016f);else using(var reference=new Bitmap(Path.Combine(Assets(),"bag-text-reference.png"))){int w=(int)Math.Round(56*width/1176.0),h=(int)Math.Round(8*height/664.0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)if(reference.GetPixel(x*reference.Width/w,y*reference.Height/h).R>127)b.SetPixel((width-w)/2+x,(int)(height*(bottom?.8:.125))+y,Color.FromArgb(110,20,25));}}return b;}
     static int Main(string[] args)
     {
+        if(args.Length==7&&args[0]=="--audio-study")return AudioStudy(args);
         if(args.Length==3&&args[0]=="--replay"){try{return Replay(args[1],args[2]);}catch(Exception ex){Console.WriteLine("FISHING_REPLAY_FAILED "+ex.Message);return 1;}}
+        Test("audio startup waits through asynchronous activation without a recorder",delegate{
+            long now=0;int reports=0;FishingAudioStartup.Wait(()=>now>=2000,()=>now>=2200?now:-1,()=>"",()=>now,ms=>now+=ms,()=>{},_=>reports++);
+            Assert(now==2200&&reports==2,"did not await first silent-capable packet");
+        });
+        Test("audio startup reports native failure instead of a visual region error",delegate{
+            long now=0;bool caught=false;try{FishingAudioStartup.Wait(()=>false,()=>-1,()=>now>=100?"device unavailable":"",()=>now,ms=>now+=ms,()=>{},_=>{});}
+            catch(InvalidOperationException e){caught=e.Message.Contains("device unavailable");}Assert(caught&&now==100,"native failure lost");
+        });
+        Test("audio startup times out stale packets and can be cancelled",delegate{
+            long now=0;bool caught=false;try{FishingAudioStartup.Wait(()=>true,()=>-1,()=>"",()=>now,ms=>now+=ms,()=>{},_=>{});}
+            catch(InvalidOperationException e){caught=e.Message.Contains("12秒");}Assert(caught&&now==12000,"no-packet deadline missing");
+            caught=false;try{FishingAudioStartup.Wait(()=>false,()=>-1,()=>"",()=>now,ms=>now+=ms,()=>{throw new OperationCanceledException();},_=>{});}catch(OperationCanceledException){caught=true;}
+            Assert(caught,"stop ignored while initializing");
+        });
         Test("diagnostic recording writes playable float WAV and correlated event offsets",delegate{
             string dir=Path.Combine(Path.GetTempPath(),"wow-audio-test-"+Guid.NewGuid().ToString("N"));string path;
             try{using(var r=new FishingAudioRecording(dir,1000,42,null,2)){
@@ -106,6 +121,19 @@ class FishingPerceptionTests
         Test("the same glyphs in chat and arbitrary red bars are rejected",delegate{var d=new FishingBagTextDetector(Assets());using(var b=TextImage(true,false))Assert(d.Score(b)<.5,"chat was treated as top error text");using(var b=TextImage(false,true))Assert(d.Score(b)<.8,"arbitrary red rectangle was accepted");});
         Test("empty images and missing assets fail explicitly",delegate{var d=new FishingBagTextDetector(Assets());using(var b=new Bitmap(1280,720))Assert(d.Score(b)==0,"blank image had text");Reject(()=>d.Score(null));try{new FishingSoundDetector(Path.Combine(Assets(),"missing"));throw new Exception("missing assets were accepted");}catch(IOException){} });
         Console.WriteLine("Fishing perception tests: "+passed+" passed, "+failed+" failed. No native audio or input.");return failed==0?0:1;
+    }
+    static int AudioStudy(string[] args)
+    {
+        var detector=new FishingSoundDetector(args[1],Double.Parse(args[4],System.Globalization.CultureInfo.InvariantCulture));
+        int rate=Int32.Parse(args[3]);double gain=Double.Parse(args[5],System.Globalization.CultureInfo.InvariantCulture);
+        byte[] bytes=File.ReadAllBytes(args[2]);if(bytes.Length%4!=0)throw new FormatException("Expected float32 PCM");
+        var events=new List<object>();long last=-1;double peak=0;int total=bytes.Length/4;
+        for(int i=0;i<total;i+=137){var block=new float[Math.Min(137,total-i)];for(int j=0;j<block.Length;j++)block[j]=(float)(BitConverter.ToSingle(bytes,(i+j)*4)*gain);
+            long now=(long)Math.Round((i+block.Length)*1000.0/rate);detector.Push(block,rate,now);var s=detector.Snapshot();peak=Math.Max(peak,s.PeakBiteScore);
+            if(s.LastBiteAtMs!=last){events.Add(new{at_ms=s.LastBiteAtMs,detected_ms=now,score=s.BiteConfidence});last=s.LastBiteAtMs;}
+        }
+        var result=new{kind="offline_detector_replay_no_input",rate=rate,gain=gain,peak=peak,events=events};
+        File.WriteAllText(args[6],new JavaScriptSerializer().Serialize(result),new UTF8Encoding(false));Console.WriteLine(new JavaScriptSerializer().Serialize(result));return 0;
     }
     static int Replay(string directory,string report)
     {

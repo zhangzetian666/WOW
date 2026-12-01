@@ -45,7 +45,7 @@ namespace WoWProbe
         void CloseSignalIfStopped()
         {lock(gate){if(disposed&&worker==null&&!signalClosed){signalClosed=true;stop.Close();}}}
         bool Stopping(){return stop.WaitOne(0);}
-        void SetError(Exception ex){lock(gate){error=ex.GetType().Name+": "+ex.Message;running=false;lastPacketMs=-1;}}
+        void SetError(Exception ex){lock(gate){error=ex.GetType().Name+": "+ex.Message+(ex.InnerException==null?"":"；"+ex.GetBaseException().Message);running=false;lastPacketMs=-1;}}
         bool Publish(FishingAudioPacket packet)
         {
             if(Stopping())return false;
