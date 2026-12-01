@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.19";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.20";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -58,7 +58,7 @@ namespace WoWProbe
             Info(page,"前进标定上限已提高到1.0000。0.01代表每秒移动1个地图坐标点；它用于估算按键时长，不改变游戏跑速，填得越大反而按得越短。请按当前地图实测位移÷前进时间填写，不要把游戏的7码/秒填成7。");
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
             page=Page(tabs,"死亡跑尸");Check(page,"corpse","启用死亡后自动跑尸并返回钓点",settings.AutoCorpse);row=Row();row.Controls.Add(Button("开始录制跑尸路线",()=>BeginRecording(true)));row.Controls.Add(Button("结束并保存跑尸路线",EndRecording));cancelCorpseRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelCorpseRecording);row.Controls.Add(Button("继续上次跑尸录制",()=>ResumeRecording(true)));row.Controls.Add(Button("导入打怪跑尸路线",ImportCorpse));page.Controls.Add(row);page.Controls.Add(corpseLabel);
-            Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。按钮提前出现不会提前复活；点击前再次核对位置，受阻不扩大误差。NPC与跑尸路线分别保存。");
+            Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。已记录死亡朝向时，复活前后均校准（角度容差约3.4度）；旧记录未记录朝向则不猜测。按钮提前出现不会提前复活，受阻不扩大误差。NPC与跑尸路线分别保存。");
             page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
             Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不会保存截图或原始录音。");
             Check(page,"chat","每完成全部钓点连线一圈，回车随机发一句普通说话",settings.ChatAtLap);Check(page,"whisper","自动回复新私信（首次电话回复，再次回复稍等）",settings.WhisperReply);

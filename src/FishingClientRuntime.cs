@@ -196,7 +196,7 @@ namespace WoWProbe
                 death=File.Exists(DeathPath)?FishingDeathCheckpoint.Load(DeathPath):null;
                 if(o.Farm.PlayerDead&&!o.Farm.PlayerGhost||death==null||!death.Matches(route,o.Farm)||o.CorpseKnown&&NavigationMath.Distance(death.X-o.CorpseX,death.Y-o.CorpseY,settings.Fishing.Calibration.AxisScale)>.005)death=FishingDeathCheckpoint.From(route,o);
                 death.Save(DeathPath);recovery=new QuickRecovery(route,settings.Fishing.Calibration,death.Death(),true,true,death.EndReached,true);
-                Report("自动跑尸：死亡点("+(death.X*100).ToString("F3")+", "+(death.Y*100).ToString("F3")+")，先沿录制路线到终点，再去死亡点复活。");}
+                Report("自动跑尸：死亡点("+(death.X*100).ToString("F3")+", "+(death.Y*100).ToString("F3")+")，先沿录制路线到终点，再去死亡点复活；"+(death.Facing.HasValue?"死亡朝向="+death.Facing.Value.ToString("F4")+"，复活前后核对。":"死亡朝向未记录，不能用当前幽魂朝向代替。"));}
             var command=recovery.Step(o,now);if(recovery.RecordedEndReached&&!death.EndReached){death.EndReached=true;death.Save(DeathPath);Report("已到跑尸路线终点，接下来前往本轮死亡点。");}
             if(command.Action==QuickRecoveryAction.Stop)throw new InvalidOperationException(command.Reason);
             if(command.Action==QuickRecoveryAction.Complete){recovery=null;death=null;if(File.Exists(DeathPath))File.Delete(DeathPath);point=picker.Start(o.Farm);stay.Select(settings.StayInterval());

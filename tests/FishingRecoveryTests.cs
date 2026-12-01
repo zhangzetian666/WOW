@@ -66,6 +66,20 @@ class FishingRecoveryTests
             for(int i=0;i<500;i++){o.Farm.Sequence++;var c=a.Step(o.Farm,now);if(c==null){done=true;break;}Check(c.Action!=QuickRecoveryAction.Stop);if(c.Action==QuickRecoveryAction.Key){double seconds=c.Hold/1000.0;if(c.Key==37||c.Key==39)o.Farm.Facing=NavigationMath.PositiveAngle(o.Farm.Facing+cal.FacingSign*(c.Key==39?1:-1)*cal.TurnRadiansPerSecond*seconds);else{double heading=cal.FacingSign*o.Farm.Facing;o.Farm.X+=Math.Sin(heading)*.004*seconds/cal.AxisScale;o.Farm.Y-=Math.Cos(heading)*.004*seconds;}a.ObserveInput(c,c.Hold);}now+=Math.Max(100,c.Hold+60);}
             Check(done&&CorpseArrival.At(o.Farm,.3,.4));
         });
+        Test("death facing persists but cold ghost and old checkpoints never invent it",()=>{
+            var o=O();o.Farm.Facing=1.2;var cp=FishingDeathCheckpoint.From(Route(),o);string path=Path.GetTempFileName();try{cp.Save(path);Check(FishingDeathCheckpoint.Load(path).Death().Facing==1.2);File.WriteAllText(path,"{\"Version\":1,\"X\":0.3,\"Y\":0.4}");Check(Double.IsNaN(FishingDeathCheckpoint.Load(path).Death().Facing));}finally{File.Delete(path);}o.Farm.PlayerDead=false;o.Farm.PlayerGhost=true;Check(!FishingDeathCheckpoint.From(Route(),o).Facing.HasValue);
+        });
+        Test("strict revival aligns death facing before settling and rechecks at click",()=>{
+            var o=O();o.Farm.Facing=1.2;o.Farm.X=o.CorpseX;o.Farm.Y=o.CorpseY;var e=new QuickRecovery(Route(),Map(),FishingDeathCheckpoint.From(Route(),o).Death(),true,true,true,true);o.Farm.PlayerDead=false;o.Farm.PlayerGhost=true;o.Farm.Facing=.2;o.ResurrectVisible=o.ResurrectEnabled=true;
+            var turn=Step(e,o,0);Check(turn.Action==QuickRecoveryAction.Key&&turn.FacingOnly&&!turn.AfterResurrection&&QuickRecovery.Matches(turn,o));o.Farm.Facing=1.2;Step(e,o,100);Step(e,o,350);var c=Step(e,o,600);Check(c.Action==QuickRecoveryAction.Click&&c.RequireDeathFacing&&QuickRecovery.Matches(c,o));o.Farm.Facing=1.4;Check(!QuickRecovery.Matches(c,o));
+        });
+        Test("post revival orientation changes are corrected before fishing handoff",()=>{
+            var o=O();o.Farm.Facing=1.2;var e=new QuickRecovery(Route(),Map(),FishingDeathCheckpoint.From(Route(),o).Death(),true,true,true,true);o.Farm.PlayerDead=false;o.Farm.Health=50;o.Farm.Facing=.2;
+            Check(Step(e,o,0).Action==QuickRecoveryAction.None);var c=Step(e,o,100);Check(c.Action==QuickRecoveryAction.Key&&c.AfterResurrection&&c.FacingOnly&&QuickRecovery.Matches(c,o));o.Farm.PlayerGhost=true;Check(!QuickRecovery.Matches(c,o));o.Farm.PlayerGhost=false;o.Farm.Facing=1.2;Check(Step(e,o,200).Action==QuickRecoveryAction.None);Check(Step(e,o,300).Action==QuickRecoveryAction.Complete);
+        });
+        Test("facing comparison wraps zero and unknown angles never match",()=>{
+            Check(CorpseArrival.FacingAt(.01,Math.PI*2-.01));Check(!CorpseArrival.FacingAt(Double.NaN,0));Check(!CorpseArrival.FacingAt(0,Math.PI));
+        });
         Test("append supports five points without overwriting and cycles all interior segments",()=>{
             var s=new FishingClientSettings{Fishing=FishingFixtures.Plan()};foreach(var p in new[]{new PointF(.3f,.3f),new PointF(.4f,.3f),new PointF(.4f,.4f),new PointF(.35f,.45f),new PointF(.3f,.4f)})FishingPointList.Append(s,new FarmObservation{X=p.X,Y=p.Y,Facing=0});Check(s.Points.Count==5&&Math.Abs(s.Points[0].X-.3)<.000001&&FishingPointList.Describe(s.Points).Contains("5：X="));var picker=new FishingSpotPicker(s,n=>n/2);for(int i=0;i<5;i++){var p=picker.Next();var a=s.Points[i];var b=s.Points[(i+1)%5];Check(picker.Segment==i&&picker.PositionOnSegment>0&&picker.PositionOnSegment<1&&Math.Abs(p.X-(a.X+b.X)/2)<.000001);}Check(picker.CompletedLaps==0);picker.Next();Check(picker.CompletedLaps==1&&picker.Segment==0);
         });

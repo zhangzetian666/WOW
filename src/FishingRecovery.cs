@@ -21,13 +21,13 @@ namespace WoWProbe
     }
     public sealed class FishingDeathCheckpoint
     {
-        public int Version=1,MapMode;public uint MapId;public string Zone="",RouteFingerprint="";public double X,Y;public bool EndReached;
-        public FarmObservation Death(){return new FarmObservation{MapId=MapId,MapMode=MapMode,Zone=Zone,X=X,Y=Y,PlayerDead=true,Fresh=true,KnownCore=true};}
+        public int Version=1,MapMode;public uint MapId;public string Zone="",RouteFingerprint="";public double X,Y;public double? Facing;public bool EndReached;
+        public FarmObservation Death(){return new FarmObservation{MapId=MapId,MapMode=MapMode,Zone=Zone,X=X,Y=Y,Facing=Facing.HasValue&&NavigationMath.InRange(Facing.Value,0,Math.PI*2)?Facing.Value:Double.NaN,PlayerDead=true,Fresh=true,KnownCore=true};}
         public bool Matches(RouteDocument route,FarmObservation f){return Version==1&&route!=null&&RouteFingerprint==route.Fingerprint()&&MapIdentity.Matches(MapId,MapMode,Zone,f.MapId,f.MapMode,f.Zone)&&NavigationMath.InRange(X,0,1)&&NavigationMath.InRange(Y,0,1);}
         public void Save(string path){RouteFiles.Save(path,new JavaScriptSerializer().Serialize(this));}
         public static FishingDeathCheckpoint Load(string path){if(new FileInfo(path).Length>RouteFiles.MaxBytes)throw new FormatException("死亡坐标文件过大。");return new JavaScriptSerializer().Deserialize<FishingDeathCheckpoint>(File.ReadAllText(path));}
         public static FishingDeathCheckpoint From(RouteDocument route,OperationObservation o)
-        {var f=o.Farm;bool dead=f.PlayerDead&&!f.PlayerGhost;if(!dead&&(!f.PlayerGhost||!o.CorpseKnown))throw new InvalidOperationException("尚无本轮死亡坐标或游戏尸体坐标。");double x=dead?f.X:o.CorpseX,y=dead?f.Y:o.CorpseY;if(!NavigationMath.InRange(x,0,1)||!NavigationMath.InRange(y,0,1))throw new InvalidOperationException("死亡坐标不可用。");return new FishingDeathCheckpoint{MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=x,Y=y,RouteFingerprint=route.Fingerprint()};}
+        {var f=o.Farm;bool dead=f.PlayerDead&&!f.PlayerGhost;if(!dead&&(!f.PlayerGhost||!o.CorpseKnown))throw new InvalidOperationException("尚无本轮死亡坐标或游戏尸体坐标。");double x=dead?f.X:o.CorpseX,y=dead?f.Y:o.CorpseY;if(!NavigationMath.InRange(x,0,1)||!NavigationMath.InRange(y,0,1))throw new InvalidOperationException("死亡坐标不可用。");return new FishingDeathCheckpoint{MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=x,Y=y,Facing=dead&&NavigationMath.InRange(f.Facing,0,Math.PI*2)?(double?)f.Facing:null,RouteFingerprint=route.Fingerprint()};}
     }
     public static class FishingLogColors
     {

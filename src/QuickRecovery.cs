@@ -12,6 +12,7 @@ namespace WoWProbe
     {
         public QuickRecoveryAction Action;public ushort Key;public int Hold;public Rectangle Region;public bool Release;public string Reason;
         public bool RequireDeathPosition,PreciseMovement;public double DeathX,DeathY;public uint DeathMap;public int DeathMapMode;public string DeathZone;
+        public bool RequireDeathFacing,FacingOnly,AfterResurrection;public double DeathFacing=Double.NaN;
     }
     // A configured, map-bound graveyard route is required. Buttons come from the
     // current WO4 packet; no healer dialog coordinates or guessed button clicks.
@@ -23,6 +24,7 @@ namespace WoWProbe
         readonly bool requireDeathPosition;CorpseArrival arrival;
         int detourPhase;double detourFacing;
         readonly double deathX=Double.NaN,deathY=Double.NaN;
+        readonly double deathFacing=Double.NaN;int alivePoseFrames;
         Navigator navigator;long started=-1,last=-1,clickedAt=-1;int sequence=-1,aliveFrames,resurrectAttempts;bool released,resurrected;double corpseX=Double.NaN,corpseY;
         public static bool RouteMatches(RouteDocument route,FarmObservation state)
         {return route!=null&&state!=null&&route.RouteType=="corpse_run"&&MapIdentity.Matches(route.MapId,route.MapMode,route.Zone,state.MapId,state.MapMode,state.Zone);}
@@ -36,6 +38,7 @@ namespace WoWProbe
             if(death.PlayerDead&&!death.PlayerGhost&&NavigationMath.InRange(death.X,0,1)&&NavigationMath.InRange(death.Y,0,1)){deathX=death.X;deathY=death.Y;}
             this.requireDeathPosition=requireDeathPosition;
             if(requireDeathPosition&&(!actualCorpseRouting||!requireRecordedEnd||Double.IsNaN(deathX)))throw new InvalidOperationException("精确复活需要本轮死亡坐标和完整跑尸路线。");
+            if(requireDeathPosition&&NavigationMath.InRange(death.Facing,0,Math.PI*2))deathFacing=death.Facing;
         }
         QuickRecoveryCommand Command(QuickRecoveryAction action,string reason){return new QuickRecoveryCommand{Action=action,Reason=reason};}
         QuickRecoveryCommand Stop(string reason){return Command(QuickRecoveryAction.Stop,reason);}
@@ -51,7 +54,13 @@ namespace WoWProbe
             {
                 if(f.Health<=0||f.Health>100)return Stop("复活后尚不能确认正生命值。");
                 if(sequence==o.Sequence)return Command(QuickRecoveryAction.None,"等待第二帧存活状态。");sequence=o.Sequence;
-                return ++aliveFrames>=2?Command(QuickRecoveryAction.Complete,"确认复活，先恢复满血再继续。"):Command(QuickRecoveryAction.None,"确认第二帧存活状态。");
+                if(++aliveFrames<2)return Command(QuickRecoveryAction.None,"确认第二帧存活状态。");
+                if(requireDeathPosition&&!Double.IsNaN(deathFacing)){
+                    if(!NavigationMath.InRange(f.Facing,0,Math.PI*2))return Command(QuickRecoveryAction.None,"等待复活后的有效朝向。");
+                    if(!CorpseArrival.FacingAt(f.Facing,deathFacing)){alivePoseFrames=0;return CorpseArrival.TurnTo(f,deathFacing,calibration,true);}
+                    if(++alivePoseFrames<2)return Command(QuickRecoveryAction.None,"复活后朝向已匹配，等待第二个新采样确认。");
+                }
+                return Command(QuickRecoveryAction.Complete,requireDeathPosition?"确认复活，已记录的死亡朝向核对完成，继续钓点流程。":"确认复活，先恢复满血再继续。");
             }
             if(sequence==o.Sequence)return Command(QuickRecoveryAction.None,"等待新的复活状态。");sequence=o.Sequence;
             if(f.PlayerDead&&!f.PlayerGhost)
@@ -70,11 +79,11 @@ namespace WoWProbe
             else if(NavigationMath.Distance(cx-corpseX,cy-corpseY,calibration.AxisScale)>.005)return Stop("本轮尸体坐标发生变化。");
             if(requireRecordedEnd&&!RecordedEndReached){var end=route.Points[route.Points.Count-1];if(NavigationMath.Distance(f.X-end.X,f.Y-end.Y,calibration.AxisScale)<=Math.Max(.0015,end.Tolerance))RecordedEndReached=true;}
             if(requireDeathPosition&&RecordedEndReached){
-                if(arrival==null)arrival=new CorpseArrival(calibration,deathX,deathY);
+                if(arrival==null)arrival=new CorpseArrival(calibration,deathX,deathY,deathFacing);
                 var approach=arrival.Step(f,now);if(approach!=null)return approach;
                 if(!o.ResurrectKnown||!o.ResurrectVisible||!o.ResurrectEnabled||!o.RecoveryDelayKnown||o.RecoveryDelayMs!=0)return Command(QuickRecoveryAction.None,"死亡坐标已停稳，等待尸体复活按钮及冷却；"+arrival.Evidence(f));
                 resurrected=true;resurrectAttempts++;clickedAt=now;var exact=Command(QuickRecoveryAction.Click,"死亡坐标已连续确认停稳，点击复活（"+resurrectAttempts+"/3）；"+arrival.Evidence(f));
-                exact.Region=o.ResurrectRegion;exact.RequireDeathPosition=true;exact.DeathX=deathX;exact.DeathY=deathY;exact.DeathMap=map;exact.DeathMapMode=mode;exact.DeathZone=zone;return exact;
+                exact.Region=o.ResurrectRegion;exact.RequireDeathPosition=true;exact.DeathX=deathX;exact.DeathY=deathY;exact.DeathMap=map;exact.DeathMapMode=mode;exact.DeathZone=zone;exact.RequireDeathFacing=!Double.IsNaN(deathFacing);exact.DeathFacing=deathFacing;return exact;
             }
             if((!requireRecordedEnd||RecordedEndReached)&&o.ResurrectKnown&&o.ResurrectVisible&&o.ResurrectEnabled&&o.RecoveryDelayKnown&&o.RecoveryDelayMs==0)
             {
@@ -120,9 +129,10 @@ namespace WoWProbe
         public static bool Matches(QuickRecoveryCommand c,OperationObservation o)
         {
             if(o==null||!o.Fresh||o.Farm==null||!o.Farm.Fresh||!o.Farm.KnownCore||o.Farm.ReadFailures!=0)return false;
-            if(c.Action==QuickRecoveryAction.Key)return o.Farm.PlayerGhost&&!o.Farm.InCombat;
+            if(c.Action==QuickRecoveryAction.Key)return !o.Farm.InCombat&&(c.AfterResurrection?!o.Farm.PlayerDead&&!o.Farm.PlayerGhost&&o.Farm.Health>0:o.Farm.PlayerGhost);
             if(c.Action!=QuickRecoveryAction.Click||!o.GeometryKnown||c.Region.Width<1||c.Region.Height<1)return false;
             if(c.RequireDeathPosition&&(!CorpseArrival.At(o.Farm,c.DeathX,c.DeathY)||!MapIdentity.Matches(c.DeathMap,c.DeathMapMode,c.DeathZone,o.Farm.MapId,o.Farm.MapMode,o.Farm.Zone)))return false;
+            if(c.RequireDeathFacing&&!CorpseArrival.FacingAt(o.Farm.Facing,c.DeathFacing))return false;
             return c.Release?o.Farm.PlayerDead&&!o.Farm.PlayerGhost&&o.ReleaseKnown&&o.ReleaseVisible&&o.ReleaseEnabled&&o.ReleaseRegion==c.Region:o.Farm.PlayerGhost&&o.ResurrectKnown&&o.ResurrectVisible&&o.ResurrectEnabled&&o.ResurrectRegion==c.Region&&o.RecoveryDelayKnown&&o.RecoveryDelayMs==0;
         }
         public void ObserveInput(QuickRecoveryCommand command,int actualHold){if(arrival!=null)arrival.ObserveInput(command,actualHold);}

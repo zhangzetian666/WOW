@@ -6,11 +6,15 @@ namespace WoWProbe
     public sealed class CorpseArrival
     {
         public const double CoordinateTolerance=2.0/65534;
-        readonly NavigationCalibration calibration;readonly double x,y;
+        public const double FacingTolerance=.06;
+        readonly NavigationCalibration calibration;readonly double x,y,deathFacing;
         long stableSince=-1,last=-1,lastCall=-1;int sequence=-1,stableFrames,pendingHold,blockedMs;
         double stableX,stableY,pendingX,pendingY,speed;bool pending;
-        public CorpseArrival(NavigationCalibration calibration,double x,double y)
-        {this.calibration=calibration.Clone();this.x=x;this.y=y;speed=calibration.ForwardUnitsPerSecond;}
+        public CorpseArrival(NavigationCalibration calibration,double x,double y,double deathFacing=Double.NaN)
+        {this.calibration=calibration.Clone();this.x=x;this.y=y;this.deathFacing=deathFacing;speed=calibration.ForwardUnitsPerSecond;}
+        public static bool FacingAt(double current,double target){return NavigationMath.InRange(current,0,Math.PI*2)&&NavigationMath.InRange(target,0,Math.PI*2)&&Math.Abs(NavigationMath.Normalize(target-current))<=FacingTolerance;}
+        public static QuickRecoveryCommand TurnTo(FarmObservation f,double target,NavigationCalibration calibration,bool alive)
+        {double delta=NavigationMath.Normalize(calibration.FacingSign*(target-f.Facing));return new QuickRecoveryCommand{Action=QuickRecoveryAction.Key,Key=(ushort)(delta>0?39:37),Hold=NavigationMath.Pulse(Math.Abs(delta)/calibration.TurnRadiansPerSecond*1000,5,200),PreciseMovement=true,FacingOnly=true,AfterResurrection=alive,DeathFacing=target,Reason=String.Format(CultureInfo.InvariantCulture,"{0}恢复死亡朝向：当前{1:F4} → 死亡时{2:F4}弧度。",alive?"复活后":"死亡点停稳前",f.Facing,target)};}
         public static bool At(FarmObservation f,double x,double y)
         {return f!=null&&NavigationMath.InRange(f.X,0,1)&&NavigationMath.InRange(f.Y,0,1)&&NavigationMath.InRange(x,0,1)&&NavigationMath.InRange(y,0,1)&&Math.Abs(f.X-x)<=CoordinateTolerance&&Math.Abs(f.Y-y)<=CoordinateTolerance;}
         public string Evidence(FarmObservation f)
@@ -32,6 +36,7 @@ namespace WoWProbe
                 if(moved>=1.0/65534){blockedMs=0;double measured=moved*1000/Math.Max(1,pendingHold);if(NavigationMath.InRange(measured,NavigationCalibration.MinimumForwardSpeed,NavigationCalibration.MaximumForwardSpeed))speed=measured;}
                 else blockedMs+=pendingHold;}
             if(At(f,x,y)){
+                if(!Double.IsNaN(deathFacing)&&!FacingAt(f.Facing,deathFacing)){stableSince=-1;stableFrames=0;return TurnTo(f,deathFacing,calibration,false);}
                 if(stableSince<0||Math.Abs(f.X-stableX)>1.0/65534||Math.Abs(f.Y-stableY)>1.0/65534){stableSince=now;stableFrames=0;stableX=f.X;stableY=f.Y;}
                 stableFrames++;if(stableFrames>=3&&now-stableSince>=500)return null;
                 return C(QuickRecoveryAction.None,"已到死亡坐标，停止移动并连续确认停稳；"+Evidence(f));
