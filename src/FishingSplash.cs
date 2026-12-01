@@ -42,18 +42,20 @@ namespace WoWProbe
                     white[p]=bright+white[p-1]+white[p-Side-1]-white[p-Side-2];motion[p]=moved+motion[p-1]+motion[p-Side-1]-motion[p-Side-2];
                 }
                 Ready=true;frames++;MotionFraction=changes/(double)pixels.Length;WhiteChange=whites/(double)pixels.Length;
+                // An unconfirmed candidate must not disable the rest of this cast.
+                if(fired&&now-LastBiteAtMs>800){fired=false;anchorFrames=dipHits=hits=missingFrames=0;lostWithMotion=false;}
                 bool armed=fishing&&cast>=0&&now-cast>=1500&&frames>=6&&!fired&&MotionFraction<.35;
                 if(MotionFraction>=.35){anchorFrames=dipHits=hits=0;frames=0;}
                 double bx,by,bh;bool found=FindBobber(red,out bx,out by,out bh);BobberDrop=0;
                 if(found&&MotionFraction<.35){
                     missingFrames=0;lostWithMotion=false;
-                    if(anchorFrames==0||!TrackingBobber&&Math.Abs(bx-anchorX)+Math.Abs(by-anchorY)>8){anchorX=bx;anchorY=by;anchorHeight=bh;anchorFrames=1;dipHits=0;}
+                    if(now-cast<1000||anchorFrames==0||!TrackingBobber&&Math.Abs(bx-anchorX)+Math.Abs(by-anchorY)>8){anchorX=bx;anchorY=by;anchorHeight=bh;anchorFrames=1;dipHits=0;}
                     else if(!TrackingBobber){anchorX=(anchorX*anchorFrames+bx)/(anchorFrames+1);anchorY=(anchorY*anchorFrames+by)/(anchorFrames+1);anchorHeight=Math.Max(anchorHeight,bh);anchorFrames++;}
                     else{
                         BobberDrop=by-anchorY;PeakDrop=Math.Max(PeakDrop,BobberDrop);double drop=DropThreshold=Math.Max(2.5,anchorHeight*.45)*Math.Max(.8,ActiveSensitivity/3.5);
                         bool down=armed&&BobberDrop>=drop&&Math.Abs(bx-anchorX)<=Math.Max(8,anchorHeight*2);
                         if(down){if(dipHits==0)dipAt=now;dipHits++;if(dipHits>=2)Fire(now,"浮标下沉",.9);}
-                        else{if(armed&&dipHits>0&&now-dipAt<=450&&Math.Abs(BobberDrop)<drop*.6&&Math.Abs(bx-anchorX)<8)Fire(now,"浮标下沉后回弹",.88);dipHits=0;if(Math.Abs(BobberDrop)<drop*.6&&Math.Abs(bx-anchorX)<8){anchorX=anchorX*.97+bx*.03;anchorY=anchorY*.97+by*.03;}}
+                        else{if(armed&&dipHits>0&&now-dipAt<=450&&Math.Abs(BobberDrop)<drop*.6&&Math.Abs(bx-anchorX)<8)Fire(now,"浮标下沉后回弹",.88);dipHits=0;if(!fired&&dipHits==0&&Math.Abs(bx-anchorX)<8){anchorX=anchorX*.8+bx*.2;anchorY=anchorY*.8+by*.2;}}
                     }
                 }else{
                     if(armed&&TrackingBobber){int ax=Math.Max(0,Math.Min(Side-Patch,(int)anchorX-Patch/2)),ay=Math.Max(0,Math.Min(Side-Patch,(int)anchorY-Patch/2));
@@ -91,6 +93,27 @@ namespace WoWProbe
             }return best>0;
         }
         static void Enqueue(bool[] mask,int[] queue,ref int count,int p){if(mask[p]){mask[p]=false;queue[count++]=p;}}
+    }
+    // Freeze the accepted event through the configured reel delay; reset on every cast.
+    public sealed class FishingBiteFusion
+    {
+        long cast=-1;public long BiteAt=-1;public double Confidence;public string Source="";
+        public void Reset(long at){cast=at;BiteAt=-1;Confidence=0;Source="";}
+        public void Observe(long currentCast,long now,FishingSoundSnapshot sound,bool audioFresh,bool audioPrimary,bool visualEnabled,long visualAt,double visualConfidence,string evidence,bool tracking)
+        {
+            if(cast!=currentCast)Reset(currentCast);
+            if(BiteAt>=0||cast<0||now-cast<1500)return;
+            bool soundEvent=audioFresh&&sound!=null&&sound.LastBiteAtMs>=cast+1500&&sound.LastBiteAtMs<=now&&now-sound.LastBiteAtMs<=900;
+            bool joint=visualEnabled&&FishingBiteAssist.Matches(sound,visualAt,evidence,cast,now,audioFresh,tracking);
+            // With visual corroboration enabled, weak short audio matches alone are ambiguous.
+            if(audioPrimary&&visualEnabled){
+                if(joint){BiteAt=visualAt;Confidence=visualConfidence;Source="声画联合："+evidence;}
+                else if(soundEvent&&sound.BiteConfidence>=.80){BiteAt=sound.LastBiteAtMs;Confidence=sound.BiteConfidence;Source="高置信声音";}
+            }else{
+                if(soundEvent){BiteAt=sound.LastBiteAtMs;Confidence=sound.BiteConfidence;Source="声音";}
+                if(visualEnabled&&!audioPrimary&&visualAt>=cast+1500&&visualAt<=now&&now-visualAt<=800){BiteAt=visualAt;Confidence=visualConfidence;Source="视觉："+evidence;}
+            }
+        }
     }
     public static class FishingBiteAssist
     {

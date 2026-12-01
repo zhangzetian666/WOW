@@ -52,6 +52,7 @@ namespace WoWProbe
             for(int i=0;i<320;i++)taper[i]=.54-.46*Math.Cos(2*Math.PI*i/319);
             for(int i=0;i<16;i++){starts[i]=(int)Math.Ceiling(100*Math.Pow(78,i/16.0)*512/16000);ends[i]=(int)Math.Ceiling(100*Math.Pow(78,(i+1)/16.0)*512/16000);}
         }
+        public void BeginCast(){lock(gate){result.PeakBiteScore=0;result.CandidateAtMs=-1;result.CandidateConfidence=0;result.LastBiteAtMs=-1;result.BiteConfidence=0;history.Clear();}}
         public void Push(float[] mono,int sampleRate,long endedAtMs)
         {
             lock(gate)

@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.24";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.25";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -62,7 +62,7 @@ namespace WoWProbe
             page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
             Check(page,"quadrants","启用田字格独立视觉阈值（按锁定的浮标所在区域选择）",settings.QuadrantThresholds);
             string[] quadrantNames={"A 左上","B 右上","C 左下","D 右下"};for(int i=0;i<4;i++)Number(page,"quadrant"+i,quadrantNames[i]+" 水花阈值",1.5m,10,settings.QuadrantSensitivity(i),1);
-            Info(page,"选框按中线分为 A/B（上）及 C/D（下），分区模式须先锁定浮标，未锁定不把普通反光当作水花。阈值越高越保守。声音主判：0.720独立触发；声音至少0.700且0.8秒内有浮标下沉证据可辅助触发。分区灵敏度建议4.8。声音仅需一次短水花，不需等待10秒素材。游戏音效须开启；仅采集当前游戏进程，无需虚拟声卡，需Windows 10内部版本20348或更新版本。");
+            Info(page,"选框按中线分为 A/B（上）及 C/D（下），分区模式须先锁定浮标，未锁定不把普通反光当作水花。阈值越高越保守。声画主判：声音至少0.700且0.8秒内有浮标下沉证据；声音≥0.800独立触发。关闭图像时声音阈值0.720。分区灵敏度建议4.8。声音仅需一次短水花，不需等待10秒素材。游戏音效须开启；仅采集当前游戏进程，无需虚拟声卡，需Windows 10内部版本20348或更新版本。");
             Info(page,"框选小范围水面，尽量只包含自己的浮标，避开聊天框、姓名板和岸边动画。声音和水花只提供鱼讯候选；看到拾取事件才计收获。不会保存截图或原始录音。");
             Check(page,"chat","每完成全部钓点连线一圈，回车随机发一句普通说话",settings.ChatAtLap);Check(page,"whisper","自动回复新私信（首次电话回复，再次回复稍等）",settings.WhisperReply);
             Info(page,"普通说话：回车→随机话术→回车，不输入频道命令，不使用大脚。请先将游戏频道设为普通说话；发送前核对频道，其他频道本圈跳过。私信：已有WoWProbe识别新消息→R→固定回复→回车，核对收件人并去重；缺少反馈只暂缓私信，不阻止普通说话和钓鱼。配套插件0.5.20-fishing，更新后需/reload。");

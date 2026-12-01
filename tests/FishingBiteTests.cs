@@ -17,6 +17,34 @@ class FishingBiteTests
         Test("same dip triggers low quadrant threshold but not high quadrant threshold",()=>{foreach(double threshold in new[]{2.0,10.0}){var d=new FishingSplashDetector(3.5,new[]{threshold,3.0,3.0,3.0});using(var b=new Bitmap(192,192)){Paint(b,35,35);for(int i=0;i<10;i++)d.Push(b,new FishingRegion{Width=1,Height=1},i*200,0,true);Paint(b,35,41);d.Push(b,new FishingRegion{Width=1,Height=1},2000,0,true);d.Push(b,new FishingRegion{Width=1,Height=1},2200,0,true);Check((d.LastBiteAtMs>=0)==(threshold==2));}}});
         Test("untracked water reflections cannot reel in quadrant mode",()=>{var d=new FishingSplashDetector(3.5,new[]{1.5,1.5,1.5,1.5});using(var b=new Bitmap(192,192)){using(var g=Graphics.FromImage(b))g.Clear(Color.DarkBlue);for(int i=0;i<10;i++)d.Push(b,new FishingRegion{Width=1,Height=1},i*200,0,true);for(int i=0;i<8;i++){using(var g=Graphics.FromImage(b)){g.Clear(Color.DarkBlue);g.FillRectangle(Brushes.White,40+i*3,40,12,12);}d.Push(b,new FishingRegion{Width=1,Height=1},2000+i*200,0,true);}Check(d.LastBiteAtMs<0&&!d.TrackingBobber);}});
         Test("visual splash in a different quadrant does not fire for a locked bobber",()=>{var d=new FishingSplashDetector(3.5,new[]{2.0,2.0,2.0,2.0});using(var b=new Bitmap(192,192)){Paint(b,35,35);for(int i=0;i<10;i++)d.Push(b,new FishingRegion{Width=1,Height=1},i*200,0,true);for(int i=0;i<8;i++){Paint(b,35,35);using(var g=Graphics.FromImage(b))g.FillRectangle(Brushes.White,140+i,140,12,12);d.Push(b,new FishingRegion{Width=1,Height=1},2000+i*200,0,true);}Check(d.LastBiteAtMs<0&&d.ActiveQuadrant==0);}});
+        Test("uncorroborated weak audio cannot reel but later matching dip can",()=>{
+            var f=new FishingBiteFusion();var a=new FishingSoundSnapshot{LastBiteAtMs=3000,BiteConfidence=.731,CandidateAtMs=3100,CandidateConfidence=.731};
+            f.Observe(0,3100,a,true,true,true,-1,0,"",true);Check(f.BiteAt<0);
+            f.Observe(0,3200,a,true,true,true,3150,.9,"浮标下沉",true);Check(f.BiteAt==3150);
+            f.Observe(0,4200,null,false,true,true,-1,0,"",false);Check(f.BiteAt==3150);
+            f.Observe(4300,4400,a,true,true,true,3150,.9,"浮标下沉",true);Check(f.BiteAt<0);
+        });
+        Test("strong fresh audio fallback and audio only mode remain available",()=>{
+            var f=new FishingBiteFusion();var a=new FishingSoundSnapshot{LastBiteAtMs=3000,BiteConfidence=.81};
+            f.Observe(0,3100,a,true,true,true,-1,0,"",false);Check(f.BiteAt==3000);
+            f.Reset(0);a.BiteConfidence=.725;f.Observe(0,3100,a,true,true,false,-1,0,"",false);Check(f.BiteAt==3000);
+        });
+        Test("unconfirmed first visual event cannot suppress a later true dip",()=>{
+            var d=new FishingSplashDetector(3.5);var r=new FishingRegion{Width=1,Height=1};
+            using(var b=new Bitmap(192,192)){
+                Paint(b,35,35);for(int i=0;i<20;i++)d.Push(b,r,i*100,0,true);
+                Paint(b,35,43);d.Push(b,r,2000,0,true);d.Push(b,r,2100,0,true);long first=d.LastBiteAtMs;Check(first>=0);
+                Paint(b,35,35);for(int i=22;i<42;i++)d.Push(b,r,i*100,0,true);
+                Paint(b,35,44);d.Push(b,r,4200,0,true);d.Push(b,r,4300,0,true);Check(d.LastBiteAtMs>first);
+            }
+        });
+        Test("slow bobber drift is not a sudden bite",()=>{
+            var d=new FishingSplashDetector(4.8);var r=new FishingRegion{Width=1,Height=1};
+            using(var b=new Bitmap(192,192)){
+                for(int i=0;i<80;i++){Paint(b,35,35+i/4);d.Push(b,r,i*100,0,true);}
+                Check(d.LastBiteAtMs<0);
+            }
+        });
         Console.WriteLine("Fishing bite tests: "+passed+" passed, "+failed+" failed. No native game input.");return failed==0?0:1;
     }
 }
