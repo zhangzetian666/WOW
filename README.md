@@ -1,4 +1,4 @@
-# 独立钓鱼客户端 · FISHING 1.0.23
+# 独立钓鱼客户端 · FISHING 1.0.24
 
 这是从自动打怪主线拆出的钓鱼客户端。源码维护在 [FISHING 分支](https://github.com/zhangzetian666/WOW/tree/FISHING)，入口为 `WoWFishing.exe`，不会启动打怪窗口。坐标读取、移动和录制商人路线复用主线的基础代码；main/chief 的源码与客户端没有被替换。
 
@@ -195,3 +195,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-fishing.ps1 -Package
 安装包位于 `dist/WoWFishing-latest.zip`，目录产物为 `dist/WoWFishing`。兼容入口 `build.ps1` 在本分支只构建独立钓鱼客户端。
 
 开发侧测试覆盖随机边界、单杆收杆、录制、三段移动、辅助动作互斥、静音视觉输入、Lua/C# 协议及配置保存等。虚拟长时测试和合成水花测试不能视为实机钓鱼通过。真实鱼讯准确率、F 收杆、售卖返回及断线重进仍需游戏验收，详见 [进度记录](docs/progress.md) 和 [需求记录](docs/requirements/standalone-fishing.md)。
+
+## 1.0.24 鱼讯阈值试调
+
+声音独立阈值 0.720；声音至少 0.700，配合本杆已锁定浮标下沉/回弹/消失证据，双方证据均在最近 0.8 秒内，可辅助收竿。此窗口不是额外等待；原收竿随机延迟保留。分区灵敏度建议 A/B/C/D 均 4.8，保留用户已有设置。尚需实机统计误收、漏收和确认收获，不能保证每次成功。

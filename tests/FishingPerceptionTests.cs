@@ -21,6 +21,17 @@ class FishingPerceptionTests
     static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--replay"){try{return Replay(args[1],args[2]);}catch(Exception ex){Console.WriteLine("FISHING_REPLAY_FAILED "+ex.Message);return 1;}}
+        Test("assisted bite requires fresh same-cast sound and tracked dip",delegate{
+            var a=new FishingSoundSnapshot{CandidateAtMs=3000,CandidateConfidence=.70};
+            Assert(FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,true,true),"valid pair rejected");
+            Assert(!FishingBiteAssist.Matches(a,3901,"浮标下沉",1000,3901,true,true),"stale audio accepted");
+            Assert(!FishingBiteAssist.Matches(a,3100,"局部水花",1000,3100,true,true),"reflection accepted");
+            Assert(!FishingBiteAssist.Matches(a,3100,"浮标下沉",2800,3100,true,true),"old cast accepted");
+            Assert(!FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,false,true),"stale stream accepted");
+            Assert(!FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,true,false),"untracked bobber accepted");
+            a.CandidateConfidence=.699;
+            Assert(!FishingBiteAssist.Matches(a,3100,"浮标下沉",1000,3100,true,true),"weak audio accepted");
+        });
         Test("fixed reference assets load without a native input or audio device",delegate{var d=new FishingSoundDetector(Assets());Assert(d.Snapshot().LastBiteAtMs==-1,"new detector retained a bite");new FishingBagTextDetector(Assets());});
         Test("a short reference event survives arbitrary audio chunk boundaries",delegate{Synthetic(d=>{Feed(d,Tone(16000,.3),16000,137);Assert(d.Snapshot().LastBiteAtMs>=0&&d.Snapshot().BiteConfidence>=.74,"tone event was not recognized");});});
         Test("audio gain and 48kHz resampling preserve the event",delegate{Synthetic(d=>{Feed(d,Tone(48000,.12),48000,503);Assert(d.Snapshot().LastBiteAtMs>=0,"resampled quiet event was not recognized");});});

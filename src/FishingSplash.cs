@@ -92,6 +92,17 @@ namespace WoWProbe
         }
         static void Enqueue(bool[] mask,int[] queue,ref int count,int p){if(mask[p]){mask[p]=false;queue[count++]=p;}}
     }
+    public static class FishingBiteAssist
+    {
+        public static bool Matches(FishingSoundSnapshot sound,long visualAt,string evidence,long cast,long now,bool audioFresh,bool tracking)
+        {
+            return audioFresh&&tracking&&sound!=null&&cast>=0&&now-cast>=1500
+                &&sound.CandidateConfidence>=.70&&sound.CandidateAtMs>=cast+1500
+                &&visualAt>=cast+1500&&now>=visualAt&&now-visualAt<=800
+                &&now>=sound.CandidateAtMs&&now-sound.CandidateAtMs<=800
+                &&(evidence=="浮标下沉"||evidence=="浮标下沉后回弹"||evidence=="浮标下沉消失");
+        }
+    }
     public sealed class FishingSocialObservation
     {
         public int Sequence;public bool Known,ChatTypeKnown,Say,Whisper,BagsKnown,BagsOpen;public uint WhisperCount,SenderHash,ReplyTargetHash;public FishingEnvironment Environment=new FishingEnvironment();

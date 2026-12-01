@@ -10,7 +10,7 @@ namespace WoWProbe
     public sealed class FishingSoundSnapshot
     {
         public long LastBiteAtMs=-1,LastBagVoiceAtMs=-1;
-        public double BiteConfidence,BagVoiceConfidence,PeakBiteScore;
+        public double BiteConfidence,BagVoiceConfidence,PeakBiteScore,CandidateConfidence; public long CandidateAtMs=-1;
     }
     public sealed class FishingSoundDetector
     {
@@ -20,6 +20,7 @@ namespace WoWProbe
         readonly double[] taper=new double[320];readonly int[] starts=new int[16],ends=new int[16];
         readonly double biteThreshold,voiceThreshold;int maximumFrames,write,rate;long canonicalCount,sourceCount,lastEnded=-1;
         double sourcePosition,streamStart;float previous;FishingSoundSnapshot result=new FishingSoundSnapshot();
+        public double BiteThreshold {get{return biteThreshold;}}
         public FishingSoundDetector(string templateDirectory)
         {
             var data=FishingPerceptionFiles.Read(templateDirectory,"sound-templates.json");
@@ -100,7 +101,7 @@ namespace WoWProbe
                     variance+=Math.Max(0,square-sum*sum/t.Frames);
                 }
                 if(variance<.0001)continue;double score=Math.Max(0,Math.Min(1,dot/(t.Norm*Math.Sqrt(variance))));
-                if(t.Bite)result.PeakBiteScore=Math.Max(result.PeakBiteScore,score);
+                if(t.Bite){result.PeakBiteScore=Math.Max(result.PeakBiteScore,score);if(score>=.70){result.CandidateAtMs=(long)Math.Round(end);result.CandidateConfidence=score;}}
                 long at=(long)Math.Round(end-(t.SourceFrames-1)*10-20);if(at<0)continue;
                 if(t.Bite&&score>=biteThreshold&&(result.LastBiteAtMs<0||at-result.LastBiteAtMs>=1000)){result.LastBiteAtMs=at;result.BiteConfidence=score;}
                 if(!t.Bite&&score>=voiceThreshold&&(result.LastBagVoiceAtMs<0||at-result.LastBagVoiceAtMs>=2000)){result.LastBagVoiceAtMs=at;result.BagVoiceConfidence=score;}
@@ -113,7 +114,7 @@ namespace WoWProbe
         }
         void ResetCore(){history.Clear();Array.Clear(ring,0,ring.Length);write=rate=0;canonicalCount=sourceCount=0;sourcePosition=streamStart=0;previous=0;lastEnded=-1;result=new FishingSoundSnapshot();}
         public void Reset(){lock(gate)ResetCore();}
-        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore};}
+        public FishingSoundSnapshot Snapshot(){lock(gate)return new FishingSoundSnapshot{LastBiteAtMs=result.LastBiteAtMs,LastBagVoiceAtMs=result.LastBagVoiceAtMs,BiteConfidence=result.BiteConfidence,BagVoiceConfidence=result.BagVoiceConfidence,PeakBiteScore=result.PeakBiteScore,CandidateAtMs=result.CandidateAtMs,CandidateConfidence=result.CandidateConfidence};}
     }
     public sealed class FishingBagTextDetector
     {
