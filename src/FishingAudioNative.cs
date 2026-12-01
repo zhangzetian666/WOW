@@ -7,13 +7,17 @@ namespace WoWProbe
 {
     // Captures the default playback endpoint's shared mix, never a microphone.
     // COM activation, packet reads, Stop and COM release stay on one MTA worker.
-    public sealed class WindowsFishingAudioCapture:IDisposable
+    public sealed partial class WindowsFishingAudioCapture:IDisposable
     {
         readonly object gate=new object();readonly Action<float[],int,long,bool> samples;readonly Func<long> clock;
         readonly ManualResetEvent stop=new ManualResetEvent(false);
+        readonly uint targetProcessId;
         Thread worker;bool running,disposed,signalClosed;long lastPacketMs=-1;string error="";
         public WindowsFishingAudioCapture(Action<float[],int,long,bool> samples,Func<long> clock)
         {if(samples==null||clock==null)throw new ArgumentNullException("audio capture dependencies");this.samples=samples;this.clock=clock;}
+        public WindowsFishingAudioCapture(Action<float[],int,long,bool> samples,Func<long> clock,uint processId):this(samples,clock)
+        {if(processId==0||processId>Int32.MaxValue)throw new ArgumentOutOfRangeException("processId");targetProcessId=processId;}
+        public uint TargetProcessId{get{return targetProcessId;}}
         public bool Running{get{lock(gate)return running;}}
         public long LastPacketMs{get{lock(gate)return lastPacketMs;}}
         public string Error{get{lock(gate)return error;}}
@@ -53,20 +57,29 @@ namespace WoWProbe
         void Capture()
         {
             IMMDeviceEnumerator enumerator=null;IMMDevice device=null;IAudioClient client=null;IAudioCaptureClient capture=null;
-            IntPtr mixFormat=IntPtr.Zero;bool initialized=false,started=false;
+            IntPtr mixFormat=IntPtr.Zero;bool initialized=false,started=false;Process targetProcess=null;
             try
             {
                 Check(CoInitializeEx(IntPtr.Zero,0));initialized=true;if(Stopping())return;
+                string endpoint=null;FishingAudioFormat format;object service;
+                if(targetProcessId!=0){
+                    RequireProcessLoopbackSupport();targetProcess=Process.GetProcessById((int)targetProcessId);var keepIdentity=targetProcess.Handle;if(targetProcess.HasExited)throw new InvalidOperationException("目标游戏进程已退出。");
+                    client=ActivateProcessAudio(targetProcessId,Stopping);
+                    if(Stopping())return;
+                    var bytes=ProcessCaptureFormat();format=FishingAudioFormat.Parse(bytes);mixFormat=Marshal.AllocCoTaskMem(bytes.Length);Marshal.Copy(bytes,0,mixFormat,bytes.Length);
+                    Check(client.Initialize(0,0x80020000,1000000,0,mixFormat,IntPtr.Zero));Marshal.FreeCoTaskMem(mixFormat);mixFormat=IntPtr.Zero;
+                }else{
                 Type type=Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"),true);
                 enumerator=(IMMDeviceEnumerator)Activator.CreateInstance(type);
-                Check(enumerator.GetDefaultAudioEndpoint(0,0,out device));string endpoint=DeviceId(device);
-                Guid audioClientId=new Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");object service;
+                Check(enumerator.GetDefaultAudioEndpoint(0,0,out device));endpoint=DeviceId(device);
+                Guid audioClientId=new Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
                 Check(device.Activate(ref audioClientId,23,IntPtr.Zero,out service));client=(IAudioClient)service;
                 Check(client.GetMixFormat(out mixFormat));if(mixFormat==IntPtr.Zero)throw new FormatException("Playback endpoint returned no audio format.");
                 int extra=(ushort)Marshal.ReadInt16(mixFormat,16);if(extra>110)throw new FormatException("Playback endpoint audio format exceeds its bound.");
-                var formatBytes=new byte[18+extra];Marshal.Copy(mixFormat,formatBytes,0,formatBytes.Length);FishingAudioFormat format=FishingAudioFormat.Parse(formatBytes);
+                var formatBytes=new byte[18+extra];Marshal.Copy(mixFormat,formatBytes,0,formatBytes.Length);format=FishingAudioFormat.Parse(formatBytes);
                 // AUDCLNT_SHAREMODE_SHARED + AUDCLNT_STREAMFLAGS_LOOPBACK, 100 ms buffer.
                 Check(client.Initialize(0,0x00020000,1000000,0,mixFormat,IntPtr.Zero));Marshal.FreeCoTaskMem(mixFormat);mixFormat=IntPtr.Zero;
+                }
                 Guid captureClientId=new Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317");Check(client.GetService(ref captureClientId,out service));capture=(IAudioCaptureClient)service;
                 if(Stopping())return;Check(client.Start());started=true;
                 lock(gate){if(!Stopping())running=true;}
@@ -96,9 +109,12 @@ namespace WoWProbe
                     }
                     if(deviceCheck.ElapsedMilliseconds>=1000)
                     {
+                        if(targetProcess!=null){if(targetProcess.HasExited)throw new InvalidOperationException("目标游戏进程已退出；重新开始后绑定新的游戏进程，不切换为系统混音。");}
+                        else{
                         IMMDevice current=null;
                         try{Check(enumerator.GetDefaultAudioEndpoint(0,0,out current));if(!String.Equals(endpoint,DeviceId(current),StringComparison.Ordinal))throw new InvalidOperationException("Default playback device changed. Stop and restart audio capture.");}
                         finally{Release(current);}
+                        }
                         deviceCheck.Restart();
                     }
                     stop.WaitOne(20);
@@ -110,6 +126,7 @@ namespace WoWProbe
                 if(started&&client!=null)try{client.Stop();}catch{}
                 if(mixFormat!=IntPtr.Zero)Marshal.FreeCoTaskMem(mixFormat);
                 Release(capture);Release(client);Release(device);Release(enumerator);
+                if(targetProcess!=null)targetProcess.Dispose();
                 if(initialized)CoUninitialize();
                 lock(gate){running=false;lastPacketMs=-1;if(worker==Thread.CurrentThread)worker=null;}
                 CloseSignalIfStopped();
@@ -152,7 +169,7 @@ namespace WoWProbe
             [PreserveSig]int GetState(out uint state);
         }
         [ComImport,Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioClient
+        internal interface IAudioClient
         {
             [PreserveSig]int Initialize(int shareMode,uint flags,long bufferDuration,long periodicity,IntPtr format,IntPtr sessionGuid);
             [PreserveSig]int GetBufferSize(out uint frames);

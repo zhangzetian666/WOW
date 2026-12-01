@@ -29,8 +29,8 @@ namespace WoWProbe
                     var o=reader();if(ticket!=generation||safety.Faulted)throw new InvalidOperationException("Fishing preparation was cancelled.");o=o==null?null:o.Clone();
                     long now=clock();if(ticket!=generation||safety.Faulted)throw new InvalidOperationException("Fishing preparation was cancelled.");if(before<0||now<before)throw new InvalidOperationException("Fishing monotonic clock moved backwards.");
                     string problem=GlobalProblem(p,o,now);if(problem!=null)throw new InvalidOperationException(problem);
-                    var candidate=new FishingEngine(p);if(saved!=null)candidate.Restore(saved,o,now,confirmed);long countdown=checked(now+5000);if(ticket!=generation||safety.Faulted)throw new InvalidOperationException("Fishing preparation was cancelled.");
-                    plan=p;engine=candidate;command=null;castDeadline=-1;due=countdown;lastTime=now;generation++;running=true;armed=holding=ownsKey=waiting=false;status="Countdown";reason="Five-second fishing countdown; focus the game window.";long armedTicket=generation;WriteLog("Fishing session armed; five-second countdown.");
+                    var candidate=new FishingEngine(p);if(saved!=null)candidate.Restore(saved,o,now,confirmed);long countdown=checked(now+3000);if(ticket!=generation||safety.Faulted)throw new InvalidOperationException("Fishing preparation was cancelled.");
+                    plan=p;engine=candidate;command=null;castDeadline=-1;due=countdown;lastTime=now;generation++;running=true;armed=holding=ownsKey=waiting=false;status="Countdown";reason="钓鱼启动等待3秒，请保持游戏前台。";long armedTicket=generation;WriteLog("Fishing session armed; three-second countdown.");
                     Continue(armedTicket);
                 }finally{starting=false;}
             }
