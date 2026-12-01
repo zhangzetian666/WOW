@@ -33,6 +33,9 @@ namespace WoWProbe
         public QuickRoutePlan Service=new QuickRoutePlan();public bool RandomSpots=true,PeekBags,ChatAtLap,WhisperReply,TimedSessions,UseAudio=true,UseVisual=true;
         public bool ChangeAfterCatch;public double StayMinutes=10;public FishingRange CastDelay=new FishingRange(.3,1),ReelDelay=new FishingRange(0,1),BagMinutes=new FishingRange(10,15),OnlineHours=new FishingRange(1,2),OfflineHours=new FishingRange(1,2);
         public FishingRegion VisualRegion=new FishingRegion();public double SplashSensitivity=3.5;
+        public bool AudioPrimary=true,QuadrantThresholds;public double[] SplashQuadrants;
+        public double QuadrantSensitivity(int index){return SplashQuadrants==null?SplashSensitivity:SplashQuadrants[index];}
+        public bool VisualCanReel{get{return UseVisual&&(!UseAudio||!AudioPrimary);}}
         public bool TimedKeyEnabled;public int TimedKey=8;public FishingRange KeyMinutes=new FishingRange(10,15);
         public FishingRange StayRange;public bool AutoRetry;public int RetrySeconds=30;
         public bool ReturnFocusWhenIdle=true;
@@ -55,6 +58,7 @@ namespace WoWProbe
             if(MoveMinutes.Min==MoveMinutes.Max||MoveHoldRange.Min==MoveHoldRange.Max||JumpHoldRange.Min==JumpHoldRange.Max||KeyHoldRange.Min==KeyHoldRange.Max)throw new FormatException("随机时间范围的最大值须大于最小值。");
             if(CorpseRoute!=null){CorpseRoute.Validate();if(CorpseRoute.RouteType!="corpse_run"||CorpseRoute.RouteId!="recorded-ghost"||!MapIdentity.Matches(CorpseRoute.MapId,CorpseRoute.MapMode,CorpseRoute.Zone,Fishing.Calibration.MapId,Fishing.Calibration.MapMode,Fishing.Calibration.Zone))throw new FormatException("跑尸路线与钓点地图不匹配。");}if(AutoCorpse&&CorpseRoute==null)throw new FormatException("请先录制或导入跑尸路线，再启用自动跑尸。");
             if(!NavigationMath.InRange(StayMinutes,.1,1440)||!NavigationMath.InRange(SplashSensitivity,1.5,10))throw new FormatException("驻留时间或水花灵敏度无效。");
+            if(SplashQuadrants!=null){if(SplashQuadrants.Length!=4)throw new FormatException("水花分区需要A/B/C/D四个阈值。");foreach(double threshold in SplashQuadrants)if(!NavigationMath.InRange(threshold,1.5,10))throw new FormatException("水花分区阈值须在1.5–10之间。");}
             foreach(var p in Points)if(p==null||!NavigationMath.InRange(p.X,0,1)||!NavigationMath.InRange(p.Y,0,1)||!NavigationMath.InRange(p.Facing,0,Math.PI*2))throw new FormatException("钓点坐标或朝向无效。");
             if(!ready)return;
             if(Points.Count<(RandomSpots?2:1))throw new InvalidOperationException(RandomSpots?"请至少保存两个同图钓点及面水朝向。":"请保存钓点及面水朝向。");

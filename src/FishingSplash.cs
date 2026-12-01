@@ -12,7 +12,12 @@ namespace WoWProbe
         double anchorX,anchorY,anchorHeight,hitX,hitY;int missingFrames;bool lostWithMotion;long dipAt=-1;
         public long LastBiteAtMs=-1;public double Confidence,MotionFraction,WhiteChange,LocalWhiteChange,Threshold,BobberDrop,PeakDrop,DropThreshold;public bool Ready;
         public bool TrackingBobber{get{return anchorFrames>=4;}}public string Evidence="";
-        public FishingSplashDetector(double sensitivity){this.sensitivity=sensitivity;}
+        readonly double[] quadrants;
+        public int ActiveQuadrant{get{return TrackingBobber?(anchorX>=Side/2?1:0)+(anchorY>=Side/2?2:0):-1;}}
+        public double ActiveSensitivity{get{return quadrants!=null&&ActiveQuadrant>=0?quadrants[ActiveQuadrant]:sensitivity;}}
+        public string RegionLabel{get{return ActiveQuadrant<0?"未锁定":((char)('A'+ActiveQuadrant)).ToString();}}
+        public FishingSplashDetector(double sensitivity):this(sensitivity,null){}
+        public FishingSplashDetector(double sensitivity,double[] quadrants){this.sensitivity=sensitivity;if(quadrants!=null){if(quadrants.Length!=4)throw new ArgumentException("Four quadrant thresholds required.");foreach(double value in quadrants)if(!NavigationMath.InRange(value,1.5,10))throw new ArgumentException("Invalid quadrant threshold.");this.quadrants=(double[])quadrants.Clone();}}
         public void Reset(){previous=null;previousRgb=null;cast=last=dipAt=-1;frames=hits=anchorFrames=dipHits=missingFrames=0;fired=Ready=lostWithMotion=false;LastBiteAtMs=-1;Confidence=MotionFraction=WhiteChange=LocalWhiteChange=Threshold=BobberDrop=PeakDrop=DropThreshold=0;Evidence="";mean=.001;variance=.000001;}
         public void Push(Bitmap image,FishingRegion region,long now,long castStarted,bool fishing)
         {
@@ -45,7 +50,7 @@ namespace WoWProbe
                     if(anchorFrames==0||!TrackingBobber&&Math.Abs(bx-anchorX)+Math.Abs(by-anchorY)>8){anchorX=bx;anchorY=by;anchorHeight=bh;anchorFrames=1;dipHits=0;}
                     else if(!TrackingBobber){anchorX=(anchorX*anchorFrames+bx)/(anchorFrames+1);anchorY=(anchorY*anchorFrames+by)/(anchorFrames+1);anchorHeight=Math.Max(anchorHeight,bh);anchorFrames++;}
                     else{
-                        BobberDrop=by-anchorY;PeakDrop=Math.Max(PeakDrop,BobberDrop);double drop=DropThreshold=Math.Max(2.5,anchorHeight*.45)*Math.Max(.8,sensitivity/3.5);
+                        BobberDrop=by-anchorY;PeakDrop=Math.Max(PeakDrop,BobberDrop);double drop=DropThreshold=Math.Max(2.5,anchorHeight*.45)*Math.Max(.8,ActiveSensitivity/3.5);
                         bool down=armed&&BobberDrop>=drop&&Math.Abs(bx-anchorX)<=Math.Max(8,anchorHeight*2);
                         if(down){if(dipHits==0)dipAt=now;dipHits++;if(dipHits>=2)Fire(now,"浮标下沉",.9);}
                         else{if(armed&&dipHits>0&&now-dipAt<=450&&Math.Abs(BobberDrop)<drop*.6&&Math.Abs(bx-anchorX)<8)Fire(now,"浮标下沉后回弹",.88);dipHits=0;if(Math.Abs(BobberDrop)<drop*.6&&Math.Abs(bx-anchorX)<8){anchorX=anchorX*.97+bx*.03;anchorY=anchorY*.97+by*.03;}}
@@ -60,8 +65,8 @@ namespace WoWProbe
                 for(int y=0;y<=Side-Patch;y+=Patch/2)for(int x=0;x<=Side-Patch;x+=Patch/2){
                     if(TrackingBobber&&(Math.Abs(x+Patch/2-anchorX)>Patch*1.5||Math.Abs(y+Patch/2-anchorY)>Patch*1.5))continue;
                     int n=Sum(white,x,y,Patch);if(n>peak){peak=n;px=x;py=y;}}
-                LocalWhiteChange=peak/(double)(Patch*Patch);Threshold=Math.Max(.016,mean+sensitivity*Math.Sqrt(Math.Max(.000001,variance)));
-                bool candidate=armed&&!fired&&LocalWhiteChange>Threshold;
+                LocalWhiteChange=peak/(double)(Patch*Patch);Threshold=Math.Max(.016,mean+ActiveSensitivity*Math.Sqrt(Math.Max(.000001,variance)));
+                bool candidate=armed&&!fired&&(quadrants==null||TrackingBobber)&&LocalWhiteChange>Threshold;
                 // A local onset must be followed by motion in the same small area.
                 if(candidate){if(hits==0||Math.Abs(px-hitX)+Math.Abs(py-hitY)<=Patch*2)hits++;else hits=1;hitX=px;hitY=py;}
                 else if(hits>0&&armed&&Sum(motion,(int)hitX,(int)hitY,Patch)>=5)hits++;else hits=0;

@@ -39,8 +39,8 @@ namespace WoWProbe
                 log("运行配置：自动跑尸="+settings.AutoCorpse+" 跑尸点数="+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+" 定时活动="+settings.CatchMovementEnabled+" 间隔="+settings.MoveMinutes.Min+"–"+settings.MoveMinutes.Max+"分钟，按键范围="+settings.KeyHoldRange.Min+"–"+settings.KeyHoldRange.Max+"秒"+"；每10秒状态摘要，位置变化及伤害/死亡事件另记，日志轮转上限约10MB，不保存截图。");
                 activity=new FishingActivityClock(settings,clock.ElapsedMilliseconds);
                 var first=FishingConnectionRecovery.ReadInitial(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();ValidateWorld(first);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
-                splash=new FishingSplashDetector(settings.SplashSensitivity);if(settings.ChatAtLap)phrases=new FishingPhrases(Path.Combine(directory,"assets","fishing","chat-phrases.txt"));
-                if(settings.UseAudio){sound=new FishingSoundDetector(Path.Combine(directory,"assets","fishing"));audio=new WindowsFishingAudioCapture((samples,rate,end,broken)=>{if(broken){sound.Reset();return;}double energy=0;foreach(float v in samples)energy+=v*v;if(samples.Length>0&&energy/samples.Length>.00000001)Interlocked.Exchange(ref lastAudible,end);sound.Push(samples,rate,end);},()=>clock.ElapsedMilliseconds);try{audio.Start();}catch(Exception e){Report("声音监听不可用，使用水花图像："+e.Message);}}
+                splash=new FishingSplashDetector(settings.SplashSensitivity,settings.QuadrantThresholds?new[]{settings.QuadrantSensitivity(0),settings.QuadrantSensitivity(1),settings.QuadrantSensitivity(2),settings.QuadrantSensitivity(3)}:null);if(settings.ChatAtLap)phrases=new FishingPhrases(Path.Combine(directory,"assets","fishing","chat-phrases.txt"));
+                if(settings.UseAudio){sound=new FishingSoundDetector(Path.Combine(directory,"assets","fishing"));audio=new WindowsFishingAudioCapture((samples,rate,end,broken)=>{if(broken){sound.Reset();return;}double energy=0;foreach(float v in samples)energy+=v*v;if(samples.Length>0&&energy/samples.Length>.00000001)Interlocked.Exchange(ref lastAudible,end);sound.Push(samples,rate,end);},()=>clock.ElapsedMilliseconds);audio.Start();Report(settings.AudioPrimary?"声音主判已启用：匹配一次短水花后收竿；图像仅监测，不独立触发F。":"声音与视觉均可提供鱼讯候选。");}
                 if(settings.RequiresSocialFeedback())ObserveSocial(host.Social(first));
                 Report("钓鱼准备完成；F12急停，进入钓点后倒计时开始抛竿。");
                 if(settings.TimedKeyEnabled)Report("定时键"+settings.TimedKey+"已启用，本轮约"+((periodicKey.NextDue-clock.ElapsedMilliseconds)/60000.0).ToString("F2")+"分钟后执行；当前杆结束后按键并留足10秒。");
@@ -235,15 +235,18 @@ namespace WoWProbe
         void UpdateObservation(OperationObservation o,long now)
         {
             if(settings.UseVisual&&now>=nextFrame){using(var image=host.Capture())splash.Push(image,settings.VisualRegion,now,castStarted,session!=null&&(session.EngineStatus=="WaitBite"||session.EngineStatus=="ReelDelay")&&(o.Farm.Casting||o.Farm.Channeling));nextFrame=now+80;}
-            var s=sound==null?null:sound.Snapshot();bool audioReady=audio!=null&&audio.Running&&now-audio.LastPacketMs<1000&&now-Interlocked.Read(ref lastAudible)<5000;
-            long bite=audioReady&&s!=null?s.LastBiteAtMs:-1;double confidence=audioReady&&s!=null?s.BiteConfidence:0;
-            if(settings.UseVisual&&splash.LastBiteAtMs>bite){bite=splash.LastBiteAtMs;confidence=splash.Confidence;}
+            if(audio!=null&&audio.Error.Length>0)throw new InvalidOperationException("声音回采失败："+audio.Error+"；请核对游戏声音输出设备。声音主判不会自动改用图像收竿。");
+            var s=sound==null?null:sound.Snapshot();bool audioReady=audio!=null&&audio.Running;
+            bool audioFresh=audioReady&&audio.LastPacketMs>=0&&now-audio.LastPacketMs<1000;
+            long bite=audioFresh&&s!=null?s.LastBiteAtMs:-1;double confidence=audioFresh&&s!=null?s.BiteConfidence:0;
+            bool visualBite=settings.VisualCanReel&&splash.LastBiteAtMs>bite;
+            if(visualBite){bite=splash.LastBiteAtMs;confidence=splash.Confidence;}
             if(session!=null&&session.EngineStatus=="WaitBite"){
-                if(bite>=0&&bite!=lastSignalReport){lastSignalReport=bite;Report((settings.UseVisual&&bite==splash.LastBiteAtMs?"视觉鱼讯："+splash.Evidence:"声音鱼讯")+"；进入收竿延迟核验。");}
-                else if(now-lastSignalNotice>=5000){lastSignalNotice=now;Report("鱼讯监测：声音"+(audioReady?"有信号":"无有效信号")+"；"+(settings.UseVisual?"图像"+(splash.Ready?"可用":"未就绪")+"，浮标"+(splash.TrackingBobber?"已跟踪":"未锁定，检测局部水花")+String.Format(System.Globalization.CultureInfo.InvariantCulture,"，水花{0:F3}/阈值{1:F3}，最大下沉{2:F1}/阈值{3:F1}，读条{4}",splash.LocalWhiteChange,splash.Threshold,splash.PeakDrop,splash.DropThreshold,o.Farm.Casting||o.Farm.Channeling):"图像未启用"));}
+                if(bite>=0&&bite!=lastSignalReport){lastSignalReport=bite;Report((visualBite?"视觉鱼讯："+splash.Evidence:"声音鱼讯：单次短水花")+"，匹配分="+confidence.ToString("F3")+"；进入收竿延迟核验。");}
+                else if(now-lastSignalNotice>=5000){lastSignalNotice=now;Report("鱼讯监测：声音"+(!settings.UseAudio?"未启用":!audioReady?"回采未就绪":now-Interlocked.Read(ref lastAudible)>=5000?"回采正常但持续静音，请检查游戏音效与输出设备":"有输入")+(s==null?"":"，本段最佳匹配="+s.PeakBiteScore.ToString("F3")+"/0.740")+"；"+(settings.UseVisual?"图像"+(splash.Ready?"可用":"未就绪")+(settings.VisualCanReel?"（可触发）":"（仅监测）")+"，浮标"+(splash.TrackingBobber?"已跟踪":"未锁定")+"，分区="+splash.RegionLabel+"，灵敏度="+splash.ActiveSensitivity.ToString("F1")+String.Format(System.Globalization.CultureInfo.InvariantCulture,"，水花{0:F3}/阈值{1:F3}，最大下沉{2:F1}/阈值{3:F1}，读条{4}",splash.LocalWhiteChange,splash.Threshold,splash.PeakDrop,splash.DropThreshold,o.Farm.Casting||o.Farm.Channeling):"图像未启用"));}
             }
             if(session!=null&&session.EngineStatus=="LootWait"&&now-lastLootNotice>=3000){lastLootNotice=now;Report("收竿核对：读条="+(o.Farm.Casting||o.Farm.Channeling)+"，拾取窗口="+(!o.LootWindowKnown?"未知":o.LootWindowOpen?"打开":"关闭")+"，拾取事件="+o.Farm.LootOpened+"/"+o.Farm.LootClosed+"；本杆结束后按抛竿前随机等待继续。");}
-            var observation=new FishingObservation{Game=o,CapturedAtMs=now,AudioReady=audioReady,VisualReady=settings.UseVisual&&splash.Ready,LastBiteAtMs=bite,BiteConfidence=confidence,LastBagVoiceAtMs=s==null?-1:s.LastBagVoiceAtMs,BagVoiceConfidence=s==null?0:s.BagVoiceConfidence};
+            var observation=new FishingObservation{Game=o,CapturedAtMs=now,AudioReady=audioReady,VisualReady=settings.VisualCanReel&&splash.Ready,LastBiteAtMs=bite,BiteConfidence=confidence,LastBagVoiceAtMs=s==null?-1:s.LastBagVoiceAtMs,BagVoiceConfidence=s==null?0:s.BagVoiceConfidence};
             lock(cacheGate)cached=observation;
         }
         void CountSession()
