@@ -13,7 +13,7 @@ namespace WoWProbe
         readonly RichTextBox log=new RichTextBox{ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill};readonly Label status=new Label{AutoSize=true},routeLabel=new Label{AutoSize=true},corpseLabel=new Label{AutoSize=true};
         readonly TextBox pointsLabel=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=160};
         readonly Button cancelRecording,cancelCorpseRecording;readonly Label regionStatus=new Label{AutoSize=true,MaximumSize=new Size(900,0),Margin=new Padding(4,6,4,8)};
-        readonly TextBox npc=new TextBox{Width=200};
+        readonly TextBox npc=new TextBox{Width=200};readonly TextBox clamKey=new TextBox{Width=140};
         readonly ComboBox reportHours=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=130};
         readonly TextBox reportPreview=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=280};FishingReportJournal workJournal;bool journalWarning;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=300};readonly object logGate=new object();FishingRouteRecorder recorder;bool busy;DateTime nextRecord;string recordingWarning="";DateTime lastRecordingWarning;
@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.30";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.31";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -39,6 +39,11 @@ namespace WoWProbe
             page=Page(tabs,"定时按键");Check(page,"periodicKey","启用定时施放快捷键",settings.TimedKeyEnabled);
             Number(page,"periodicKeyValue","定时快捷键（数字0–9）",0,9,settings.TimedKey,0);Pair(page,"keyMin","keyMax","每次施放的随机间隔（分钟）",settings.KeyMinutes,.1m,1440,1);
             Info(page,"例如键8、间隔10至15分钟：每轮重新抽取执行时间。到期后等当前杆结束再按一次8，随后至少等待10秒且确认读条结束，再继续钓鱼并重新计时。等待期间不插入移动、抛竿、背包或聊天动作。");
+            page=Page(tabs,"蚌壳按键");Check(page,"clamEnabled","拾取巨型蚌壳后自动按一次快捷键",settings.ClamKeyEnabled);
+            Info(page,"仅识别本轮新拾取的巨型蚌壳；默认9，请在游戏将对应键设置为打开巨型蚌壳。需要配套插件的物品反馈，旧库存不触发。同一条拾取记录只按一次，物品数量不增加按键次数。");
+            var clamRow=Row();clamRow.Controls.Add(new Label{Text="快捷键（字母、数字或F1–F11）",AutoSize=true});clamKey.Text=settings.ClamKey;clamRow.Controls.Add(clamKey);page.Controls.Add(clamRow);
+            Pair(page,"clamDelayMin","clamDelayMax","识别后随机等待（秒）",settings.ClamDelay,0,60,2);Pair(page,"clamHoldMin","clamHoldMax","按键随机按住（秒）",settings.ClamHold,.06m,.6m,2);
+            Info(page,"等待时间和按住时长每次独立抽取。当前杆、拾取窗口或施法未结束时顺延；按后至少等待2秒且读条/拾取结束再续钓。日志记录计划时间和实际时间，停止后不重放旧记录。");
             page=Page(tabs,"随机活动与按键");Check(page,"catchMove","启用随机间隔A/D左右平移，再按空格跳两次",settings.CatchMovementEnabled);
             Pair(page,"moveMin","moveMax","每轮活动间隔（分钟）",settings.MoveMinutes,.1m,1440,1);
             Pair(page,"moveHoldMin","moveHoldMax","A、D每次按住时长（秒，各自抽取）",settings.MoveHoldRange,.05m,3,2);
@@ -97,6 +102,7 @@ namespace WoWProbe
             settings.BagOpenSeconds=V("bagOpenSeconds");
             settings.AutoCorpse=C("corpse");
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
+            settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
             settings.TimedKeyEnabled=C("periodicKey");settings.TimedKey=(int)V("periodicKeyValue");settings.KeyMinutes=Range("keyMin","keyMax");
             var cal=settings.Fishing.Calibration;cal.AxisScale=V("axis");cal.TurnRadiansPerSecond=V("turn");cal.ForwardUnitsPerSecond=V("speed");cal.Confirmed=true;settings.Service.Calibration=cal.Clone();settings.Service.Vendor.Enabled=C("vendor");settings.Service.Repair.Enabled=C("repair");settings.Service.Vendor.Name=npc.Text.Trim();settings.Service.Repair.Name=npc.Text.Trim();
         }
@@ -172,6 +178,7 @@ namespace WoWProbe
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);
             checks["corpse"].Checked=settings.AutoCorpse;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
+            checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);
             checks["periodicKey"].Checked=settings.TimedKeyEnabled;SetNumber("periodicKeyValue",settings.TimedKey);SetRange("key",settings.KeyMinutes);
             checks["audio"].Checked=settings.UseAudio;checks["visual"].Checked=settings.UseVisual;checks["random"].Checked=settings.RandomSpots;checks["bags"].Checked=settings.PeekBags;checks["timed"].Checked=settings.TimedSessions;checks["chat"].Checked=settings.ChatAtLap;checks["whisper"].Checked=settings.WhisperReply;checks["vendor"].Checked=settings.Service.Vendor.Enabled;checks["repair"].Checked=settings.Service.Repair.Enabled;npc.Text=settings.Service.Vendor.Name;RefreshSummary();
         }

@@ -13,6 +13,12 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("clam options roundtrip and reject invalid keys or nonrandom ranges",()=>{
+            var s=Settings();s.ClamKeyEnabled=true;s.ClamKey="F10";s.ClamDelay=new FishingRange(.4,1.3);s.ClamHold=new FishingRange(.09,.18);s.Validate(false);
+            var copy=s.Clone();Check(copy.ClamKeyEnabled&&copy.ClamKey=="F10"&&copy.ClamDelay.Max==1.3&&copy.ClamHold.Min==.09);copy.ClamDelay.Min=.5;Check(s.ClamDelay.Min==.4);
+            s.ClamKey="F12";Reject(()=>s.Validate(false));s.ClamKey="9";s.ClamDelay.Max=s.ClamDelay.Min;Reject(()=>s.Validate(false));
+            var old=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<FishingClientSettings>("{}");Check(!old.ClamKeyEnabled&&old.ClamKey=="9"&&old.ClamHold.Max==.22);
+        });
         Test("ordinary chat uses Enter plain text Enter with no slash channel command",()=>{
             var sent=new System.Collections.Generic.List<string>();int reads=0;
             var actions=new FishingChatActions{Open=k=>sent.Add("key:"+k),LocalSay=()=>{reads++;return true;},Type=s=>sent.Add(s),Submit=()=>sent.Add("key:13"),Cancel=()=>sent.Add("cancel")};

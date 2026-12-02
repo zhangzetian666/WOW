@@ -12,7 +12,7 @@ namespace WoWProbe
         readonly FishingFocusRecovery focusRecovery=new FishingFocusRecovery();long lastLootNotice=-10000;
         readonly FishingAuxiliaryCycle auxiliary=new FishingAuxiliaryCycle();FishingPeriodicKeyClock periodicKey;
         readonly FishingDiagnosticJournal journal;readonly FishingCatchMovement catchMovement;FishingEnvironment environment=new FishingEnvironment();long nextEnvironment,environmentAt=-10000,lastUnknown=-100000;bool moveHadInput;
-        readonly FishingLootJournal lootJournal;
+        readonly FishingLootJournal lootJournal;readonly FishingClamAction clamAction;
         readonly FishingStayClock stay=new FishingStayClock();readonly InputFailureLatch fishingSafety=new InputFailureLatch();bool focusOnStart=true;
         QuickRecovery recovery;FishingDeathCheckpoint death;string DeathPath{get{return Path.Combine(directory,"fishing-death-checkpoint.json");}}
         FishingNativeHost host;FishingSession session;FishingSoundDetector sound;FishingSplashDetector splash;WindowsFishingAudioCapture audio;
@@ -29,10 +29,10 @@ namespace WoWProbe
         public void StopAudioRecording(){lock(recordingGate){if(recording!=null)recording.Dispose();}}
         FishingActivityClock activity;FishingSpotPicker picker;FishingPoint point;FishingPhrases phrases;readonly FishingWhisperPolicy replies=new FishingWhisperPolicy();
         Navigator travel;QuickVendorEngine vendor;FarmObservation forwardAnchor;int forwardHold;double measuredTravelSpeed=.04;long arrived=-1,castStarted=-1,nextFrame,lastAudible=-100000,lastNotice=-100000;int countedCasts,countedReels,countedCatches;
-        string lastLog="";int seenSessionCasts,seenSessionReels,seenSessionCatches;bool bagSuppressed;long lastSignalReport=-1,lastSignalNotice=-10000;
+        string lastLog="";int seenSessionCasts,seenSessionReels,seenSessionCatches;bool bagSuppressed,castReportPending,castHadReel;long lastSignalReport=-1,lastSignalNotice=-10000;
         readonly FishingSocialGate socialGate=new FishingSocialGate();readonly FishingLapChatGate lapChat=new FishingLapChatGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
         public volatile bool Running;public string Status="未开始";public int Casts{get{return countedCasts;}}public int Reels{get{return countedReels;}}public int Catches{get{return countedCatches;}}public int VendorVisits{get;private set;}public int Laps{get{return picker==null?0:picker.CompletedLaps;}}
-        public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null){this.settings=settings.Clone();this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);var warnings=new System.Collections.Generic.List<string>();lootJournal=new FishingLootJournal(FishingReportJournal.Read(directory,warnings),log);foreach(string warning in warnings)log("钓鱼物品历史核对："+warning);}
+        public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null){this.settings=settings.Clone();this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);var warnings=new System.Collections.Generic.List<string>();clamAction=new FishingClamAction(this.settings,(uint)Math.Ceiling((DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds));lootJournal=new FishingLootJournal(FishingReportJournal.Read(directory,warnings),log,ObserveClam);foreach(string warning in warnings)log("钓鱼物品历史核对："+warning);}
         public bool WorkerAlive{get{return worker!=null&&worker.IsAlive;}}public volatile bool Retryable;
         public void Start(bool focus=true){if(worker!=null)throw new InvalidOperationException("钓鱼已启动。");settings.Validate(true);focusOnStart=focus;worker=new Thread(Run){IsBackground=true,Name="Independent fishing client"};worker.SetApartmentState(ApartmentState.MTA);Running=true;worker.Start();}
         public void Stop(){stopping=true;Retryable=false;if(session!=null)session.Stop("用户停止钓鱼。");}
@@ -72,6 +72,7 @@ namespace WoWProbe
                     if(settings.AutoCorpse&&(recovery!=null||o.Farm.PlayerDead||o.Farm.PlayerGhost)){if(catchMovement.Active){log("死亡/跑尸中断收获活动，取消剩余动作。");catchMovement.Complete();}TickRecovery(o,now,checkpoint);host.Idle(60);continue;}
                     if(catchMovement.Active){TickCatchMovement(o,now);host.Idle(50);continue;}
                     if(auxiliary.Active){TickAuxiliary(o,now);host.Idle(50);continue;}
+                    if(vendor==null&&travel==null&&FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding)&&TickClam(o,now)){host.Idle(50);continue;}
                         if(activity.LogoutDue(now)&&FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding)&&!o.Farm.Casting&&!o.Farm.Channeling)
                         {
                             CancelSession("本轮在线时长达到随机下线点。");activity.LogoutRequested();Report("已结束当前杆，开始登出。");
@@ -120,7 +121,7 @@ namespace WoWProbe
             }
             catch(OperationCanceledException){Report("钓鱼已停止。");}
             catch(Exception e){Retryable=!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report("钓鱼暂停："+e.Message);}
-            finally{if(catchMovement.Active){log("收获活动中断：已执行的按键不重放，下轮重新累计。");catchMovement.Complete();}if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;if(audio!=null)audio.Dispose();StopAudioRecording();if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
+            finally{if(catchMovement.Active){log("收获活动中断：已执行的按键不重放，下轮重新累计。");catchMovement.Complete();}if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;ReportCastEnd("任务退出");if(audio!=null)audio.Dispose();StopAudioRecording();if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
         }
         void ObserveDiagnostic(OperationObservation o)
         {
@@ -171,6 +172,16 @@ namespace WoWProbe
                 lapChat.Handled(picker.CompletedLaps);return true;
             }
             return false;
+        }
+        void ObserveClam(FishingLootEvent item,long now)
+        {var p=clamAction.Observe(item,now,(uint)(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds);if(p!=null)log("蚌壳按键排队：新拾取巨型蚌壳，事件="+p.Id+"；随机等待="+((p.Due-now)/1000.0).ToString("0.000")+"秒，快捷键="+settings.ClamKey+"，按住="+(p.Hold/1000.0).ToString("0.000")+"秒；等待当前杆及拾取结束。");}
+        bool TickClam(OperationObservation o,long now)
+        {
+            var p=clamAction.Peek(now);if(p==null)return false;
+            CancelSession("处理新拾取的巨型蚌壳。");
+            if(clamAction.Finish(now,o)){log("蚌壳单次按键流程结束：已等待2秒且施法、拾取窗口结束；不把按键发送等同开壳成功。");return true;}
+            if(!clamAction.Due(now,o))return true;
+            host.ClamPulse(QuickCombatHotkeys.Key(settings.ClamKey),p.Hold,()=>{clamAction.Sent(clock.ElapsedMilliseconds);log("蚌壳按键已发送："+settings.ClamKey+"；事件="+p.Id+"；识别至按下实际等待="+((clock.ElapsedMilliseconds-p.Detected)/1000.0).ToString("0.000")+"秒；计划按住="+(p.Hold/1000.0).ToString("0.000")+"秒。");});return true;
         }
         void TickAuxiliary(OperationObservation o,long now)
         {
@@ -257,15 +268,17 @@ namespace WoWProbe
                 if(splash.LastBiteAtMs>=castStarted&&splash.LastBiteAtMs!=lastVisualNotice){lastVisualNotice=splash.LastBiteAtMs;log("视觉候选："+splash.Evidence+"；本杆经过="+(now-castStarted)+"ms，声音候选年龄="+(s==null||s.CandidateAtMs<0?-1:now-s.CandidateAtMs)+"ms。");}
                 if(s!=null&&s.LastBiteAtMs>=castStarted&&s.LastBiteAtMs!=lastCandidateNotice){lastCandidateNotice=s.LastBiteAtMs;log("声音候选："+s.BiteConfidence.ToString("F3")+"；模板="+s.BiteTemplateName+" 窗口="+s.BiteWindowMs+"ms；仅按声音相似度判定"+"；本杆经过="+(now-castStarted)+"ms，视觉候选年龄="+(splash.LastBiteAtMs<0?-1:now-splash.LastBiteAtMs)+"ms，联合判定="+(bite>=0?"通过":"等待，尚不收竿")+"。");}
                 if(bite>=0&&bite!=lastSignalReport){lastSignalReport=bite;Report(("鱼讯确认："+biteFusion.Source)+"，匹配分="+confidence.ToString("F3")+"；进入收竿延迟核验。");}
-                else if(now-lastSignalNotice>=5000){lastSignalNotice=now;Report("鱼讯监测：声音"+(!settings.UseAudio?"未启用":!audioReady?"回采未就绪":now-Interlocked.Read(ref lastAudible)>=5000?"游戏进程回采正常但持续静音，请检查游戏音效":"有输入")+(s==null?"":"，本杆声音相似度峰值（非分贝，无额外谱形过滤）="+s.PeakBiteScore.ToString("F3")+"/触发"+sound.BiteThreshold.ToString("F4")+(settings.UseVisual?"/声画独立0.800":"（纯声音）")+",高置信事件年龄="+(s.StrongBiteAtMs<0?-1:now-s.StrongBiteAtMs)+"ms")+"；"+(settings.UseVisual?"图像"+(splash.Ready?"可用":"未就绪")+(settings.VisualCanReel?"（可触发）":"（声画辅助）")+"，浮标"+(splash.TrackingBobber?"已跟踪":"未锁定")+"，分区="+splash.RegionLabel+"，灵敏度="+splash.ActiveSensitivity.ToString("F1")+String.Format(System.Globalization.CultureInfo.InvariantCulture,"，水花{0:F3}/阈值{1:F3}，最大下沉{2:F1}/阈值{3:F1}，读条{4}",splash.LocalWhiteChange,splash.Threshold,splash.PeakDrop,splash.DropThreshold,o.Farm.Casting||o.Farm.Channeling):"图像未启用"));}
+                else if(now-lastSignalNotice>=5000){lastSignalNotice=now;Report("鱼讯监测：声音"+(!settings.UseAudio?"未启用":!audioReady?"回采未就绪":now-Interlocked.Read(ref lastAudible)>=5000?"游戏进程回采正常但持续静音，请检查游戏音效":"有输入")+(s==null?"":"，本杆声音相似度峰值（非分贝，无额外谱形过滤）="+s.PeakBiteScore.ToString("F4")+"/触发"+sound.BiteThreshold.ToString("F4")+(settings.UseVisual?"/声画独立0.800":"（纯声音）")+",高置信事件年龄="+(s.StrongBiteAtMs<0?-1:now-s.StrongBiteAtMs)+"ms")+"；"+(settings.UseVisual?"图像"+(splash.Ready?"可用":"未就绪")+(settings.VisualCanReel?"（可触发）":"（声画辅助）")+"，浮标"+(splash.TrackingBobber?"已跟踪":"未锁定")+"，分区="+splash.RegionLabel+"，灵敏度="+splash.ActiveSensitivity.ToString("F1")+String.Format(System.Globalization.CultureInfo.InvariantCulture,"，水花{0:F3}/阈值{1:F3}，最大下沉{2:F1}/阈值{3:F1}，读条{4}",splash.LocalWhiteChange,splash.Threshold,splash.PeakDrop,splash.DropThreshold,o.Farm.Casting||o.Farm.Channeling):"图像未启用"));}
             }
             if(session!=null&&session.EngineStatus=="LootWait"&&now-lastLootNotice>=3000){lastLootNotice=now;Report("收竿核对：读条="+(o.Farm.Casting||o.Farm.Channeling)+"，拾取窗口="+(!o.LootWindowKnown?"未知":o.LootWindowOpen?"打开":"关闭")+"，拾取事件="+o.Farm.LootOpened+"/"+o.Farm.LootClosed+"；本杆结束后按抛竿前随机等待继续。");}
             var observation=new FishingObservation{Game=o,CapturedAtMs=now,AudioReady=audioReady,VisualReady=settings.VisualCanReel&&splash.Ready,LastBiteAtMs=bite,BiteConfidence=confidence,BiteThreshold=settings.UseVisual?.7:settings.AudioThreshold,LastBagVoiceAtMs=s==null?-1:s.LastBagVoiceAtMs,BagVoiceConfidence=s==null?0:s.BagVoiceConfidence};
             lock(cacheGate)cached=observation;
         }
         void CountSession()
-        {if(session==null)return;if(session.Casts>seenSessionCasts){countedCasts+=session.Casts-seenSessionCasts;seenSessionCasts=session.Casts;castStarted=clock.ElapsedMilliseconds;biteFusion.Reset(castStarted);if(sound!=null)sound.BeginCast();lastSignalReport=lastCandidateNotice=lastVisualNotice=-1;}if(session.Reels>seenSessionReels){countedReels+=session.Reels-seenSessionReels;seenSessionReels=session.Reels;}if(session.ConfirmedCatches>seenSessionCatches){int added=session.ConfirmedCatches-seenSessionCatches;countedCatches+=added;catchMovement.ConfirmCatches(added);seenSessionCatches=session.ConfirmedCatches;Report("已由拾取反馈确认收获，累计"+countedCatches+"次；本次="+added+"。"+(settings.CatchMovementEnabled&&!settings.MoveOnTimer?" 收获活动进度="+catchMovement.Progress+"/"+catchMovement.Threshold:""));}}
-        void CancelSession(string reason){if(session==null)return;CountSession();session.Stop(reason);session=null;castStarted=-1;}
+        {if(session==null)return;if(session.Casts>seenSessionCasts){ReportCastEnd("进入下一杆");castReportPending=true;castHadReel=false;countedCasts+=session.Casts-seenSessionCasts;seenSessionCasts=session.Casts;castStarted=clock.ElapsedMilliseconds;biteFusion.Reset(castStarted);if(sound!=null)sound.BeginCast();lastSignalReport=lastCandidateNotice=lastVisualNotice=-1;}if(session.Reels>seenSessionReels){castHadReel=true;countedReels+=session.Reels-seenSessionReels;seenSessionReels=session.Reels;}if(session.ConfirmedCatches>seenSessionCatches){int added=session.ConfirmedCatches-seenSessionCatches;countedCatches+=added;catchMovement.ConfirmCatches(added);seenSessionCatches=session.ConfirmedCatches;Report("已由拾取反馈确认收获，累计"+countedCatches+"次；本次="+added+"。"+(settings.CatchMovementEnabled&&!settings.MoveOnTimer?" 收获活动进度="+catchMovement.Progress+"/"+catchMovement.Threshold:""));}}
+        void ReportCastEnd(string reason)
+        {if(!castReportPending)return;castReportPending=false;var s=sound==null?null:sound.Snapshot();log("本杆声音总结：收竿="+(castHadReel?"已发送F":"未发送F")+"，最终相似度峰值="+(s==null?"不可用":s.PeakBiteScore.ToString("F4"))+"，阈值="+settings.AudioThreshold.ToString("F4")+"，经过="+Math.Max(0,clock.ElapsedMilliseconds-castStarted)+"ms，结束原因="+reason+"；未发送F不等同已确认漏收。");}
+        void CancelSession(string reason){if(session==null)return;CountSession();ReportCastEnd(reason);session.Stop(reason);session=null;castStarted=-1;}
         void TickVendor(OperationObservation o,long now,string checkpoint)
         {
             var command=vendor.Step(o,now);Report(command.Reason);

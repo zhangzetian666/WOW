@@ -143,6 +143,8 @@ namespace WoWProbe
         {
             bool pressed=false;Destination();TimedPulse(Guard(o=>pressed||!o.Farm.Casting&&!o.Farm.Channeling),key,Timing.Tap(),()=>{pressed=true;sent();});
         }
+        public void ClamPulse(ushort key,int hold,Action sent)
+        {bool pressed=false;Destination();TimedPulse(Guard(o=>pressed||FishingClamAction.InputReady(o)),key,hold,()=>{pressed=true;sent();});}
         public void MovementPulse(ushort key,int hold,Func<OperationObservation,bool> context,Action sent)
         {bool pressed=false;Destination();PollEnvironmentDuringInput=key!=32&&hold>=500;try{TimedPulse(Guard(o=>key==32&&pressed||context(o)),key,hold,()=>{pressed=true;sent();});}finally{PollEnvironmentDuringInput=false;}}
         public int RecoveryInput(QuickRecoveryCommand command,RouteKeyBindings keys)

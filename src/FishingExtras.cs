@@ -36,6 +36,7 @@ namespace WoWProbe
         public double AudioThreshold=.6900;public bool AudioPrimary=true,QuadrantThresholds;public double[] SplashQuadrants;
         public double QuadrantSensitivity(int index){return SplashQuadrants==null?SplashSensitivity:SplashQuadrants[index];}
         public bool VisualCanReel{get{return UseVisual&&(!UseAudio||!AudioPrimary);}}
+        public bool ClamKeyEnabled;public string ClamKey="9";public FishingRange ClamDelay=new FishingRange(.3,1),ClamHold=new FishingRange(.08,.22);
         public bool TimedKeyEnabled;public int TimedKey=8;public FishingRange KeyMinutes=new FishingRange(10,15);
         public FishingRange StayRange;public bool AutoRetry;public int RetrySeconds=30;
         public bool ReturnFocusWhenIdle=true;
@@ -51,6 +52,7 @@ namespace WoWProbe
             if(Version!=1||Fishing==null||Service==null||Points==null||Points.Count>500||VisualRegion==null||CastDelay==null||ReelDelay==null||BagMinutes==null||OnlineHours==null||OfflineHours==null)throw new FormatException("钓鱼配置无效。");
             CastDelay.Validate(0,60,"抛竿延迟（秒）");ReelDelay.Validate(0,1,"收杆延迟（秒）");BagMinutes.Validate(.1,1440,"背包间隔（分）");OnlineHours.Validate(.01,24,"在线时长（小时）");OfflineHours.Validate(.01,24,"离线时长（小时）");
             if(KeyMinutes==null||TimedKey<0||TimedKey>9)throw new FormatException("定时快捷键请填写0至9，间隔范围不能为空。");KeyMinutes.Validate(.1,1440,"定时按键间隔（分）");
+            QuickCombatHotkeys.Key(ClamKey,"蚌壳快捷键");if(ClamDelay==null||ClamHold==null)throw new FormatException("蚌壳随机时间不能为空。");ClamDelay.Validate(0,60,"识别蚌壳后等待（秒）");ClamHold.Validate(.06,.6,"蚌壳按键时长（秒）");if(ClamDelay.Min>=ClamDelay.Max||ClamHold.Min>=ClamHold.Max)throw new FormatException("蚌壳随机时间最大值须大于最小值。");
             StayInterval().Validate(.1,1440,"随机钓点驻留（分）");if(RetrySeconds<1||RetrySeconds>3600)throw new FormatException("自动重试间隔请填写1至3600秒。");
             if(!NavigationMath.InRange(BagOpenSeconds,.1,3600))throw new FormatException("背包保持打开时间请填写0.1至3600秒。");
             if(MoveCatchMin<1||MoveCatchMax<MoveCatchMin||MoveCatchMax>10000||MoveJumpMin<1||MoveJumpMax<MoveJumpMin||MoveJumpMax>5||!NavigationMath.InRange(MoveHoldSeconds,.05,1))throw new FormatException("收获活动：次数范围1–10000，跳跃1–5次，A/D每键0.05–1秒，最小值不得大于最大值。");

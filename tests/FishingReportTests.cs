@@ -16,6 +16,31 @@ class FishingReportTests
     static byte[] Packet(){var b=new byte[128];b[0]=87;b[1]=76;b[2]=49;b[3]=1;b[6]=1;b[7]=1;Put(b,8,1);Put(b,12,Epoch(DateTime.Now));Put(b,16,42);Put(b,20,6289);Put(b,24,3);var name=Encoding.UTF8.GetBytes("新鲜的长嘴泥鳅");b[28]=(byte)name.Length;Array.Copy(name,0,b,29,name.Length);Put(b,118,1);Put(b,122,1);Sum(b);return b;}
     static int Main(string[] args)
     {
+        Test("clam ignores disabled other items history and future events",()=>{
+            var s=new FishingClientSettings();var e=Item(DateTime.Now);e.ItemId=7973;var a=new FishingClamAction(s,e.AtUtcSeconds);Check(a.Observe(e,0,e.AtUtcSeconds)==null);
+            s.ClamKeyEnabled=true;a=new FishingClamAction(s,e.AtUtcSeconds+1);Check(a.Observe(e,0,e.AtUtcSeconds)==null);
+            a=new FishingClamAction(s,e.AtUtcSeconds);Check(a.Observe(e,0,e.AtUtcSeconds-1)==null);Check(a.Observe(e,0,e.AtUtcSeconds+301)==null);
+            e.ItemId=7974;Check(a.Observe(e,0,e.AtUtcSeconds)==null);
+        });
+        Test("clam waits random delay and loot close then sends once per event",()=>{
+            var s=new FishingClientSettings{ClamKeyEnabled=true};int draws=0;var e=Item(DateTime.Now);e.ItemId=7973;
+            var a=new FishingClamAction(s,e.AtUtcSeconds,n=>{draws++;return n-1;});var p=a.Observe(e,100,e.AtUtcSeconds);Check(p!=null&&p.Due==1100&&p.Hold==220&&draws==2);Check(a.Observe(e,200,e.AtUtcSeconds)==null&&draws==2);
+            var o=FishingFixtures.Observation(FishingFixtures.Plan()).Game;o.Fresh=o.Farm.Fresh=o.Farm.KnownCore=o.Farm.ChatOpenKnown=o.LootWindowKnown=true;o.Farm.Casting=o.Farm.Channeling=o.Farm.ChatOpen=o.Farm.InCombat=o.Farm.PlayerDead=o.Farm.PlayerGhost=false;o.LootWindowOpen=false;
+            Check(!a.Due(1099,o));o.LootWindowOpen=true;Check(!a.Due(1100,o));o.LootWindowOpen=false;o.Farm.Casting=true;Check(!a.Due(1100,o));o.Farm.Casting=false;Check(a.Due(1100,o));a.Sent(1100);Check(!a.Due(5000,o));Check(!a.Finish(3099,o));o.LootWindowOpen=true;Check(!a.Finish(3100,o));o.LootWindowOpen=false;Check(a.Finish(3100,o)&&a.Peek(3100)==null);Check(a.Observe(e,4000,e.AtUtcSeconds)==null);
+        });
+        Test("clam random durations redraw for distinct loot records and pending expires",()=>{
+            var s=new FishingClientSettings{ClamKeyEnabled=true};int calls=0;var e=Item(DateTime.Now);e.ItemId=7973;
+            var a=new FishingClamAction(s,e.AtUtcSeconds,n=>++calls<=2?0:n-1);var p=a.Observe(e,0,e.AtUtcSeconds);e.Serial++;var q=a.Observe(e,0,e.AtUtcSeconds);Check(p.Due==300&&q.Due==1000&&p.Hold==80&&q.Hold==220);Check(a.Peek(300001)==null);
+        });
+        Test("clam input refuses combat death ghost chat stale and unknown loot",()=>{
+            var o=FishingFixtures.Observation(FishingFixtures.Plan()).Game;o.Fresh=o.Farm.Fresh=o.Farm.KnownCore=o.Farm.ChatOpenKnown=o.LootWindowKnown=true;o.Farm.Casting=o.Farm.Channeling=o.Farm.ChatOpen=o.Farm.InCombat=o.Farm.PlayerDead=o.Farm.PlayerGhost=false;o.LootWindowOpen=false;
+            Check(FishingClamAction.InputReady(o));o.Farm.InCombat=true;Check(!FishingClamAction.InputReady(o));o.Farm.InCombat=false;o.Farm.PlayerDead=true;Check(!FishingClamAction.InputReady(o));o.Farm.PlayerDead=false;o.Farm.PlayerGhost=true;Check(!FishingClamAction.InputReady(o));o.Farm.PlayerGhost=false;o.Farm.ChatOpen=true;Check(!FishingClamAction.InputReady(o));o.Farm.ChatOpen=false;o.LootWindowKnown=false;Check(!FishingClamAction.InputReady(o));o.LootWindowKnown=true;o.Fresh=false;Check(!FishingClamAction.InputReady(o));
+        });
+        Test("loot callback runs only for new records and never replays persisted history",()=>{
+            var p=FishingLootPacket.Decode(Packet());p.Item.ItemId=7973;var logs=new List<string>();int calls=0;
+            var j=new FishingLootJournal(new string[0],logs.Add,(e,n)=>calls++);j.Observe(p,0);j.Observe(p,100);Check(calls==1);
+            j=new FishingLootJournal(logs,logs.Add,(e,n)=>calls++);j.Observe(p,200);Check(calls==1);
+        });
         if(args.Length==3&&args[0]=="--export"){var warnings=new List<string>();var lines=FishingReportJournal.Read(args[1],warnings);File.WriteAllText(args[2],FishingWorkReport.Build(lines,DateTime.Now,24,warnings).Markdown(),new UTF8Encoding(true));Console.WriteLine("REPORT_EXPORTED");return 0;}
         Test("supported windows cross midnight and exclude future and boundary-external records",()=>{
             var now=new DateTime(2026,12,1,1,0,0);foreach(int hours in new[]{3,6,8,12,24}){var lines=new[]{Line(now.AddHours(-hours).AddSeconds(-1),"Fishing pulse Cast VK=49 100ms"),Line(now.AddHours(-hours),"Fishing pulse Cast VK=49 100ms"),Line(now,"Fishing pulse Reel VK=70 100ms"),Line(now.AddSeconds(1),"Fishing pulse Reel VK=70 100ms")};var r=FishingWorkReport.Build(lines,now,hours);Check(r.Casts==1&&r.Reels==1);}

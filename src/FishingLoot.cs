@@ -30,8 +30,8 @@ namespace WoWProbe
     public sealed class FishingLootJournal
     {
         public const string Prefix="钓鱼物品入账：";
-        readonly HashSet<string> seen=new HashSet<string>();readonly Action<string> log;bool? available;long reported=-100000;
-        public FishingLootJournal(IEnumerable<string> history,Action<string> log){this.log=log;foreach(string line in history){var e=Parse(line);if(e!=null)seen.Add(e.Id);}}
+        readonly HashSet<string> seen=new HashSet<string>();readonly Action<string> log;readonly Action<FishingLootEvent,long> onNew;bool? available;long reported=-100000;
+        public FishingLootJournal(IEnumerable<string> history,Action<string> log,Action<FishingLootEvent,long> onNew=null){this.log=log;this.onNew=onNew;foreach(string line in history){var e=Parse(line);if(e!=null)seen.Add(e.Id);}}
         public static FishingLootEvent Parse(string line)
         {int at=line.IndexOf(Prefix,StringComparison.Ordinal);if(at<0)return null;try{var e=new JavaScriptSerializer().Deserialize<FishingLootEvent>(line.Substring(at+Prefix.Length));return e!=null&&e.Serial>0&&e.Player>0&&e.ItemId>0&&e.Quantity>0&&e.Quantity<=1000000&&e.AtUtcSeconds>=1577836800&&!String.IsNullOrWhiteSpace(e.Name)?e:null;}catch{return null;}}
         public void Observe(FishingLootPacket packet,long now)
@@ -40,7 +40,7 @@ namespace WoWProbe
             if(available!=known&&now-reported>=30000){available=known;reported=now;log(known?"钓鱼物品明细反馈已就绪；仅记录已捕获的本人钓鱼拾取事件，按事件去重。":"钓鱼物品明细暂不可读：旧插件或反馈受限；可继续钓鱼，报告将标明鱼名/数量记录不完整。");}
             if(!known||packet.Item==null)return;var item=packet.Item;
             if(item.LocalTime>DateTime.Now.AddMinutes(5)||item.LocalTime<DateTime.Now.AddDays(-3)||seen.Contains(item.Id))return;
-            log(Prefix+new JavaScriptSerializer().Serialize(item));seen.Add(item.Id);
+            log(Prefix+new JavaScriptSerializer().Serialize(item));seen.Add(item.Id);if(onNew!=null)onNew(item,now);
         }
     }
 }
