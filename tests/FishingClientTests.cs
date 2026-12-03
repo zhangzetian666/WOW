@@ -13,6 +13,11 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("single fishing point can save and start without corpse route even when requested",()=>{
+            var s=Settings();s.AutoCorpse=true;s.Points.RemoveRange(1,2);s.Validate(false);s.Validate(true);Check(!s.HasUsableCorpseRoute());
+            string p=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");try{s.Save(p);var restored=FishingClientSettings.Load(p);restored.Validate(true);Check(restored.AutoCorpse&&restored.CorpseRoute==null&&restored.Points.Count==1);}finally{if(File.Exists(p))File.Delete(p);}
+            s.CorpseRoute=new RouteDocument();s.Validate(true);Check(!s.HasUsableCorpseRoute());
+        });
         Test("clam options roundtrip and reject invalid keys or nonrandom ranges",()=>{
             var s=Settings();s.ClamKeyEnabled=true;s.ClamKey="F10";s.ClamDelay=new FishingRange(.4,1.3);s.ClamHold=new FishingRange(.09,.18);s.Validate(false);
             var copy=s.Clone();Check(copy.ClamKeyEnabled&&copy.ClamKey=="F10"&&copy.ClamDelay.Max==1.3&&copy.ClamHold.Min==.09);copy.ClamDelay.Min=.5;Check(s.ClamDelay.Min==.4);

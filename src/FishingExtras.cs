@@ -59,17 +59,18 @@ namespace WoWProbe
             if(MoveMinutes==null||MoveHoldRange==null||JumpHoldRange==null||KeyHoldRange==null)throw new FormatException("随机按键时间范围不能为空。");
             MoveMinutes.Validate(.1,1440,"左右移动间隔（分）");MoveHoldRange.Validate(.05,3,"A/D按住时长（秒）");JumpHoldRange.Validate(.06,.6,"空格按住时长（秒）");KeyHoldRange.Validate(.06,.6,"通用按键时长（秒）");
             if(MoveMinutes.Min==MoveMinutes.Max||MoveHoldRange.Min==MoveHoldRange.Max||JumpHoldRange.Min==JumpHoldRange.Max||KeyHoldRange.Min==KeyHoldRange.Max)throw new FormatException("随机时间范围的最大值须大于最小值。");
-            if(CorpseRoute!=null){CorpseRoute.Validate();if(CorpseRoute.RouteType!="corpse_run"||CorpseRoute.RouteId!="recorded-ghost"||!MapIdentity.Matches(CorpseRoute.MapId,CorpseRoute.MapMode,CorpseRoute.Zone,Fishing.Calibration.MapId,Fishing.Calibration.MapMode,Fishing.Calibration.Zone))throw new FormatException("跑尸路线与钓点地图不匹配。");}if(AutoCorpse&&CorpseRoute==null)throw new FormatException("请先录制或导入跑尸路线，再启用自动跑尸。");
             if(!NavigationMath.InRange(StayMinutes,.1,1440)||!NavigationMath.InRange(SplashSensitivity,1.5,10))throw new FormatException("驻留时间或水花灵敏度无效。");
             if(SplashQuadrants!=null){if(SplashQuadrants.Length!=4)throw new FormatException("水花分区需要A/B/C/D四个阈值。");foreach(double threshold in SplashQuadrants)if(!NavigationMath.InRange(threshold,1.5,10))throw new FormatException("水花分区阈值须在1.5–10之间。");}
             foreach(var p in Points)if(p==null||!NavigationMath.InRange(p.X,0,1)||!NavigationMath.InRange(p.Y,0,1)||!NavigationMath.InRange(p.Facing,0,Math.PI*2))throw new FormatException("钓点坐标或朝向无效。");
             if(!ready)return;
-            if(Points.Count<(RandomSpots?2:1))throw new InvalidOperationException(RandomSpots?"请至少保存两个同图钓点及面水朝向。":"请保存钓点及面水朝向。");
-            if(RandomSpots)for(int i=0;i<Points.Count;i++)if(NavigationMath.Distance(Points[i].X-Points[(i+1)%Points.Count].X,Points[i].Y-Points[(i+1)%Points.Count].Y,Fishing.Calibration.AxisScale)<.001)throw new FormatException("相邻钓点过近；末点自动连回首点，无需重复保存起点。");
+            if(Points.Count<1)throw new InvalidOperationException("请保存钓点及面水朝向。");
+            if(RandomSpots&&Points.Count>1)for(int i=0;i<Points.Count;i++)if(NavigationMath.Distance(Points[i].X-Points[(i+1)%Points.Count].X,Points[i].Y-Points[(i+1)%Points.Count].Y,Fishing.Calibration.AxisScale)<.001)throw new FormatException("相邻钓点过近；末点自动连回首点，无需重复保存起点。");
             if(!UseAudio&&!UseVisual)throw new FormatException("至少启用声音或水花图像识别。");
             if(UseVisual&&!VisualRegion.Valid)throw new FormatException("请到“水花与聊天”在图片上按住左键拖出绿色水面选框，再点击“保存选区”；仅显示图片不代表已保存选区。");
             var plan=At(Points[0]);plan.Validate();if(Service.Vendor.Enabled)Service.Validate(true);
         }
+        public bool HasUsableCorpseRoute()
+        {if(CorpseRoute==null)return false;try{CorpseRoute.Validate();return CorpseRoute.RouteType=="corpse_run"&&CorpseRoute.RouteId=="recorded-ghost"&&MapIdentity.Matches(CorpseRoute.MapId,CorpseRoute.MapMode,CorpseRoute.Zone,Fishing.Calibration.MapId,Fishing.Calibration.MapMode,Fishing.Calibration.Zone);}catch{return false;}}
         public FishingPlan At(FishingPoint point)
         {
             var p=Fishing.Clone();p.Spot=point.Waypoint();p.Facing=point.Facing;p.Settings.EnableVendor=false;p.Settings.RequireAudio=true;
