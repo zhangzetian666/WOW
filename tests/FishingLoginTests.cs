@@ -11,6 +11,14 @@ class FishingLoginTests
     static FishingLoginFrame F(bool world,params string[] lines){var f=new FishingLoginFrame{Foreground=true,Released=true,World=world,ReadyWorld=world,CanLogout=world,Sequence=1};var all=new List<QuickScreenText>();foreach(var t in lines)all.Add(L(t));f.Lines=all.ToArray();return f;}
     static int Main()
     {
+        Test("ignore glyph fallback locates button and refuses duplicates or unrelated red buttons",()=>{
+            using(var template=new System.Drawing.Bitmap("assets/fishing/addon-ignore-button.png"))using(var scene=new System.Drawing.Bitmap(600,300)){
+                using(var g=System.Drawing.Graphics.FromImage(scene)){g.Clear(System.Drawing.Color.DarkBlue);g.DrawImageUnscaled(template,230,100);}double score;
+                var match=FishingAddonButtonVision.Find(scene,template,new System.Drawing.Rectangle(0,0,600,300),out score);Check(match!=null&&match.X>=225&&match.X<240&&score>=.82);
+                using(var g=System.Drawing.Graphics.FromImage(scene))g.DrawImageUnscaled(template,230,200);Check(FishingAddonButtonVision.Find(scene,template,new System.Drawing.Rectangle(0,0,600,300),out score)==null);
+                using(var g=System.Drawing.Graphics.FromImage(scene)){g.Clear(System.Drawing.Color.DarkBlue);g.FillRectangle(System.Drawing.Brushes.DarkRed,230,100,117,19);}Check(FishingAddonButtonVision.Find(scene,template,new System.Drawing.Rectangle(0,0,600,300),out score)==null);
+            }
+        });
         Test("disconnect error code from both supplied screenshots accepts only confirmed OK",()=>{
             Check(FishingLoginScreen.Disconnected(new[]{L("0 从 服 ． 一 务 一 器 断 开 一 0 ． （ w OW 51900319"),L("确 定")}));
             Check(FishingLoginScreen.Disconnected(new[]{L("已从服务器断开。(WOW51900319)"),L("确定")}));

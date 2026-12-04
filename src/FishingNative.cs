@@ -70,7 +70,9 @@ namespace WoWProbe
         QuickScreenText[] ReadMenu()
         {
             Destination();var bounds=Native.ClientBounds(Window);var lines=GrindCli.FishingMenus(cancel);Destination();
-            if(bounds!=Native.ClientBounds(Window))throw new InvalidOperationException("菜单识别期间窗口尺寸变化，等待重新识别。");menuBounds=bounds;return lines;
+            if(bounds!=Native.ClientBounds(Window))throw new InvalidOperationException("菜单识别期间窗口尺寸变化，等待重新识别。");menuBounds=bounds;
+            if(FishingLoginScreen.AddonContext(lines)&&FishingLoginScreen.Find(lines,"忽略","ignore")==null){string path=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"assets","fishing","addon-ignore-button.png");if(System.IO.File.Exists(path)){using(var capture=GrindCli.FishingCapture())using(var template=new Bitmap(path)){double score;var button=FishingAddonButtonVision.Find(capture,template,new Rectangle(capture.Width/5,0,capture.Width*3/5,capture.Height*4/5),out score);report("插件弹窗图像诊断：最佳匹配="+score.ToString("F3"));if(button!=null){var all=new System.Collections.Generic.List<QuickScreenText>(lines);all.Add(button);lines=all.ToArray();report("插件弹窗图像后备识别：忽略按钮="+button.X+","+button.Y+","+button.Width+","+button.Height+" 匹配="+score.ToString("F3")+"；点击前仍需第二帧核对。");}}}}
+            if(bounds!=Native.ClientBounds(Window))throw new InvalidOperationException("弹窗识别期间窗口尺寸变化，等待重新识别。");return lines;
         }
         public bool TryDismissAddonPopup()
         {
@@ -172,13 +174,13 @@ namespace WoWProbe
         public static bool Same(QuickScreenText a,QuickScreenText b){return a!=null&&b!=null&&Math.Abs(a.X-b.X)<=8&&Math.Abs(a.Y-b.Y)<=8&&Clean(a.Text)==Clean(b.Text);}
         public static bool LogoutCountdown(QuickScreenText[] lines)
         {return Find(lines,"取消","cancel")!=null&&Contains(lines,"登出","logout","loggingout")&&Contains(lines,"秒","second");}
-        public static QuickScreenText AddonIgnore(QuickScreenText[] lines)
+        public static QuickScreenText AddonIgnore(QuickScreenText[] lines){return AddonContext(lines)?Find(lines,"忽略","ignore"):null;}
+        public static bool AddonContext(QuickScreenText[] lines)
         {
             string text="";foreach(var line in lines??new QuickScreenText[0])text+=Clean(line.Text);
             bool error=(text.Contains("错误")||text.Contains("error"))&&(text.Contains("插件")||text.Contains("lua")||text.Contains("addon")||text.Contains("脚本")||text.Contains("script"));
             bool blocked=(text.Contains("wowprobe")||text.Contains("插件")||text.Contains("addon"))&&(text.Contains("禁用")||text.Contains("blocked"))&&(text.Contains("只对暴雪")||text.Contains("blizzard")&&text.Contains("ui"));
-            if(!error&&!blocked)return null;
-            return Find(lines,"忽略","ignore");
+            return error||blocked;
         }
     }
     public sealed class FishingLoginRunner
