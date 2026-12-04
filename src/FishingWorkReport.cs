@@ -18,7 +18,7 @@ namespace WoWProbe
         public FishingReportJournal(string root){directory=Path.Combine(root,"work-journal");}
         public static bool Relevant(string message)
         {
-            foreach(string p in new[]{"蚌壳按键","蚌壳单次按键","本杆声音总结：","Fishing pulse Cast ","Fishing pulse Reel ","已由拾取反馈确认收获","本杆已结束但未确认收获","B两次切换完成","自动跑尸：","已由连续存活状态确认复活","死亡观察：","状态记录：","连接画面变化：","首次状态读取中断：","状态读取恢复：","已确认离开角色","已确认上线且","上下线动作已发送：","已按回车发送圈末普通说话：","已按R和回车回复新私信：","收到新私信反馈：","私信监测基线：","活动开始：","活动完成：","收获活动完成：","商人往返完成：","累计时长继续：","累计时长暂停：","钓鱼物品","钓鱼已停止","钓鱼暂停：","等待恢复：","运行配置：","独立钓鱼客户端已打开"})if(message.StartsWith(p,StringComparison.Ordinal))return true;
+            foreach(string p in new[]{"登录未就绪诊断：","蚌壳按键","蚌壳单次按键","本杆声音总结：","Fishing pulse Cast ","Fishing pulse Reel ","已由拾取反馈确认收获","本杆已结束但未确认收获","B两次切换完成","自动跑尸：","已由连续存活状态确认复活","死亡观察：","状态记录：","连接画面变化：","首次状态读取中断：","状态读取恢复：","已确认离开角色","已确认上线且","上下线动作已发送：","已按回车发送圈末普通说话：","已按R和回车回复新私信：","收到新私信反馈：","私信监测基线：","活动开始：","活动完成：","收获活动完成：","商人往返完成：","累计时长继续：","累计时长暂停：","钓鱼物品","钓鱼已停止","钓鱼暂停：","等待恢复：","运行配置：","独立钓鱼客户端已打开"})if(message.StartsWith(p,StringComparison.Ordinal))return true;
             return false;
         }
         public void Append(string line)

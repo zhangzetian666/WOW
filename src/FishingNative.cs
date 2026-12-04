@@ -58,7 +58,7 @@ namespace WoWProbe
         public bool InputFaulted{get{return safety.Faulted;}}
         public bool ModifiersReleased{get{return !Backend.IsKeyAlreadyDown(16)&&!Backend.IsKeyAlreadyDown(17)&&!Backend.IsKeyAlreadyDown(18);}}
         public void Focus(){CheckCancelled();GrindCli.FocusFishingWindow(Window);}
-        long nextFocusAttempt;
+        long nextFocusAttempt,nextLoginDiagnostic;
         Rectangle menuBounds;
         public bool TryReturnFocus(bool enabled,int seconds)
         {
@@ -84,6 +84,7 @@ namespace WoWProbe
             if(FishingLoginScreen.OfflineScreen(frame.Lines)){if(LoginObserved!=null)LoginObserved(frame);return frame;}
             frame.World=GrindCli.FishingTryWorld();if(frame.World){var o=Read();var f=o.Farm;frame.Sequence=o.Sequence;
                 frame.ReadyWorld=o.Fresh&&f.Fresh&&f.KnownCore&&o.CursorKnown&&o.CursorEmpty&&o.ConfirmationKnown&&!o.ConfirmationVisible&&o.IncomingResurrectionKnown&&!o.IncomingResurrection&&f.ChatOpenKnown&&!f.ChatOpen;
+                if(!frame.ReadyWorld&&clock()>=nextLoginDiagnostic){nextLoginDiagnostic=clock()+30000;var bounds=Native.ClientBounds(Window);report("登录未就绪诊断：客户区="+bounds.Width+"x"+bounds.Height+" 位置="+bounds.X+","+bounds.Y+"；OCR行数="+frame.Lines.Length+"；忽略按钮="+(FishingLoginScreen.Find(frame.Lines,"忽略","ignore")!=null)+"；插件弹窗匹配="+(FishingLoginScreen.AddonIgnore(frame.Lines)!=null)+"；新鲜="+o.Fresh+"/"+f.Fresh+" 核心="+f.KnownCore+"；光标已知/空="+o.CursorKnown+"/"+o.CursorEmpty+"；确认窗已知/显示="+o.ConfirmationKnown+"/"+o.ConfirmationVisible+"；复活窗已知/显示="+o.IncomingResurrectionKnown+"/"+o.IncomingResurrection+"；聊天已知/打开="+f.ChatOpenKnown+"/"+f.ChatOpen);}
                 frame.CanLogout=frame.ReadyWorld&&!f.PlayerDead&&!f.PlayerGhost&&!f.InCombat&&!f.Casting&&!f.Channeling;}
             Destination();if(LoginObserved!=null)LoginObserved(frame);return frame;
         }
