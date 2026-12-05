@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.35";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.36";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -32,10 +32,11 @@ namespace WoWProbe
             Pair(page,"reelMin","reelMax","鱼讯后随机收杆延迟（秒，最高1秒）",settings.ReelDelay,0,1,2);
             Number(page,"audioThreshold","纯声音触发阈值（关闭图像时生效）",.5m,.99m,settings.AudioThreshold,4);
             Check(page,"audio","声音识别（仅魔兽世界进程，不采集其他应用或麦克风）",settings.UseAudio);Check(page,"audioPrimary","声音主判：水花声音触发，临界声音结合浮标下沉辅助（推荐）",settings.AudioPrimary);Check(page,"visual","水花图像识别（静音可用，需要选择观察区域）",settings.UseVisual);
+            Check(page,"captureStart","点击开始自动保存当前位置并覆盖旧钓点（关闭后使用已保存多钓点）",settings.CaptureSpotOnStart);
             Check(page,"random","启用钓点连线随机位置（按保存顺序循环，不勾选则固定在最近保存点）",settings.RandomSpots);Pair(page,"stayMin","stayMax","每个随机钓点驻留（分钟）",settings.StayInterval(),.1m,1440,1,true);
             Check(page,"bags","定时按B查看背包（与钓鱼独立，不暂停抛竿/收竿）",settings.PeekBags);Pair(page,"bagMin","bagMax","查看背包间隔（分钟）",settings.BagMinutes,.1m,1440,1,true);Number(page,"bagOpenSeconds","背包保持打开（秒）",.1m,3600,settings.BagOpenSeconds,1);
             Check(page,"timed","启用随机下线和重新上线",settings.TimedSessions);Pair(page,"onMin","onMax","每轮上线时长（小时）",settings.OnlineHours,.01m,24,2);Pair(page,"offMin","offMax","每次离线等待（小时）",settings.OfflineHours,.01m,24,2);
-            Info(page,"背包查看、换点、普通聊天及定时下线都等当前杆结束。意外断线自动核对：确定→重新连接→至少等5秒→角色界面回车→忽略插件弹窗→续钓。计划离线仍遵守等待时长。账号登录需要凭据时等待，不保存密码。");
+            Info(page,"背包查看与钓鱼独立；换点、普通聊天及定时下线等当前杆结束。意外断线自动核对：确定→重新连接→至少等5秒→角色界面回车→忽略插件弹窗→续钓。计划离线仍遵守等待时长。账号登录需要凭据时等待，不保存密码。");
             page=Page(tabs,"定时按键");Check(page,"periodicKey","启用定时施放快捷键",settings.TimedKeyEnabled);
             Number(page,"periodicKeyValue","定时快捷键（数字0–9）",0,9,settings.TimedKey,0);Pair(page,"keyMin","keyMax","每次施放的随机间隔（分钟）",settings.KeyMinutes,.1m,1440,1);
             Info(page,"例如键8、间隔10至15分钟：每轮重新抽取执行时间。到期后等当前杆结束再按一次8，随后至少等待10秒且确认读条结束，再继续钓鱼并重新计时。等待期间不插入移动、抛竿、背包或聊天动作。");
@@ -96,7 +97,7 @@ namespace WoWProbe
         void Apply()
         {
             settings.Fishing.Settings.CastKey=(ushort)(48+V("cast"));settings.CastDelay=Range("castMin","castMax");settings.ReelDelay=Range("reelMin","reelMax");settings.BagMinutes=Range("bagMin","bagMax");settings.OnlineHours=Range("onMin","onMax");settings.OfflineHours=Range("offMin","offMax");
-            settings.RandomSpots=C("random");settings.StayRange=Range("stayMin","stayMax");settings.StayMinutes=settings.StayRange.Min;settings.PeekBags=C("bags");settings.TimedSessions=C("timed");settings.UseAudio=C("audio");settings.UseVisual=C("visual");settings.ChatAtLap=C("chat");settings.WhisperReply=C("whisper");settings.SplashSensitivity=V("splash");
+            settings.CaptureSpotOnStart=C("captureStart");settings.RandomSpots=C("random");settings.StayRange=Range("stayMin","stayMax");settings.StayMinutes=settings.StayRange.Min;settings.PeekBags=C("bags");settings.TimedSessions=C("timed");settings.UseAudio=C("audio");settings.UseVisual=C("visual");settings.ChatAtLap=C("chat");settings.WhisperReply=C("whisper");settings.SplashSensitivity=V("splash");
             settings.AudioThreshold=V("audioThreshold");settings.AudioPrimary=C("audioPrimary");settings.QuadrantThresholds=C("quadrants");settings.SplashQuadrants=new[]{V("quadrant0"),V("quadrant1"),V("quadrant2"),V("quadrant3")};
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
             settings.BagOpenSeconds=V("bagOpenSeconds");
@@ -104,7 +105,7 @@ namespace WoWProbe
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
             settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
             settings.TimedKeyEnabled=C("periodicKey");settings.TimedKey=(int)V("periodicKeyValue");settings.KeyMinutes=Range("keyMin","keyMax");
-            var cal=settings.Fishing.Calibration;cal.AxisScale=V("axis");cal.TurnRadiansPerSecond=V("turn");cal.ForwardUnitsPerSecond=V("speed");cal.Confirmed=true;settings.Service.Calibration=cal.Clone();settings.Service.Vendor.Enabled=C("vendor");settings.Service.Repair.Enabled=C("repair");settings.Service.Vendor.Name=npc.Text.Trim();settings.Service.Repair.Name=npc.Text.Trim();
+            var cal=settings.Fishing.Calibration;cal.AxisScale=V("axis");cal.TurnRadiansPerSecond=V("turn");cal.ForwardUnitsPerSecond=V("speed");cal.Confirmed=true;if(settings.Service.Vendor.Points.Count==0)settings.Service.Calibration=cal.Clone();settings.Service.Vendor.Enabled=C("vendor");settings.Service.Repair.Enabled=C("repair");settings.Service.Vendor.Name=npc.Text.Trim();settings.Service.Repair.Name=npc.Text.Trim();
         }
         void IdleRequired(){if(runtime!=null&&runtime.Running)throw new InvalidOperationException("请先停止钓鱼，再修改钓点或录制路线。");}
         void Save(){Apply();settings.Save(Path.Combine(directory,"fishing-settings.json"));Write("钓鱼设置已保存。");}
@@ -176,7 +177,7 @@ namespace WoWProbe
             SetNumber("audioThreshold",settings.AudioThreshold);checks["audioPrimary"].Checked=settings.AudioPrimary;checks["quadrants"].Checked=settings.QuadrantThresholds;for(int i=0;i<4;i++)SetNumber("quadrant"+i,settings.QuadrantSensitivity(i));
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);
-            checks["corpse"].Checked=settings.AutoCorpse;
+            checks["captureStart"].Checked=settings.CaptureSpotOnStart;checks["corpse"].Checked=settings.AutoCorpse;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
             checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);
             checks["periodicKey"].Checked=settings.TimedKeyEnabled;SetNumber("periodicKeyValue",settings.TimedKey);SetRange("key",settings.KeyMinutes);
@@ -190,11 +191,17 @@ namespace WoWProbe
         void PreviewWorkReport(){reportPreview.Text=WorkReport();}
         void ExportWorkReport()
         {string folder=Path.Combine(directory,"reports");Directory.CreateDirectory(folder);using(var d=new SaveFileDialog{Filter="工作总结 (*.md)|*.md",DefaultExt="md",AddExtension=true,OverwritePrompt=true,InitialDirectory=folder,FileName="钓鱼工作总结-最近"+reportHours.SelectedItem+"小时-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".md"})if(d.ShowDialog(this)==DialogResult.OK){string report=WorkReport();File.WriteAllText(d.FileName,report,new System.Text.UTF8Encoding(true));reportPreview.Text=report;Write("工作总结已导出："+d.FileName);}}
-        void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束NPC路线录制。");Save();settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
+        void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束NPC路线录制。");Apply();if(!settings.CaptureSpotOnStart&&settings.Points.Count>0)settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
         void StopFishing(){restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，自动重试已取消。");}
         void ClearRunTime(){var path=Path.Combine(directory,"fishing-time.json");if(File.Exists(path))File.Copy(path,path+".before-clear",true);cumulative=new FishingRunTime(null,()=>restartClock.ElapsedMilliseconds);cumulative.Clear();RouteFiles.Save(path,"{\"Version\":1,\"ElapsedMilliseconds\":0}");cumulative=new FishingRunTime(path,()=>restartClock.ElapsedMilliseconds);elapsedLabel.Text="累计时长 00:00:00（下次开始计时）";Write("累计时长已清零，从下次点击开始钓鱼重新计时。");}
         void LaunchFishing(bool manual)
-        {try{if(runtime!=null)runtime.Dispose();if(manual||catchMovement==null)catchMovement=new FishingCatchMovement(settings,null,()=>restartClock.ElapsedMilliseconds);runtime=new FishingClientRuntime(settings,directory,Write,catchMovement);if(manual)WindowState=FormWindowState.Minimized;runtime.Start(manual);Write(manual?"旧任务已退出，开始新一轮钓鱼。":"自动重试：重新核对游戏窗口和钓鱼状态。");}catch(Exception e){restart.Cancel();Write("未开始："+e.Message);}}
+        {try{if(runtime!=null)runtime.Dispose();
+            if(manual&&(settings.CaptureSpotOnStart||settings.Points.Count==0)){
+                var next=FishingPointList.CaptureCurrent(settings,Observe(true).Farm);next.Validate(true);
+                var path=Path.Combine(directory,"fishing-settings.json");if(File.Exists(path))File.Copy(path,path+".before-start",true);
+                next.Save(path);settings=next;Populate();Write("开始前已自动保存当前钓点并覆盖旧坐标："+FishingPointList.Describe(settings.Points)+"；NPC及跑尸路线保留，异地图售卖停用。");
+            }else settings.Save(Path.Combine(directory,"fishing-settings.json"));
+            if(manual||catchMovement==null)catchMovement=new FishingCatchMovement(settings,null,()=>restartClock.ElapsedMilliseconds);runtime=new FishingClientRuntime(settings,directory,Write,catchMovement);if(manual)WindowState=FormWindowState.Minimized;runtime.Start(manual);Write(manual?"旧任务已退出，开始新一轮钓鱼。":"自动重试：重新核对游戏窗口和钓鱼状态。");}catch(Exception e){restart.Cancel();Write("未开始："+e.Message);}}
         void Tick(object sender,EventArgs args)
         {
             if((Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0&&restart.Armed)StopFishing();

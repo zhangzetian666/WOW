@@ -29,6 +29,7 @@ namespace WoWProbe
     }
     public sealed class FishingClientSettings
     {
+        public bool CaptureSpotOnStart=true;
         public int Version=1;public FishingPlan Fishing=new FishingPlan();public List<FishingPoint> Points=new List<FishingPoint>();
         public QuickRoutePlan Service=new QuickRoutePlan();public bool RandomSpots=true,PeekBags,ChatAtLap,WhisperReply,TimedSessions,UseAudio=true,UseVisual=true;
         public bool ChangeAfterCatch;public double StayMinutes=10;public FishingRange CastDelay=new FishingRange(.3,1),ReelDelay=new FishingRange(0,1),BagMinutes=new FishingRange(10,15),OnlineHours=new FishingRange(1,2),OfflineHours=new FishingRange(1,2);

@@ -7,6 +7,16 @@ namespace WoWProbe
 {
     public static class FishingPointList
     {
+        public static FishingClientSettings CaptureCurrent(FishingClientSettings source,FarmObservation f)
+        {
+            if(f==null||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||f.PlayerDead||f.PlayerGhost||f.InCombat||f.MapId==0)
+                throw new InvalidOperationException("未读到存活、脱战的当前位置；保留原钓点，请进入游戏后重试。");
+            var next=source.Clone();next.Points.Clear();Append(next,f);
+            var c=next.Fishing.Calibration;c.MapId=f.MapId;c.MapMode=f.MapMode;c.Zone=f.Zone;c.Confirmed=true;
+            next.RandomSpots=false;
+            if(!next.Service.MapMatches(f)){next.Service.Vendor.Enabled=false;next.Service.Repair.Enabled=false;}
+            return next;
+        }
         public static void Append(FishingClientSettings settings,FarmObservation f)
         {if(settings.Points.Count>=500)throw new InvalidOperationException("已达500个钓点上限。");if(!NavigationMath.InRange(f.X,0,1)||!NavigationMath.InRange(f.Y,0,1)||!NavigationMath.InRange(f.Facing,0,Math.PI*2))throw new InvalidOperationException("当前钓点坐标或朝向无效。");var points=settings.Points;if(points.Count>0&&NavigationMath.Distance(f.X-points[points.Count-1].X,f.Y-points[points.Count-1].Y,settings.Fishing.Calibration.AxisScale)<.001)throw new InvalidOperationException("当前位置与上一钓点过近，请移动后再保存。");if(points.Count>1&&NavigationMath.Distance(f.X-points[0].X,f.Y-points[0].Y,settings.Fishing.Calibration.AxisScale)<.001)throw new InvalidOperationException("末点会自动连接首点，无需重复保存起点。");points.Add(new FishingPoint{X=f.X,Y=f.Y,Facing=f.Facing});}
         public static string Describe(IList<FishingPoint> points)

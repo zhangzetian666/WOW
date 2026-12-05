@@ -57,7 +57,7 @@ namespace WoWProbe
                 Report("钓鱼准备完成；F12急停，进入钓点后倒计时开始抛竿。");
                 if(settings.TimedKeyEnabled)Report("定时键"+settings.TimedKey+"已启用，本轮约"+((periodicKey.NextDue-clock.ElapsedMilliseconds)/60000.0).ToString("F2")+"分钟后执行；当前杆结束后按键并留足10秒。");
                 var checkpoint=Path.Combine(directory,"fishing-vendor-checkpoint.json");
-                if(!first.Farm.PlayerDead&&!first.Farm.PlayerGhost){if(File.Exists(DeathPath))File.Delete(DeathPath);if(File.Exists(checkpoint)){var cp=QuickVendorCheckpoint.Load(checkpoint);vendor=new QuickVendorEngine(cp,host.Read());Report("继续未完成的钓鱼售卖路线。");}else BeginTravel(first.Farm,-1);}
+                if(!first.Farm.PlayerDead&&!first.Farm.PlayerGhost){if(File.Exists(DeathPath))File.Delete(DeathPath);if(File.Exists(checkpoint)){var cp=QuickVendorCheckpoint.Load(checkpoint);if(cp.Plan.MapMatches(first.Farm)){vendor=new QuickVendorEngine(cp,host.Read());Report("继续未完成的钓鱼售卖路线。");}else{Report("保存的售卖断点属于其他地图，本轮保留断点并从当前钓点开始。");BeginTravel(first.Farm,-1);}}else BeginTravel(first.Farm,-1);}
                 while(!stopping)
                 {
                     try{

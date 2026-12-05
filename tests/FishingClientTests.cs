@@ -13,6 +13,14 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("capture current replaces points across maps and preserves service and corpse routes",()=>{
+            var s=Settings();var f=new FarmObservation{Fresh=true,KnownCore=true,MapId=999,MapMode=1,Zone="new",X=.4,Y=.6,Facing=1.2};
+            s.Service.Vendor.Enabled=true;s.Service.Vendor.Points.Add(new Waypoint{X=.1,Y=.2});s.CorpseRoute=new RouteDocument{MapId=42};
+            var n=FishingPointList.CaptureCurrent(s,f);Check(n.Points.Count==1&&n.Points[0].X==.4&&n.Points[0].Facing==1.2&&!n.RandomSpots&&n.Fishing.Calibration.MapId==999);
+            Check(n.Service.Vendor.Points.Count==1&&!n.Service.Vendor.Enabled&&n.CorpseRoute.MapId==42&&s.Points.Count==3);
+            f.PlayerGhost=true;bool rejected=false;try{FishingPointList.CaptureCurrent(s,f);}catch(InvalidOperationException){rejected=true;}Check(rejected&&s.Points.Count==3);
+            f.PlayerGhost=false;f.X=Double.NaN;rejected=false;try{FishingPointList.CaptureCurrent(s,f);}catch(InvalidOperationException){rejected=true;}Check(rejected&&s.Points.Count==3);
+        });
         Test("single fishing point can save and start without corpse route even when requested",()=>{
             var s=Settings();s.AutoCorpse=true;s.Points.RemoveRange(1,2);s.Validate(false);s.Validate(true);Check(!s.HasUsableCorpseRoute());
             string p=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");try{s.Save(p);var restored=FishingClientSettings.Load(p);restored.Validate(true);Check(restored.AutoCorpse&&restored.CorpseRoute==null&&restored.Points.Count==1);}finally{if(File.Exists(p))File.Delete(p);}
