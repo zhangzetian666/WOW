@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.34";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.35";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -33,7 +33,7 @@ namespace WoWProbe
             Number(page,"audioThreshold","纯声音触发阈值（关闭图像时生效）",.5m,.99m,settings.AudioThreshold,4);
             Check(page,"audio","声音识别（仅魔兽世界进程，不采集其他应用或麦克风）",settings.UseAudio);Check(page,"audioPrimary","声音主判：水花声音触发，临界声音结合浮标下沉辅助（推荐）",settings.AudioPrimary);Check(page,"visual","水花图像识别（静音可用，需要选择观察区域）",settings.UseVisual);
             Check(page,"random","启用钓点连线随机位置（按保存顺序循环，不勾选则固定在最近保存点）",settings.RandomSpots);Pair(page,"stayMin","stayMax","每个随机钓点驻留（分钟）",settings.StayInterval(),.1m,1440,1,true);
-            Check(page,"bags","定时按B查看背包，等待后再按B（无需扩展插件反馈）",settings.PeekBags);Pair(page,"bagMin","bagMax","查看背包间隔（分钟）",settings.BagMinutes,.1m,1440,1,true);Number(page,"bagOpenSeconds","背包保持打开（秒）",.1m,3600,settings.BagOpenSeconds,1);
+            Check(page,"bags","定时按B查看背包（与钓鱼独立，不暂停抛竿/收竿）",settings.PeekBags);Pair(page,"bagMin","bagMax","查看背包间隔（分钟）",settings.BagMinutes,.1m,1440,1,true);Number(page,"bagOpenSeconds","背包保持打开（秒）",.1m,3600,settings.BagOpenSeconds,1);
             Check(page,"timed","启用随机下线和重新上线",settings.TimedSessions);Pair(page,"onMin","onMax","每轮上线时长（小时）",settings.OnlineHours,.01m,24,2);Pair(page,"offMin","offMax","每次离线等待（小时）",settings.OfflineHours,.01m,24,2);
             Info(page,"背包查看、换点、普通聊天及定时下线都等当前杆结束。意外断线自动核对：确定→重新连接→至少等5秒→角色界面回车→忽略插件弹窗→续钓。计划离线仍遵守等待时长。账号登录需要凭据时等待，不保存密码。");
             page=Page(tabs,"定时按键");Check(page,"periodicKey","启用定时施放快捷键",settings.TimedKeyEnabled);

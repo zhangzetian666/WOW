@@ -10,6 +10,7 @@ namespace WoWProbe
         readonly FishingClientSettings settings;readonly Action<string> log;readonly Stopwatch clock=Stopwatch.StartNew();readonly string directory;
         readonly object cacheGate=new object();FishingObservation cached;volatile bool stopping;Thread worker;
         readonly FishingFocusRecovery focusRecovery=new FishingFocusRecovery();long lastLootNotice=-10000;
+        readonly FishingAuxiliaryCycle bagPeek=new FishingAuxiliaryCycle();
         readonly FishingAuxiliaryCycle auxiliary=new FishingAuxiliaryCycle();FishingPeriodicKeyClock periodicKey;
         readonly FishingDiagnosticJournal journal;readonly FishingCatchMovement catchMovement;FishingEnvironment environment=new FishingEnvironment();long nextEnvironment,environmentAt=-10000,lastUnknown=-100000;bool moveHadInput;
         readonly FishingLootJournal lootJournal;readonly FishingClamAction clamAction;
@@ -75,7 +76,7 @@ namespace WoWProbe
                     if(vendor==null&&travel==null&&FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding)&&TickClam(o,now)){host.Idle(50);continue;}
                         if(activity.LogoutDue(now)&&FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding)&&!o.Farm.Casting&&!o.Farm.Channeling)
                         {
-                            CancelSession("本轮在线时长达到随机下线点。");activity.LogoutRequested();Report("已结束当前杆，开始登出。");
+                            CancelSession("本轮在线时长达到随机下线点。");bagPeek.Clear();activity.BagClosed(now);activity.LogoutRequested();Report("已结束当前杆，开始登出。");
                             var vendorProgress=vendor==null?null:vendor.Checkpoint;
                             new FishingLoginRunner(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds).Run();if(stopping)break;
                             GrindCli.OpenTelemetry();var online=host.Read();ValidateWorld(online);if(vendorProgress!=null){vendor=new QuickVendorEngine(vendorProgress,online);Report("重新上线，继续未完成的商人路线。");}else BeginTravel(online.Farm,picker.Segment);continue;
@@ -94,7 +95,6 @@ namespace WoWProbe
                     {
                         if(TickSocial(o,now))continue;
                         if(periodicKey.Due(now)){CancelSession("定时技能已到期，当前杆已结束。");auxiliary.Start(FishingAuxiliaryKind.TimedKey,(ushort)(48+settings.TimedKey));Report("准备定时按键"+settings.TimedKey+"，按下后保留10秒施法时间。");continue;}
-                        if(activity.BagDue(now)){CancelSession("执行到期背包查看。");auxiliary.Start(FishingAuxiliaryKind.Bag,66,(long)Math.Round(settings.BagOpenSeconds*1000));Report("准备按B查看背包，保持"+settings.BagOpenSeconds.ToString("0.0")+"秒后再按B。");continue;}
                         if(catchMovement.Due&&!o.LootWindowOpen&&o.LootWindowKnown){
                             string blocked=FishingCatchMovement.BlockReason(o,environment,now-environmentAt);
                             if(blocked!=null){Report("本轮定时活动跳过："+blocked+"；继续钓鱼，重新抽取活动间隔。");catchMovement.Complete();}
@@ -115,6 +115,7 @@ namespace WoWProbe
                     CountSession();
                     if(!session.IsActive){string reason=session.LastReason;CancelSession(reason);throw new InvalidOperationException(reason);}
                     var command=session.LastCommand;if(command!=null&&command.Action==FishingAction.None)Report(command.Reason);
+                    TickBagPeek(clock.ElapsedMilliseconds);
                     host.Idle(60);
                     }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted)throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
                 }
@@ -183,6 +184,17 @@ namespace WoWProbe
             if(!clamAction.Due(now,o))return true;
             host.ClamPulse(QuickCombatHotkeys.Key(settings.ClamKey),p.Hold,()=>{clamAction.Sent(clock.ElapsedMilliseconds);log("蚌壳按键已发送："+settings.ClamKey+"；事件="+p.Id+"；识别至按下实际等待="+((clock.ElapsedMilliseconds-p.Detected)/1000.0).ToString("0.000")+"秒；计划按住="+(p.Hold/1000.0).ToString("0.000")+"秒。");});return true;
         }
+        // Fishing ticks and F take priority; a bag wait never cancels the session.
+        void TickBagPeek(long now)
+        {
+            if(!bagPeek.Active&&activity.BagDue(now))bagPeek.Start(FishingAuxiliaryKind.Bag,66,(long)Math.Round(settings.BagOpenSeconds*1000));
+            if(!bagPeek.Active)return;
+            if(bagPeek.KeyDue(now,false)!=0)host.BagPeekPulse(()=>{
+                bagPeek.InputSent(clock.ElapsedMilliseconds);
+                log(bagPeek.Finished(clock.ElapsedMilliseconds,false)?"独立查看背包：已按B关闭，钓鱼继续。":"独立查看背包：已按B打开，保持"+settings.BagOpenSeconds.ToString("0.0")+"秒；继续监听鱼讯和收竿，不暂停钓鱼。");
+            });
+            if(bagPeek.Finished(clock.ElapsedMilliseconds,false)){bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);}
+        }
         void TickAuxiliary(OperationObservation o,long now)
         {
             bool casting=o.Farm.Casting||o.Farm.Channeling;ushort key=auxiliary.KeyDue(now,casting);
@@ -214,7 +226,7 @@ namespace WoWProbe
         void TickRecovery(OperationObservation o,long now,string vendorPath)
         {
             if(recovery!=null&&!o.Farm.PlayerDead&&!o.Farm.PlayerGhost&&o.Farm.InCombat){Report("复活后仍在战斗，等待脱战再返回钓点。");return;}
-            if(recovery==null){CancelSession("死亡/幽魂：暂停钓鱼并记录死亡点。");auxiliary.Clear();travel=null;vendor=null;var route=settings.CorpseRoute;
+            if(recovery==null){CancelSession("死亡/幽魂：暂停钓鱼并记录死亡点。");auxiliary.Clear();bagPeek.Clear();activity.BagClosed(now);travel=null;vendor=null;var route=settings.CorpseRoute;
                 death=File.Exists(DeathPath)?FishingDeathCheckpoint.Load(DeathPath):null;
                 if(o.Farm.PlayerDead&&!o.Farm.PlayerGhost||death==null||!death.Matches(route,o.Farm)||o.CorpseKnown&&NavigationMath.Distance(death.X-o.CorpseX,death.Y-o.CorpseY,settings.Fishing.Calibration.AxisScale)>.005)death=FishingDeathCheckpoint.From(route,o);
                 death.Save(DeathPath);recovery=new QuickRecovery(route,settings.Fishing.Calibration,death.Death(),true,true,death.EndReached,true);

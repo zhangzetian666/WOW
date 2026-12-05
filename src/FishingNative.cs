@@ -142,6 +142,8 @@ namespace WoWProbe
             report(sent?(whisper?"已按R和回车回复新私信："+message:command?"已选择录制的商人目标。":"已按回车发送圈末普通说话："+message):"本圈交流跳过：未确认普通说话输入框；请先把游戏聊天频道切为普通说话。不会发到大脚世界或旧私信。");
             return sent;
         }
+        public void BagPeekPulse(Action sent)
+        {Destination();TimedPulse(Guard(null),66,Timing.Tap(),sent);}
         public void AuxiliaryPulse(ushort key,Action sent)
         {
             bool pressed=false;Destination();TimedPulse(Guard(o=>pressed||!o.Farm.Casting&&!o.Farm.Channeling),key,Timing.Tap(),()=>{pressed=true;sent();});

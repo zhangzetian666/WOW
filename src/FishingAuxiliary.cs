@@ -2,7 +2,7 @@ using System;
 namespace WoWProbe
 {
     public enum FishingAuxiliaryKind { None, Bag, TimedKey }
-    // A pair of B presses or a skill's cast window owns the idle interval between rods.
+    // Bag toggles allow casting; timed skills own their cast window.
     // Foreground loss suspends input without forgetting a key that was already sent.
     public sealed class FishingAuxiliaryCycle
     {
@@ -11,11 +11,11 @@ namespace WoWProbe
         public void Start(FishingAuxiliaryKind kind,ushort value,long bagOpenMs=3000)
         {if(Active||kind==FishingAuxiliaryKind.None)throw new InvalidOperationException("已有定时动作正在进行。");if(bagOpenMs<100||bagOpenMs>3600000)throw new ArgumentOutOfRangeException("bagOpenMs");Kind=kind;key=value;phase=1;readyAt=0;bagWaitMs=bagOpenMs;}
         public ushort KeyDue(long now,bool casting)
-        {if(!Active||casting)return 0;if(phase==1||Kind==FishingAuxiliaryKind.Bag&&phase==2&&now>=readyAt)return key;return 0;}
+        {if(!Active||casting&&Kind!=FishingAuxiliaryKind.Bag)return 0;if(phase==1||Kind==FishingAuxiliaryKind.Bag&&phase==2&&now>=readyAt)return key;return 0;}
         public void InputSent(long now)
         {if(phase==1){phase=2;readyAt=checked(now+(Kind==FishingAuxiliaryKind.Bag?bagWaitMs:10000));}else if(Kind==FishingAuxiliaryKind.Bag&&phase==2&&now>=readyAt)phase=3;else throw new InvalidOperationException("定时按键顺序无效。");}
         public bool Finished(long now,bool casting)
-        {return Active&&!casting&&(Kind==FishingAuxiliaryKind.Bag?phase==3:phase==2&&now>=readyAt);}
+        {return Active&&(!casting||Kind==FishingAuxiliaryKind.Bag)&&(Kind==FishingAuxiliaryKind.Bag?phase==3:phase==2&&now>=readyAt);}
         public void Clear(){Kind=FishingAuxiliaryKind.None;phase=0;}
     }
     public sealed class FishingPeriodicKeyClock
