@@ -88,7 +88,7 @@ namespace WoWProbe
         public FishingSpotPicker(FishingClientSettings settings,Func<int,int> random=null){this.settings=settings;this.random=random??QuickRandom.Next;Segment=-1;}
         public FishingPoint Start(FarmObservation current)
         {
-            if(settings.RandomSpots)return Next();
+            if(settings.RandomSpots&&settings.CaptureSpotOnStart)return Next();
             Segment=0;double best=Double.MaxValue;
             for(int i=0;i<settings.Points.Count;i++){var p=settings.Points[i];double d=NavigationMath.Distance(p.X-current.X,p.Y-current.Y,settings.Fishing.Calibration.AxisScale);if(d<best){best=d;Segment=i;}}
             return settings.Points[Segment];
