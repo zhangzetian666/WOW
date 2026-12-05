@@ -13,6 +13,7 @@ namespace WoWProbe
         readonly RichTextBox log=new RichTextBox{ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill};readonly Label status=new Label{AutoSize=true},routeLabel=new Label{AutoSize=true},corpseLabel=new Label{AutoSize=true};
         readonly TextBox pointsLabel=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=160};
         readonly Button cancelRecording,cancelCorpseRecording;readonly Label regionStatus=new Label{AutoSize=true,MaximumSize=new Size(900,0),Margin=new Padding(4,6,4,8)};
+        FishingExitSchedule exitSchedule;readonly TextBox exitFrom=new TextBox{Width=90},exitTo=new TextBox{Width=90};readonly Label exitClock=new Label{AutoSize=true};
         readonly TextBox destroyName=new TextBox{Width=320};readonly TextBox npc=new TextBox{Width=200};readonly TextBox clamKey=new TextBox{Width=140};
         readonly ComboBox reportHours=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=130};
         readonly TextBox reportPreview=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=280};FishingReportJournal workJournal;bool journalWarning;
@@ -22,7 +23,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.38";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.39";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -36,6 +37,9 @@ namespace WoWProbe
             Check(page,"bags","定时按B查看背包（与钓鱼独立，不暂停抛竿/收竿）",settings.PeekBags);Pair(page,"bagMin","bagMax","查看背包间隔（分钟）",settings.BagMinutes,.1m,1440,1,true);Number(page,"bagOpenSeconds","背包保持打开（秒）",.1m,3600,settings.BagOpenSeconds,1);
             Check(page,"timed","启用随机下线和重新上线",settings.TimedSessions);Pair(page,"onMin","onMax","每轮上线时长（小时）",settings.OnlineHours,.01m,24,2);Pair(page,"offMin","offMax","每次离线等待（小时）",settings.OfflineHours,.01m,24,2);
             Info(page,"背包查看与钓鱼独立；换点、普通聊天及定时下线等当前杆结束。意外断线自动核对：确定→重新连接→至少等5秒→角色界面回车→忽略插件弹窗→续钓。计划离线仍遵守等待时长。账号登录需要凭据时等待，不保存密码。");
+            Check(page,"clockExit","启用指定时钟范围随机退出游戏（退出后不自动上线）",settings.ClockExitEnabled);
+            var exitRow=Row();exitFrom.Text=settings.ClockExitFrom;exitTo.Text=settings.ClockExitTo;exitRow.Controls.Add(new Label{Text="退出时间范围（24小时制）",AutoSize=true});exitRow.Controls.Add(exitFrom);exitRow.Controls.Add(new Label{Text="至",AutoSize=true});exitRow.Controls.Add(exitTo);exitRow.Controls.Add(exitClock);page.Controls.Add(exitRow);
+            Info(page,"例如08:20至08:30，也可输入8 20；每次手动开始抽取一次时点，自动重试沿用。当天已过则选次日；支持跨午夜。到点停止钓鱼，ESC点击退出游戏并等待退出，不执行自动上线。停止/F12取消本次计划。");
             page=Page(tabs,"定时按键");Check(page,"periodicKey","启用定时施放快捷键",settings.TimedKeyEnabled);
             Number(page,"periodicKeyValue","定时快捷键（数字0–9）",0,9,settings.TimedKey,0);Pair(page,"keyMin","keyMax","每次施放的随机间隔（分钟）",settings.KeyMinutes,.1m,1440,1);
             Info(page,"例如键8、间隔10至15分钟：每轮重新抽取执行时间。到期后等当前杆结束再按一次8，随后至少等待10秒且确认读条结束，再继续钓鱼并重新计时。等待期间不插入移动、抛竿、背包或聊天动作。");
@@ -105,6 +109,7 @@ namespace WoWProbe
             settings.RandomSpots=C("random");settings.StayRange=Range("stayMin","stayMax");settings.StayMinutes=settings.StayRange.Min;settings.PeekBags=C("bags");settings.TimedSessions=C("timed");settings.UseAudio=C("audio");settings.UseVisual=C("visual");settings.ChatAtLap=C("chat");settings.WhisperReply=C("whisper");settings.SplashSensitivity=V("splash");
             settings.AudioThreshold=V("audioThreshold");settings.AudioPrimary=C("audioPrimary");settings.QuadrantThresholds=C("quadrants");settings.SplashQuadrants=new[]{V("quadrant0"),V("quadrant1"),V("quadrant2"),V("quadrant3")};
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
+            settings.ClockExitEnabled=C("clockExit");settings.ClockExitFrom=exitFrom.Text.Trim();settings.ClockExitTo=exitTo.Text.Trim();
             settings.BagOpenSeconds=V("bagOpenSeconds");settings.DestroyWhenFull=C("destroyEnabled");settings.DestroyRightDrag=C("destroyRight");settings.DestroyItemName=destroyName.Text.Trim();settings.DestroyFreeSlots=(int)V("destroySlots");
             settings.AutoCorpse=C("corpse");
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
@@ -182,6 +187,7 @@ namespace WoWProbe
             SetRange("stay",settings.StayInterval());SetNumber("splash",settings.SplashSensitivity);SetNumber("axis",settings.Fishing.Calibration.AxisScale);SetNumber("turn",settings.Fishing.Calibration.TurnRadiansPerSecond);SetNumber("speed",settings.Fishing.Calibration.ForwardUnitsPerSecond);
             SetNumber("audioThreshold",settings.AudioThreshold);checks["audioPrimary"].Checked=settings.AudioPrimary;checks["quadrants"].Checked=settings.QuadrantThresholds;for(int i=0;i<4;i++)SetNumber("quadrant"+i,settings.QuadrantSensitivity(i));
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
+            checks["clockExit"].Checked=settings.ClockExitEnabled;exitFrom.Text=settings.ClockExitFrom;exitTo.Text=settings.ClockExitTo;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);checks["destroyEnabled"].Checked=settings.DestroyWhenFull;checks["destroyRight"].Checked=settings.DestroyRightDrag;destroyName.Text=settings.DestroyItemName;SetNumber("destroySlots",settings.DestroyFreeSlots);
             checks["corpse"].Checked=settings.AutoCorpse;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
@@ -197,8 +203,8 @@ namespace WoWProbe
         void PreviewWorkReport(){reportPreview.Text=WorkReport();}
         void ExportWorkReport()
         {string folder=Path.Combine(directory,"reports");Directory.CreateDirectory(folder);using(var d=new SaveFileDialog{Filter="工作总结 (*.md)|*.md",DefaultExt="md",AddExtension=true,OverwritePrompt=true,InitialDirectory=folder,FileName="钓鱼工作总结-最近"+reportHours.SelectedItem+"小时-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".md"})if(d.ShowDialog(this)==DialogResult.OK){string report=WorkReport();File.WriteAllText(d.FileName,report,new System.Text.UTF8Encoding(true));reportPreview.Text=report;Write("工作总结已导出："+d.FileName);}}
-        void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束路线录制。");restart.Cancel();if(runtime!=null)runtime.Stop();Apply();var choice=MessageBox.Show(this,"是否在目前坐标位置开始钓鱼？\n\n是：保存当前位置和朝向，覆盖原钓点后开始。\n否：走到已保存的历史钓点，调整朝向后开始。\n取消：暂不开始。","选择钓鱼起点",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);if(choice==DialogResult.Cancel){cumulative.Stop();return;}settings.CaptureSpotOnStart=choice==DialogResult.Yes;if(!settings.CaptureSpotOnStart)settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
-        void StopFishing(){restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，自动重试已取消。");}
+        void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束路线录制。");restart.Cancel();if(runtime!=null)runtime.Stop();Apply();var choice=MessageBox.Show(this,"是否在目前坐标位置开始钓鱼？\n\n是：保存当前位置和朝向，覆盖原钓点后开始。\n否：走到已保存的历史钓点，调整朝向后开始。\n取消：暂不开始。","选择钓鱼起点",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);if(choice==DialogResult.Cancel){exitSchedule=null;cumulative.Stop();return;}settings.CaptureSpotOnStart=choice==DialogResult.Yes;if(!settings.CaptureSpotOnStart)settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
+        void StopFishing(){exitSchedule=null;restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，自动重试已取消。");}
         void ClearRunTime(){var path=Path.Combine(directory,"fishing-time.json");if(File.Exists(path))File.Copy(path,path+".before-clear",true);cumulative=new FishingRunTime(null,()=>restartClock.ElapsedMilliseconds);cumulative.Clear();RouteFiles.Save(path,"{\"Version\":1,\"ElapsedMilliseconds\":0}");cumulative=new FishingRunTime(path,()=>restartClock.ElapsedMilliseconds);elapsedLabel.Text="累计时长 00:00:00（下次开始计时）";Write("累计时长已清零，从下次点击开始钓鱼重新计时。");}
         void LaunchFishing(bool manual)
         {try{if(runtime!=null)runtime.Dispose();
@@ -207,10 +213,14 @@ namespace WoWProbe
                 var path=Path.Combine(directory,"fishing-settings.json");if(File.Exists(path))File.Copy(path,path+".before-start",true);
                 next.Save(path);settings=next;Populate();Write("开始前已自动保存当前钓点并覆盖旧坐标："+FishingPointList.Describe(settings.Points)+"；NPC及跑尸路线保留，异地图售卖停用。");
             }else settings.Save(Path.Combine(directory,"fishing-settings.json"));
-            if(manual||catchMovement==null)catchMovement=new FishingCatchMovement(settings,null,()=>restartClock.ElapsedMilliseconds);runtime=new FishingClientRuntime(settings,directory,Write,catchMovement);if(manual)WindowState=FormWindowState.Minimized;runtime.Start(manual);Write(manual?"旧任务已退出，开始新一轮钓鱼。":"自动重试：重新核对游戏窗口和钓鱼状态。");}catch(Exception e){restart.Cancel();Write("未开始："+e.Message);}}
+            if(manual){exitSchedule=settings.ClockExitEnabled?new FishingExitSchedule(settings.ClockExitFrom,settings.ClockExitTo,DateTime.Now):null;if(exitSchedule!=null)Write("本轮定时退出："+exitSchedule.At.ToString("yyyy-MM-dd HH:mm:ss")+"，自动重试保持该时点，退出后不重新上线。");}
+            if(manual||catchMovement==null)catchMovement=new FishingCatchMovement(settings,null,()=>restartClock.ElapsedMilliseconds);runtime=new FishingClientRuntime(settings,directory,Write,catchMovement,exitSchedule);if(manual)WindowState=FormWindowState.Minimized;runtime.Start(manual);Write(manual?"旧任务已退出，开始新一轮钓鱼。":"自动重试：重新核对游戏窗口和钓鱼状态。");}catch(Exception e){restart.Cancel();Write("未开始："+e.Message);}}
         void Tick(object sender,EventArgs args)
         {
             if((Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0&&restart.Armed)StopFishing();
+            exitClock.Text="当前 "+DateTime.Now.ToString("HH:mm:ss")+(exitSchedule==null?"":"；计划 "+exitSchedule.At.ToString("MM-dd HH:mm:ss"));
+            if(exitSchedule!=null&&exitSchedule.Handled)restart.Cancel();
+            if(exitSchedule!=null&&exitSchedule.Due(DateTime.Now)&&restart.Armed&&runtime!=null&&!runtime.WorkerAlive){LaunchFishing(false);}
             if(recorder==null){long now=restartClock.ElapsedMilliseconds,oldDue=restart.DueAt;bool manual=restart.ManualPending;
                 if(restart.Ready(now,runtime!=null&&runtime.WorkerAlive,runtime!=null&&runtime.Retryable,C("retry"),(int)V("retrySeconds")))LaunchFishing(manual);
                 else if(oldDue<0&&restart.DueAt>=0)Write("本轮异常暂停；"+(int)V("retrySeconds")+"秒后自动重试，停止/F12可取消。");}
