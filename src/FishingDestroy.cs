@@ -23,6 +23,8 @@ namespace WoWProbe
             var yes=FishingLoginScreen.Find(lines,"是","是的","确定","Yes","Okay");var no=FishingLoginScreen.Find(lines,"否","取消","不是","No","Cancel");
             return yes!=null&&no!=null&&Math.Abs(yes.Y-no.Y)<60?yes:null;
         }
+        public static bool NeedsDropClick(OperationObservation o)
+        {return o!=null&&o.Fresh&&o.ConfirmationKnown&&!o.ConfirmationVisible&&o.CursorKnown&&!o.CursorEmpty;}
         public static bool Removed(OperationObservation before,OperationObservation after)
         {return after!=null&&after.Fresh&&after.InventoryKnown&&after.FreeSlotsKnown&&after.InventoryRevision!=before.InventoryRevision&&after.LayoutToken==before.LayoutToken&&!after.SlotOccupied(before.Item.Bag,before.Item.Slot)&&after.FreeSlots>before.FreeSlots&&after.CursorKnown&&after.CursorEmpty&&after.ConfirmationKnown&&!after.ConfirmationVisible;}
     }
@@ -63,7 +65,11 @@ namespace WoWProbe
                 Native.MoveMouse(from);Idle(150);current=Read();DestroyContext(current,false);if(current.InventoryRevision!=revision||Native.ClientBounds(Window)!=bounds)throw new InvalidOperationException("拖拽前背包或窗口变化，等待核对。");
                 bool right=settings.DestroyRightDrag;try{Mouse(right,false);for(int step=1;step<=12;step++){Destination();if(Native.ClientBounds(Window)!=bounds)throw new InvalidOperationException("拖拽时窗口变化。");Native.MoveMouse(new Point(from.X+(to.X-from.X)*step/12,from.Y+(to.Y-from.Y)*step/12));Idle(25);}}finally{Mouse(right,true);}
                 Idle(350);current=Read();DestroyContext(current,true);
-                if(!current.ConfirmationVisible){if(!current.CursorKnown||current.CursorEmpty)throw new InvalidOperationException("拖拽未产生物品光标或摧毁弹窗；请核对左/右键方式，不重复操作。");if(right){try{Mouse(true,false);WaitMenuHold(Timing.Tap());}finally{Mouse(true,true);}Idle(300);}}
+                if(!current.ConfirmationVisible){if(!FishingDestroyPolicy.NeedsDropClick(current))throw new InvalidOperationException("拖拽未产生已确认的物品光标，或弹窗状态未知；不重复操作。");
+                    if(Native.ClientBounds(Window)!=bounds||Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("放下物品前窗口或鼠标状态改变，等待核对。");
+                    Native.MoveMouse(to);Destination();try{Mouse(right,false);WaitMenuHold(Timing.Tap());}finally{Mouse(right,true);}
+                    report("摧毁拖拽：已在背包外补点一次"+(right?"右键":"左键")+"，等待核对指定物品的摧毁弹窗。");Idle(300);
+                }
                 var button=FishingDestroyPolicy.Confirm(ReadMenu(),settings.DestroyItemName.Trim());
                 var verified=FishingDestroyPolicy.Confirm(ReadMenu(),settings.DestroyItemName.Trim());current=Read();DestroyContext(current,true);
                 if(button==null||!FishingLoginScreen.Same(button,verified)||!current.ConfirmationKnown||!current.ConfirmationVisible||Native.ClientBounds(Window)!=bounds)throw new InvalidOperationException("未确认摧毁指定物品的弹窗，未点击是；请检查后解除待核对。");

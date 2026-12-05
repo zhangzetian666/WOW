@@ -140,6 +140,7 @@ class FishingClientTests
             Check(FishingDestroyPolicy.Confirm(new[]{L("新鲜的红腮鱼"),yes,no},"新鲜的红腮鱼")==null);
             Check(FishingDestroyPolicy.Confirm(new[]{L("你确定要摧毁新鲜的红腮鱼吗？"),yes},"新鲜的红腮鱼")==null);
         });
+        Test("drop click requires held item and known absent dialog and never double clicks existing dialog",()=>{var o=new OperationObservation{Fresh=true,CursorKnown=true,CursorEmpty=false,ConfirmationKnown=true,ConfirmationVisible=false};Check(FishingDestroyPolicy.NeedsDropClick(o));o.ConfirmationVisible=true;Check(!FishingDestroyPolicy.NeedsDropClick(o));o.ConfirmationVisible=false;o.CursorEmpty=true;Check(!FishingDestroyPolicy.NeedsDropClick(o));o.CursorEmpty=false;o.ConfirmationKnown=false;Check(!FishingDestroyPolicy.NeedsDropClick(o));});
         Test("destroy identity refuses locked quest unknown or wrong items",()=>{var i=new InventoryItem{Known=true,ItemId=13758,Count=20,Fingerprint=123,RectangleKnown=true,Region=new Rectangle(100,100,30,30),QuestKnown=true};Check(FishingDestroyPolicy.Candidate(i,13758));i.Locked=true;Check(!FishingDestroyPolicy.Candidate(i,13758));i.Locked=false;i.Quest=true;Check(!FishingDestroyPolicy.Candidate(i,13758));i.Quest=false;Check(!FishingDestroyPolicy.Candidate(i,999));i.RectangleKnown=false;Check(!FishingDestroyPolicy.Candidate(i,13758));});
         Test("destroy proof needs original slot empty capacity revision and clear cursor",()=>{
             var a=new OperationObservation{InventoryRevision=1,FreeSlots=0,LayoutToken=9,Item=new InventoryItem{Bag=0,Slot=1}};
