@@ -38,7 +38,7 @@ namespace WoWProbe
         }
         internal static void FocusFishingWindow(WindowInfo window){if(Native.Matches(window))Activate(window.Handle);}
     }
-    public sealed class FishingNativeHost:IFishingWorldHost
+    public sealed partial class FishingNativeHost:IFishingWorldHost
     {
         readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
         readonly Action<string> report;public readonly WindowInfo Window;public readonly FishingAuditedInput Backend;public readonly FishingKeyTiming Timing;

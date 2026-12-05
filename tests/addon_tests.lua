@@ -730,6 +730,12 @@ test("WO4 item rectangle matches actual slot GetID not reversed button suffix",f
     local p=wp.BuildOperationsPacket(wp.BuildPacket());eq(has(word(p,6),1024),true);eq(word(p,80),1700);eq(word(p,82),800)
     env.ContainerFrame1Item2:Hide();wp.operationsState.page=0;p=wp.BuildOperationsPacket(wp.BuildPacket());eq(has(word(p,6),1024),false)
 end)
+test("WO4 visible bag geometry is available without a merchant",function()
+    local env=operationsEnvironment();local wp=load(env);env.MerchantFrame:Hide();wp.operationsState.page=0
+    local p=wp.BuildOperationsPacket(wp.BuildPacket());eq(has(word(p,6),1024),true);eq(has(word(p,8),16),false);eq(word(p,80),1700)
+    env.ContainerFrame1:Hide();wp.operationsState.page=0;p=wp.BuildOperationsPacket(wp.BuildPacket());eq(has(word(p,6),1024),false)
+end)
+
 test("WO4 buyback tab is never advertised as the sell tab",function()
     local env=operationsEnvironment();local wp=load(env);env.MerchantFrame.selectedTab=2
     local p=wp.BuildOperationsPacket(wp.BuildPacket());eq(has(word(p,6),4096),true);eq(has(word(p,8),256),false)

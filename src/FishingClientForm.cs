@@ -13,7 +13,7 @@ namespace WoWProbe
         readonly RichTextBox log=new RichTextBox{ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill};readonly Label status=new Label{AutoSize=true},routeLabel=new Label{AutoSize=true},corpseLabel=new Label{AutoSize=true};
         readonly TextBox pointsLabel=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=160};
         readonly Button cancelRecording,cancelCorpseRecording;readonly Label regionStatus=new Label{AutoSize=true,MaximumSize=new Size(900,0),Margin=new Padding(4,6,4,8)};
-        readonly TextBox npc=new TextBox{Width=200};readonly TextBox clamKey=new TextBox{Width=140};
+        readonly TextBox destroyName=new TextBox{Width=320};readonly TextBox npc=new TextBox{Width=200};readonly TextBox clamKey=new TextBox{Width=140};
         readonly ComboBox reportHours=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=130};
         readonly TextBox reportPreview=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=280};FishingReportJournal workJournal;bool journalWarning;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=300};readonly object logGate=new object();FishingRouteRecorder recorder;bool busy;DateTime nextRecord;string recordingWarning="";DateTime lastRecordingWarning;
@@ -22,7 +22,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.37";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.38";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -63,6 +63,12 @@ namespace WoWProbe
             Number(page,"axis","地图横纵比例",.1m,10,settings.Fishing.Calibration.AxisScale,3);Number(page,"turn","转向速度（弧度/秒）",.1m,10,settings.Fishing.Calibration.TurnRadiansPerSecond,3);Number(page,"speed","前进速度标定（0–1地图单位/秒）",(decimal)NavigationCalibration.MinimumForwardSpeed,(decimal)NavigationCalibration.MaximumForwardSpeed,settings.Fishing.Calibration.ForwardUnitsPerSecond,4);numbers["speed"].Increment=.0001m;
             Info(page,"前进标定上限已提高到1.0000。0.01代表每秒移动1个地图坐标点；它用于估算按键时长，不改变游戏跑速，填得越大反而按得越短。请按当前地图实测位移÷前进时间填写，不要把游戏的7码/秒填成7。");
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
+            page=Page(tabs,"包满摧毁");Check(page,"destroyEnabled","背包满后自动摧毁指定物品（优先于售卖）",settings.DestroyWhenFull);
+            row=Row();row.Controls.Add(new Label{Text="物品完整名称",AutoSize=true});destroyName.Text=settings.DestroyItemName;row.Controls.Add(destroyName);row.Controls.Add(Button("保存摧毁设置",Save));page.Controls.Add(row);
+            Number(page,"destroySlots","摧毁后确保空出的格子数",1,20,settings.DestroyFreeSlots,0);
+            Check(page,"destroyRight","使用右键拖拽并右键触发弹窗（取消勾选改用左键拖出）",settings.DestroyRightDrag);
+            Info(page,"整组处理指定名称，不删除其他物品。名称必须与已记录的钓获完全一致；逐组核对ID、位置及摧毁弹窗，空格达到目标即停止。一次拖拽失败不重试；请手动处理残留光标/弹窗后解除待核对。左/右键方式需要在当前游戏验证，未确认弹窗不会点击是。");
+            page.Controls.Add(Button("解除摧毁待核对",ResetDestroy));
             page=Page(tabs,"死亡跑尸");Check(page,"corpse","启用死亡后自动跑尸（需同地图有效路线，不影响保存钓点及钓鱼）",settings.AutoCorpse);row=Row();row.Controls.Add(Button("开始录制跑尸路线",()=>BeginRecording(true)));row.Controls.Add(Button("结束并保存跑尸路线",EndRecording));cancelCorpseRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelCorpseRecording);row.Controls.Add(Button("继续上次跑尸录制",()=>ResumeRecording(true)));row.Controls.Add(Button("导入打怪跑尸路线",ImportCorpse));page.Controls.Add(row);page.Controls.Add(corpseLabel);
             Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。已记录死亡朝向时，复活前后均校准（角度容差约3.4度）；旧记录未记录朝向则不猜测。按钮提前出现不会提前复活，受阻不扩大误差。NPC与跑尸路线分别保存。");
             page=Page(tabs,"水花与聊天");row=Row();row.Controls.Add(Button("录制游戏声音60秒",()=>{if(runtime==null)throw new InvalidOperationException("请先开始钓鱼并启用声音识别。");runtime.StartAudioRecording();}));row.Controls.Add(Button("结束诊断录音",()=>{if(runtime!=null)runtime.StopAudioRecording();}));page.Controls.Add(row);row=Row();row.Controls.Add(Button("框选浮标出现的水面",SelectRegion));row.Controls.Add(Button("查看 / 修改识别区域",SelectRegion));page.Controls.Add(row);page.Controls.Add(regionStatus);Number(page,"splash","水花检测阈值（较高更保守）",1.5m,10,settings.SplashSensitivity,1);
@@ -99,7 +105,7 @@ namespace WoWProbe
             settings.RandomSpots=C("random");settings.StayRange=Range("stayMin","stayMax");settings.StayMinutes=settings.StayRange.Min;settings.PeekBags=C("bags");settings.TimedSessions=C("timed");settings.UseAudio=C("audio");settings.UseVisual=C("visual");settings.ChatAtLap=C("chat");settings.WhisperReply=C("whisper");settings.SplashSensitivity=V("splash");
             settings.AudioThreshold=V("audioThreshold");settings.AudioPrimary=C("audioPrimary");settings.QuadrantThresholds=C("quadrants");settings.SplashQuadrants=new[]{V("quadrant0"),V("quadrant1"),V("quadrant2"),V("quadrant3")};
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
-            settings.BagOpenSeconds=V("bagOpenSeconds");
+            settings.BagOpenSeconds=V("bagOpenSeconds");settings.DestroyWhenFull=C("destroyEnabled");settings.DestroyRightDrag=C("destroyRight");settings.DestroyItemName=destroyName.Text.Trim();settings.DestroyFreeSlots=(int)V("destroySlots");
             settings.AutoCorpse=C("corpse");
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
             settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
@@ -114,6 +120,7 @@ namespace WoWProbe
         {var c=settings.Fishing.Calibration;if(settings.Points.Count>0&&!MapIdentity.Matches(f.MapId,f.MapMode,f.Zone,c.MapId,c.MapMode,c.Zone))throw new InvalidOperationException("新钓点地图不同，请新建配置后录制。");c.MapId=f.MapId;c.MapMode=f.MapMode;c.Zone=f.Zone;c.Confirmed=true;settings.Service.Calibration=c.Clone();}
         void SaveSpot()
         {IdleRequired();Apply();var f=Observe(true).Farm;if(f.PlayerDead||f.PlayerGhost||f.InCombat)throw new InvalidOperationException("请在存活且脱战时保存钓点。");SetMap(f);FishingPointList.Append(settings,f);RefreshSummary();Save();Write("已追加钓点"+settings.Points.Count+"：("+(f.X*100).ToString("F3")+", "+(f.Y*100).ToString("F3")+") 朝向"+f.Facing.ToString("F3"));}
+        void ResetDestroy(){IdleRequired();restart.Cancel();var o=Observe(true);if(!o.Fresh||!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)throw new InvalidOperationException("请先手动关闭弹窗并放回光标上的物品，再解除待核对。");string path=Path.Combine(directory,"fishing-destroy-pending.json");if(File.Exists(path)){File.Copy(path,path+".reviewed",true);File.Delete(path);}Write("摧毁待核对已解除；下次包满重新扫描，不重放旧操作。");}
         void RemoveLastSpot(){IdleRequired();if(settings.Points.Count==0)return;settings.Points.RemoveAt(settings.Points.Count-1);RefreshSummary();Save();}
         void BeginRecording()
         {BeginRecording(false);}
@@ -175,7 +182,7 @@ namespace WoWProbe
             SetRange("stay",settings.StayInterval());SetNumber("splash",settings.SplashSensitivity);SetNumber("axis",settings.Fishing.Calibration.AxisScale);SetNumber("turn",settings.Fishing.Calibration.TurnRadiansPerSecond);SetNumber("speed",settings.Fishing.Calibration.ForwardUnitsPerSecond);
             SetNumber("audioThreshold",settings.AudioThreshold);checks["audioPrimary"].Checked=settings.AudioPrimary;checks["quadrants"].Checked=settings.QuadrantThresholds;for(int i=0;i<4;i++)SetNumber("quadrant"+i,settings.QuadrantSensitivity(i));
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
-            SetNumber("bagOpenSeconds",settings.BagOpenSeconds);
+            SetNumber("bagOpenSeconds",settings.BagOpenSeconds);checks["destroyEnabled"].Checked=settings.DestroyWhenFull;checks["destroyRight"].Checked=settings.DestroyRightDrag;destroyName.Text=settings.DestroyItemName;SetNumber("destroySlots",settings.DestroyFreeSlots);
             checks["corpse"].Checked=settings.AutoCorpse;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
             checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);

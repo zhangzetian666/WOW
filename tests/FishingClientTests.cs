@@ -71,7 +71,7 @@ class FishingClientTests
         });
         Test("default and Camelot addon manifests load the same fishing feedback file",()=>{
             string normal=File.ReadAllText("addon/WoWProbe/WoWProbe.toc"),camelot=File.ReadAllText("addon/WoWProbe/WoWProbe_Camelot.toc");
-            Check(normal==camelot&&normal.Contains("0.5.21-fishing")&&normal.Contains("Fishing.lua")&&normal.IndexOf("Fishing.lua")>normal.IndexOf("Operations.lua")&&normal.IndexOf("FishingLoot.lua")>normal.IndexOf("Fishing.lua"));
+            Check(normal==camelot&&normal.Contains("0.5.22-fishing")&&normal.Contains("Fishing.lua")&&normal.IndexOf("Fishing.lua")>normal.IndexOf("Operations.lua")&&normal.IndexOf("FishingLoot.lua")>normal.IndexOf("Fishing.lua"));
         });
         Test("automatic focus return waits for idle input and never overrides held keys or disabled setting",()=>{
             Check(!FishingFocusRecovery.MayReturn(true,false,true,14999,15));Check(FishingFocusRecovery.MayReturn(true,false,true,15000,15));
@@ -127,6 +127,19 @@ class FishingClientTests
         Test("a picture without a drag and a tiny click do not count as a saved water selection",()=>{Check(!new FishingRegion().Valid);Check(!FishingRegion.FromSelection(new Point(100,100),new Point(100,100),new Size(1000,600)).Valid);Check(!FishingRegion.FromSelection(new Point(100,100),new Point(102,102),new Size(1000,600)).Valid);});
         Test("water selection clips out-of-window drags and editing clones preserves original on cancel",()=>{var original=FishingRegion.FromSelection(new Point(-20,-30),new Point(1200,800),new Size(1000,600));Check(original.Valid&&original.Width==1&&original.Height==1);var copy=original.Clone();copy.Width=.2;Check(original.Width==1);Check(!FishingRegion.FromSelection(new Point(1,1),new Point(2,2),new Size(0,0)).Valid);});
         Test("manual route recording tolerates movement faster than automatic navigation calibration",()=>{long now=0;var p=FishingFixtures.Plan();p.Calibration.AxisScale=1.5;p.Calibration.ForwardUnitsPerSecond=.008;var f=FishingFixtures.Observation(p).Game.Farm;f.X=.48910;f.Y=.12564;var r=new FishingRouteRecorder(p.Calibration,f,()=>now);foreach(var xy in new[]{new[]{.49788,.12154},new[]{.50446,.11844},new[]{.51109,.11533},new[]{.51767,.11223},new[]{.52385,.10945},new[]{.52902,.11478},new[]{.53018,.12413},new[]{.53070,.13265}}){now+=400;f.Sequence++;f.X=xy[0];f.Y=xy[1];Check(r.Observe(f,false));}Check(r.Finish().Count==9);});
+        Test("destruction is opt in and settings persist",()=>{var s=Settings();Check(!s.DestroyWhenFull&&s.DestroyFreeSlots==2);s.DestroyWhenFull=true;s.DestroyItemName="新鲜的红腮鱼";s.DestroyFreeSlots=3;s.DestroyRightDrag=false;var c=s.Clone();Check(c.DestroyWhenFull&&c.DestroyFreeSlots==3&&!c.DestroyRightDrag&&c.DestroyItemName==s.DestroyItemName);c.DestroyFreeSlots=0;Reject(()=>c.Validate(false));c.DestroyFreeSlots=2;c.DestroyItemName=" ";Reject(()=>c.Validate(false));});
+        Test("destroy dialog requires exact name context and two buttons",()=>{
+            var yes=L("是");var no=L("否",130);Check(FishingDestroyPolicy.Confirm(new[]{L("你确定要摧毁[新鲜的红腮鱼]吗？"),yes,no},"新鲜的红腮鱼")==yes);
+            Check(FishingDestroyPolicy.Confirm(new[]{L("你确定要摧毁新鲜的红腮鱼油吗？"),yes,no},"新鲜的红腮鱼")==null);
+            Check(FishingDestroyPolicy.Confirm(new[]{L("新鲜的红腮鱼"),yes,no},"新鲜的红腮鱼")==null);
+            Check(FishingDestroyPolicy.Confirm(new[]{L("你确定要摧毁新鲜的红腮鱼吗？"),yes},"新鲜的红腮鱼")==null);
+        });
+        Test("destroy identity refuses locked quest unknown or wrong items",()=>{var i=new InventoryItem{Known=true,ItemId=13758,Count=20,Fingerprint=123,RectangleKnown=true,Region=new Rectangle(100,100,30,30),QuestKnown=true};Check(FishingDestroyPolicy.Candidate(i,13758));i.Locked=true;Check(!FishingDestroyPolicy.Candidate(i,13758));i.Locked=false;i.Quest=true;Check(!FishingDestroyPolicy.Candidate(i,13758));i.Quest=false;Check(!FishingDestroyPolicy.Candidate(i,999));i.RectangleKnown=false;Check(!FishingDestroyPolicy.Candidate(i,13758));});
+        Test("destroy proof needs original slot empty capacity revision and clear cursor",()=>{
+            var a=new OperationObservation{InventoryRevision=1,FreeSlots=0,LayoutToken=9,Item=new InventoryItem{Bag=0,Slot=1}};
+            var b=new OperationObservation{Fresh=true,InventoryKnown=true,FreeSlotsKnown=true,InventoryRevision=2,FreeSlots=1,LayoutToken=9,CursorKnown=true,CursorEmpty=true,ConfirmationKnown=true,BagSizes=new byte[]{1,0,0,0,0}};
+            Check(FishingDestroyPolicy.Removed(a,b));b.CursorEmpty=false;Check(!FishingDestroyPolicy.Removed(a,b));b.CursorEmpty=true;b.ConfirmationVisible=true;Check(!FishingDestroyPolicy.Removed(a,b));b.ConfirmationVisible=false;b.Occupancy[0]=1;Check(!FishingDestroyPolicy.Removed(a,b));b.Occupancy[0]=0;b.FreeSlots=0;Check(!FishingDestroyPolicy.Removed(a,b));
+        });
         Test("historical start selects an exact saved point even with random spots enabled",()=>{var s=Settings();s.RandomSpots=true;s.CaptureSpotOnStart=false;var picker=new FishingSpotPicker(s);var chosen=picker.Start(new FarmObservation{X=.201,Y=.201});Check(picker.Segment==2&&chosen.X==.2&&chosen.Y==.2&&picker.CompletedLaps==0);Check(s.Points.Count==3);});
         Test("disabled random fishing chooses the nearest saved point instead of forcing point A",()=>{var s=Settings();s.RandomSpots=false;var picker=new FishingSpotPicker(s);var chosen=picker.Start(new FarmObservation{X=.201,Y=.201});Check(picker.Segment==2&&chosen.X==s.Points[2].X&&chosen.Y==s.Points[2].Y&&picker.CompletedLaps==0);});
         Test("fast movement converges at the saved point then restores facing and reaches cast",()=>{

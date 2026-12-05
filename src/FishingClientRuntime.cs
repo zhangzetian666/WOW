@@ -85,6 +85,10 @@ namespace WoWProbe
                     if(!o.Farm.BagFull&&o.FreeSlotsKnown&&o.FreeSlots>0)bagSuppressed=false;
                     if(!bagSuppressed&&(o.Farm.BagFull||o.FreeSlotsKnown&&o.FreeSlots==0))
                     {
+                        if(settings.DestroyWhenFull){
+                            if(o.Farm.Casting||o.Farm.Channeling||session!=null&&session.IsHolding){UpdateObservation(o,now);if(session!=null)session.Tick();host.Idle(60);continue;}
+                            CancelSession("背包满，清理指定物品。");bagPeek.Clear();host.DestroyFishingItems(settings,directory);activity.BagClosed(clock.ElapsedMilliseconds);continue;
+                        }
                         if(!settings.Service.Vendor.Enabled)throw new InvalidOperationException("背包已满；请录制并启用自动售卖路线。");
                         CancelSession("背包满，前往售卖。");if(o.Farm.Casting||o.Farm.Channeling)host.Pulse(27);host.Idle(200);o=host.Read();
                         vendor=new QuickVendorEngine(settings.Service,o,false,true,false,false,true);QuickVendorCheckpoint.Save(checkpoint,vendor.Checkpoint);Report("背包满，沿录制路线前往NPC。");continue;
@@ -117,11 +121,11 @@ namespace WoWProbe
                     var command=session.LastCommand;if(command!=null&&command.Action==FishingAction.None)Report(command.Reason);
                     TickBagPeek(clock.ElapsedMilliseconds);
                     host.Idle(60);
-                    }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted)throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
+                    }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted||File.Exists(Path.Combine(directory,"fishing-destroy-pending.json")))throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
                 }
             }
             catch(OperationCanceledException){Report("钓鱼已停止。");}
-            catch(Exception e){Retryable=!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report("钓鱼暂停："+e.Message);}
+            catch(Exception e){Retryable=!File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))&&!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report("钓鱼暂停："+e.Message);}
             finally{if(catchMovement.Active){log("收获活动中断：已执行的按键不重放，下轮重新累计。");catchMovement.Complete();}if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;ReportCastEnd("任务退出");if(audio!=null)audio.Dispose();StopAudioRecording();if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
         }
         void ObserveDiagnostic(OperationObservation o)

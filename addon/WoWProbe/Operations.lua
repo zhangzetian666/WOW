@@ -276,7 +276,8 @@ function P.BuildOperationsPacket(core)
     if inventory then
         if state.pageRevision~=inventory.revision or not integer(state.page,inventory.total-1) then state.page=0;state.pageRevision=inventory.revision end
         local index=state.page;local item=inventory.items[index+1];local data=metadata(item);local region
-        if geometry and merchant and merchantIdentity and MerchantFrame.selectedTab==1 then
+        -- Visible bag geometry is also needed for explicit full-bag cleanup away from a merchant.
+        if geometry then
             region=itemRectangle(item.bag,item.slot,r)
         end
         if state.revision==inventory.revision then

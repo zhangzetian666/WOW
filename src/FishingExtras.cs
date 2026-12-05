@@ -30,6 +30,7 @@ namespace WoWProbe
     public sealed class FishingClientSettings
     {
         public bool CaptureSpotOnStart=true;
+        public bool DestroyWhenFull,DestroyRightDrag=true;public string DestroyItemName="";public int DestroyFreeSlots=2;
         public int Version=1;public FishingPlan Fishing=new FishingPlan();public List<FishingPoint> Points=new List<FishingPoint>();
         public QuickRoutePlan Service=new QuickRoutePlan();public bool RandomSpots=true,PeekBags,ChatAtLap,WhisperReply,TimedSessions,UseAudio=true,UseVisual=true;
         public bool ChangeAfterCatch;public double StayMinutes=10;public FishingRange CastDelay=new FishingRange(.3,1),ReelDelay=new FishingRange(0,1),BagMinutes=new FishingRange(10,15),OnlineHours=new FishingRange(1,2),OfflineHours=new FishingRange(1,2);
@@ -50,6 +51,8 @@ namespace WoWProbe
         public void Validate(bool ready)
         {
             if(!NavigationMath.InRange(AudioThreshold,.5,.99))throw new FormatException("声音阈值须在0.5000至0.9900之间。");
+            if(DestroyFreeSlots<1||DestroyFreeSlots>20)throw new FormatException("目标背包空格请填写1至20。");
+            if(DestroyWhenFull&&(String.IsNullOrWhiteSpace(DestroyItemName)||DestroyItemName.Length>80||DestroyItemName.IndexOfAny(new[]{'\r','\n'})>=0))throw new FormatException("请填写一个准确的待摧毁物品名称。");
             if(Version!=1||Fishing==null||Service==null||Points==null||Points.Count>500||VisualRegion==null||CastDelay==null||ReelDelay==null||BagMinutes==null||OnlineHours==null||OfflineHours==null)throw new FormatException("钓鱼配置无效。");
             CastDelay.Validate(0,60,"抛竿延迟（秒）");ReelDelay.Validate(0,1,"收杆延迟（秒）");BagMinutes.Validate(.1,1440,"背包间隔（分）");OnlineHours.Validate(.01,24,"在线时长（小时）");OfflineHours.Validate(.01,24,"离线时长（小时）");
             if(KeyMinutes==null||TimedKey<0||TimedKey>9)throw new FormatException("定时快捷键请填写0至9，间隔范围不能为空。");KeyMinutes.Validate(.1,1440,"定时按键间隔（分）");
