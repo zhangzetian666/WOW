@@ -4,6 +4,7 @@ using System.Drawing;
 using WoWProbe;
 class FishingClientTests
 {
+    sealed class NoInput:IInputBackend {public bool IsTargetForeground(){return true;}public bool IsEmergencyPressed(){return false;}public bool IsKeyAlreadyDown(ushort key){return false;}public void KeyDown(ushort key){throw new Exception("Unexpected input");}public void KeyUp(ushort key){throw new Exception("Unexpected input");}}
     static int passed,failed;
     static void Check(bool yes){if(!yes)throw new Exception("Unexpected fishing client behavior");}
     static void Reject(Action action){try{action();}catch(FormatException){return;}throw new Exception("Invalid input accepted");}
@@ -13,6 +14,18 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("stop does not wait for a session observation holding its lock",()=>{
+            var runtime=new FishingClientRuntime(Settings(),Path.GetTempPath(),x=>{});
+            var session=new FishingSession(new NoInput(),()=>0,()=>null,x=>{},new InputFailureLatch());
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            typeof(FishingClientRuntime).GetField("session",flags).SetValue(runtime,session);
+            object gate=typeof(FishingSession).GetField("gate",flags).GetValue(session);
+            var entered=new System.Threading.ManualResetEvent(false);var release=new System.Threading.ManualResetEvent(false);
+            var holder=new System.Threading.Thread(()=>{lock(gate){entered.Set();release.WaitOne();}});holder.Start();entered.WaitOne();
+            var done=new System.Threading.ManualResetEvent(false);var stopper=new System.Threading.Thread(()=>{runtime.Stop();done.Set();});
+            try{stopper.Start();Check(done.WaitOne(1000));Check(!runtime.Retryable);}
+            finally{release.Set();holder.Join();stopper.Join();runtime.Dispose();entered.Dispose();release.Dispose();done.Dispose();}
+        });
         Test("capture current replaces points across maps and preserves service and corpse routes",()=>{
             var s=Settings();var f=new FarmObservation{Fresh=true,KnownCore=true,MapId=999,MapMode=1,Zone="new",X=.4,Y=.6,Facing=1.2};
             s.Service.Vendor.Enabled=true;s.Service.Vendor.Points.Add(new Waypoint{X=.1,Y=.2});s.CorpseRoute=new RouteDocument{MapId=42};
