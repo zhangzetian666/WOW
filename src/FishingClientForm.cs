@@ -23,7 +23,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.41";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.42";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -71,7 +71,7 @@ namespace WoWProbe
             row=Row();row.Controls.Add(new Label{Text="物品完整名称",AutoSize=true});destroyName.Text=settings.DestroyItemName;row.Controls.Add(destroyName);row.Controls.Add(Button("保存摧毁设置",Save));page.Controls.Add(row);
             Number(page,"destroySlots","摧毁后确保空出的格子数",1,20,settings.DestroyFreeSlots,0);
             Check(page,"destroyRight","使用右键拖拽并右键触发弹窗（取消勾选改用左键拖出）",settings.DestroyRightDrag);
-            Info(page,"整组处理指定名称，不删除其他物品。名称必须与已记录的钓获完全一致；逐组核对ID、位置及摧毁弹窗，空格达到目标即停止。一次拖拽失败不重试；请手动处理残留光标/弹窗后解除待核对。左/右键方式需要在当前游戏验证，未确认弹窗不会点击是。");
+            Info(page,"仅游戏新反馈背包已满、无法拾取时触发；空格为0仍可继续堆叠钓鱼，启动前旧错误不触发。整组处理指定名称，不删除其他物品。名称必须与已记录的钓获完全一致；逐组核对ID、位置及摧毁弹窗，空格达到目标即停止。一次拖拽失败不重试；请手动处理残留光标/弹窗后解除待核对。左/右键方式需要在当前游戏验证，未确认弹窗不会点击是。");
             page.Controls.Add(Button("解除摧毁待核对",ResetDestroy));
             page=Page(tabs,"死亡跑尸");Check(page,"corpse","启用死亡后自动跑尸（需同地图有效路线，不影响保存钓点及钓鱼）",settings.AutoCorpse);row=Row();row.Controls.Add(Button("开始录制跑尸路线",()=>BeginRecording(true)));row.Controls.Add(Button("结束并保存跑尸路线",EndRecording));cancelCorpseRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelCorpseRecording);row.Controls.Add(Button("继续上次跑尸录制",()=>ResumeRecording(true)));row.Controls.Add(Button("导入打怪跑尸路线",ImportCorpse));page.Controls.Add(row);page.Controls.Add(corpseLabel);
             Info(page,"从灵魂医者附近开始，沿实际可通行路径走到钓鱼区后结束录制；存活和灵魂状态均可录制。死亡后先沿路线到终点，再精细靠近保存的死亡坐标；坐标在每轴约0.00305地图坐标点的小容差内，连续3次采样且至少停稳0.5秒后才点击复活。已记录死亡朝向时，复活前后均校准（角度容差约3.4度）；旧记录未记录朝向则不猜测。按钮提前出现不会提前复活，受阻不扩大误差。NPC与跑尸路线分别保存。");

@@ -32,6 +32,7 @@ namespace WoWProbe
         FishingActivityClock activity;FishingSpotPicker picker;FishingPoint point;FishingPhrases phrases;readonly FishingWhisperPolicy replies=new FishingWhisperPolicy();
         Navigator travel;QuickVendorEngine vendor;FarmObservation forwardAnchor;int forwardHold;double measuredTravelSpeed=.04;long arrived=-1,castStarted=-1,nextFrame,lastAudible=-100000,lastNotice=-100000;int countedCasts,countedReels,countedCatches;
         string lastLog="";int seenSessionCasts,seenSessionReels,seenSessionCatches;bool bagSuppressed,castReportPending,castHadReel;long lastSignalReport=-1,lastSignalNotice=-10000;
+        readonly FishingBagFailure bagFailure=new FishingBagFailure();
         readonly FishingSocialGate socialGate=new FishingSocialGate();readonly FishingLapChatGate lapChat=new FishingLapChatGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
         public volatile bool Running;public string Status="未开始";public int Casts{get{return countedCasts;}}public int Reels{get{return countedReels;}}public int Catches{get{return countedCatches;}}public int VendorVisits{get;private set;}public int Laps{get{return picker==null?0:picker.CompletedLaps;}}
         public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null,FishingExitSchedule exitSchedule=null){this.exitSchedule=exitSchedule;this.settings=settings.Clone();this.settings.AutoCorpse=settings.AutoCorpse&&settings.HasUsableCorpseRoute();if(this.settings.Points.Count==1)this.settings.RandomSpots=false;this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};if(settings.AutoCorpse&&!this.settings.AutoCorpse)log("本轮未启用自动跑尸：未配置有效的同地图跑尸路线；钓点与路线独立，正常开始钓鱼，死亡后等待手动复活。已保存路线不删除。");if(settings.RandomSpots&&settings.Points.Count==1)log("当前只有一个钓点，本轮按固定钓点钓鱼；录制跑尸路线不是启动条件。");journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);clamAction=new FishingClamAction(this.settings,(uint)Math.Ceiling((DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds));}
@@ -90,16 +91,15 @@ namespace WoWProbe
                             GrindCli.OpenTelemetry();var online=host.Read();ValidateWorld(online);if(vendorProgress!=null){vendor=new QuickVendorEngine(vendorProgress,online);Report("重新上线，继续未完成的商人路线。");}else BeginTravel(online.Farm,picker.Segment);continue;
                         }
                     if(vendor!=null){TickVendor(o,now,checkpoint);host.Idle(50);continue;}
-                    if(!o.Farm.BagFull&&o.FreeSlotsKnown&&o.FreeSlots>0)bagSuppressed=false;
-                    if(!bagSuppressed&&(o.Farm.BagFull||o.FreeSlotsKnown&&o.FreeSlots==0))
+                    if(!bagSuppressed&&bagFailure.Pending)
                     {
                         if(settings.DestroyWhenFull){
                             if(o.Farm.Casting||o.Farm.Channeling||session!=null&&session.IsHolding){UpdateObservation(o,now);if(session!=null)session.Tick();host.Idle(60);continue;}
-                            CancelSession("背包满，清理指定物品。");bagPeek.Clear();host.DestroyFishingItems(settings,directory);activity.BagClosed(clock.ElapsedMilliseconds);continue;
+                            CancelSession("游戏已反馈背包已满、无法拾取，清理指定物品。");bagPeek.Clear();host.DestroyFishingItems(settings,directory);bagFailure.Handled();activity.BagClosed(clock.ElapsedMilliseconds);continue;
                         }
                         if(!settings.Service.Vendor.Enabled)throw new InvalidOperationException("背包已满；请录制并启用自动售卖路线。");
                         CancelSession("背包满，前往售卖。");if(o.Farm.Casting||o.Farm.Channeling)host.Pulse(27);host.Idle(200);o=host.Read();
-                        vendor=new QuickVendorEngine(settings.Service,o,false,true,false,false,true);QuickVendorCheckpoint.Save(checkpoint,vendor.Checkpoint);Report("背包满，沿录制路线前往NPC。");continue;
+                        bagFailure.Handled();vendor=new QuickVendorEngine(settings.Service,o,false,true,false,false,true);QuickVendorCheckpoint.Save(checkpoint,vendor.Checkpoint);Report("背包满，沿录制路线前往NPC。");continue;
                     }
                     if(travel!=null){if(o.Farm.Casting||o.Farm.Channeling)Report("等待当前读条结束再移动到钓点。");else TickTravel(o,now);host.Idle(50);continue;}
                     bool idle=FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding);
@@ -140,6 +140,7 @@ namespace WoWProbe
         void ObserveDiagnostic(OperationObservation o)
         {
             long now=clock.ElapsedMilliseconds;
+            if(bagFailure.Observe(o)){bagSuppressed=false;log("检测到新的游戏背包已满错误：事件="+o.BagFullEvents+"，空格="+(o.FreeSlotsKnown?o.FreeSlots.ToString():"未知")+"；按无法拾取反馈处理，不按零空格判断。");}
             if(!FishingDiagnosticJournal.Valid(o)){journal.ReadFailed("角色核心状态未知或过期",now);if(now-lastUnknown>=10000){lastUnknown=now;log("状态记录：实际坐标/血量/死亡状态暂不可读，不使用目标钓点代替实际位置。");}return;}
             if(now>=nextEnvironment&&(!host.ReadingForInput||host.PollEnvironmentDuringInput)){nextEnvironment=now+1000;var info=GrindCli.FishingSocial(o.Sequence);journal.Whisper(info);if(!host.ReadingForInput)lootJournal.Observe(GrindCli.FishingLoot(),now);if(info.Environment.Available){environment=info.Environment;environmentAt=now;}}
             journal.Observe(o,now-environmentAt<=2000?environment:null,now,recovery!=null?"跑尸":vendor!=null?"售卖":catchMovement.Active?"收获活动":travel!=null?"前往钓点":activity!=null&&activity.Phase!="Online"?"上下线/"+activity.Phase:session==null?"准备":session.EngineStatus);
@@ -296,7 +297,7 @@ namespace WoWProbe
                 else if(now-lastSignalNotice>=5000){lastSignalNotice=now;Report("鱼讯监测：声音"+(!settings.UseAudio?"未启用":!audioReady?"回采未就绪":now-Interlocked.Read(ref lastAudible)>=5000?"游戏进程回采正常但持续静音，请检查游戏音效":"有输入")+(s==null?"":"，本杆声音相似度峰值（非分贝，无额外谱形过滤）="+s.PeakBiteScore.ToString("F4")+"/触发"+sound.BiteThreshold.ToString("F4")+(settings.UseVisual?"/声画独立0.800":"（纯声音）")+",高置信事件年龄="+(s.StrongBiteAtMs<0?-1:now-s.StrongBiteAtMs)+"ms")+"；"+(settings.UseVisual?"图像"+(splash.Ready?"可用":"未就绪")+(settings.VisualCanReel?"（可触发）":"（声画辅助）")+"，浮标"+(splash.TrackingBobber?"已跟踪":"未锁定")+"，分区="+splash.RegionLabel+"，灵敏度="+splash.ActiveSensitivity.ToString("F1")+String.Format(System.Globalization.CultureInfo.InvariantCulture,"，水花{0:F3}/阈值{1:F3}，最大下沉{2:F1}/阈值{3:F1}，读条{4}",splash.LocalWhiteChange,splash.Threshold,splash.PeakDrop,splash.DropThreshold,o.Farm.Casting||o.Farm.Channeling):"图像未启用"));}
             }
             if(session!=null&&session.EngineStatus=="LootWait"&&now-lastLootNotice>=3000){lastLootNotice=now;Report("收竿核对：读条="+(o.Farm.Casting||o.Farm.Channeling)+"，拾取窗口="+(!o.LootWindowKnown?"未知":o.LootWindowOpen?"打开":"关闭")+"，拾取事件="+o.Farm.LootOpened+"/"+o.Farm.LootClosed+"；本杆结束后按抛竿前随机等待继续。");}
-            var observation=new FishingObservation{Game=o,CapturedAtMs=now,AudioReady=audioReady,VisualReady=settings.VisualCanReel&&splash.Ready,LastBiteAtMs=bite,BiteConfidence=confidence,BiteThreshold=settings.UseVisual?.7:settings.AudioThreshold,LastBagVoiceAtMs=s==null?-1:s.LastBagVoiceAtMs,BagVoiceConfidence=s==null?0:s.BagVoiceConfidence};
+            var observation=new FishingObservation{Game=o,CapturedAtMs=now,AudioReady=audioReady,VisualReady=settings.VisualCanReel&&splash.Ready,LastBiteAtMs=bite,BiteConfidence=confidence,BiteThreshold=settings.UseVisual?.7:settings.AudioThreshold,LastBagVoiceAtMs=-1,BagVoiceConfidence=0};
             lock(cacheGate)cached=observation;
         }
         void CountSession()

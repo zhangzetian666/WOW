@@ -14,6 +14,18 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("zero slots and old errors do not authorize destruction; new game error does",()=>{
+            var gate=new FishingBagFailure();var o=FishingFixtures.Observation(Settings().Fishing).Game;
+            o.FreeSlots=0;o.Farm.BagFull=true;o.BagFullEvents=12;
+            Check(!gate.Observe(o)&&!gate.Pending);Check(!gate.Observe(o)&&!gate.Pending);
+            o.InventoryRevision++;Check(!gate.Observe(o)&&!gate.Pending); // successful stack growth
+            o.BagFullEvents++;Check(gate.Observe(o)&&gate.Pending);
+            Check(!gate.Observe(o)&&gate.Pending);gate.Handled();Check(!gate.Observe(o)&&!gate.Pending);
+            o.BagFullEvents=0;Check(!gate.Observe(o)&&!gate.Pending); // reload
+            o.BagFullEvents=1;o.Fresh=false;Check(!gate.Observe(o)&&!gate.Pending);
+            o.Fresh=true;o.BagEventsKnown=false;Check(!gate.Observe(o)&&!gate.Pending);
+            o.BagEventsKnown=true;o.FreeSlots=3;Check(gate.Observe(o)&&gate.Pending); // errors can occur with special bags
+        });
         Test("stop does not wait for a session observation holding its lock",()=>{
             var runtime=new FishingClientRuntime(Settings(),Path.GetTempPath(),x=>{});
             var session=new FishingSession(new NoInput(),()=>0,()=>null,x=>{},new InputFailureLatch());
