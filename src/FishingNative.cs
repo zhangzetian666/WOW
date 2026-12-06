@@ -31,7 +31,7 @@ namespace WoWProbe
         internal static bool PrepareFishingWindow(bool manual,bool autoReturn,int seconds)
         {
             var window=FindWowWindow();if(window==null)throw new InvalidOperationException("未找到魔兽世界窗口。");
-            var keys=new WindowsInputBackend(window,null,false);if(keys.IsEmergencyPressed())throw new OperationCanceledException("F12急停。");
+            var keys=new WindowsInputBackend(window,null,false);if(keys.IsEmergencyPressed())throw new FishingExplicitStopException("F12急停。");
             bool released=!keys.IsKeyAlreadyDown(16)&&!keys.IsKeyAlreadyDown(17)&&!keys.IsKeyAlreadyDown(18)&&!keys.IsKeyAlreadyDown(1)&&!keys.IsKeyAlreadyDown(2);
             if(manual||FishingFocusRecovery.MayReturn(autoReturn,keys.IsTargetForeground(),released,Native.IdleMilliseconds(),seconds)){Native.RequireInputIntegrity(window.ProcessId);Activate(window.Handle);Thread.Sleep(150);}
             return keys.IsTargetForeground();
@@ -65,7 +65,7 @@ namespace WoWProbe
             CheckCancelled();long now=clock();if(now<nextFocusAttempt||!FishingFocusRecovery.MayReturn(enabled,Foreground,ModifiersReleased&&!Backend.IsKeyAlreadyDown(1)&&!Backend.IsKeyAlreadyDown(2),Native.IdleMilliseconds(),seconds))return false;
             nextFocusAttempt=now+5000;Focus();return Foreground;
         }
-        public void CheckCancelled(){if(cancel()||Backend.IsEmergencyPressed())throw new OperationCanceledException("钓鱼已停止。");}
+        public void CheckCancelled(){if(cancel())throw new FishingExplicitStopException("收到停止请求。");if(Backend.IsEmergencyPressed())throw new FishingExplicitStopException("F12急停。");}
         public void ForgetPanels(){GrindCli.FishingForgetPanels();}
         QuickScreenText[] ReadMenu()
         {

@@ -14,6 +14,18 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("ordinary failures and unexpected cancellation retry but explicit stops do not",()=>{
+            Check(FishingRetryPolicy.BlockReason(new InvalidOperationException("游戏状态不可读"),false,false,false)==null);
+            Check(FishingRetryPolicy.BlockReason(new OperationCanceledException("读取操作取消"),false,false,false)==null);
+            Check(FishingRetryPolicy.BlockReason(new FishingExplicitStopException("F12急停"),false,false,false)!=null);
+            Check(FishingRetryPolicy.BlockReason(new InvalidOperationException("Emergency stop."),false,false,false)!=null);
+            Check(FishingRetryPolicy.BlockReason(null,true,false,false)!=null);
+            Check(FishingRetryPolicy.BlockReason(null,false,true,false)!=null);
+            Check(FishingRetryPolicy.BlockReason(null,false,false,true)!=null);
+            var restart=new FishingRestartSchedule();restart.RequestStart();Check(restart.Ready(0,false,false,true,5));
+            Check(!restart.Ready(100,false,true,true,5));Check(!restart.Ready(5099,false,true,true,5));
+            Check(restart.Ready(5100,false,true,true,5));restart.Cancel();Check(!restart.Ready(20000,false,true,true,5));
+        });
         Test("fishing ignores mouse corner while F12 still stops",()=>{
             foreach(var p in new[]{new Point(0,0),new Point(30,30),new Point(59,59),new Point(100,100),new Point(-1,0)}){
                 Check(!WindowsInputBackend.EmergencyRequested(false,p,false));

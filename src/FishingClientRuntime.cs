@@ -36,7 +36,7 @@ namespace WoWProbe
         readonly FishingSocialGate socialGate=new FishingSocialGate();readonly FishingLapChatGate lapChat=new FishingLapChatGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
         public volatile bool Running;public string Status="未开始";public int Casts{get{return countedCasts;}}public int Reels{get{return countedReels;}}public int Catches{get{return countedCatches;}}public int VendorVisits{get;private set;}public int Laps{get{return picker==null?0:picker.CompletedLaps;}}
         public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null,FishingExitSchedule exitSchedule=null){this.exitSchedule=exitSchedule;this.settings=settings.Clone();this.settings.AutoCorpse=settings.AutoCorpse&&settings.HasUsableCorpseRoute();if(this.settings.Points.Count==1)this.settings.RandomSpots=false;this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};if(settings.AutoCorpse&&!this.settings.AutoCorpse)log("本轮未启用自动跑尸：未配置有效的同地图跑尸路线；钓点与路线独立，正常开始钓鱼，死亡后等待手动复活。已保存路线不删除。");if(settings.RandomSpots&&settings.Points.Count==1)log("当前只有一个钓点，本轮按固定钓点钓鱼；录制跑尸路线不是启动条件。");journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);clamAction=new FishingClamAction(this.settings,(uint)Math.Ceiling((DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds));}
-        public bool WorkerAlive{get{return worker!=null&&worker.IsAlive;}}public volatile bool Retryable;
+        public bool WorkerAlive{get{return worker!=null&&worker.IsAlive;}}public volatile bool Retryable;public string RetryBlockReason{get;private set;}
         public void Start(bool focus=true){if(worker!=null)throw new InvalidOperationException("钓鱼已启动。");settings.Validate(true);focusOnStart=focus;worker=new Thread(Run){IsBackground=true,Name="Independent fishing client"};worker.SetApartmentState(ApartmentState.MTA);Running=true;worker.Start();}
         // Do not wait for the session lock on the UI thread. Worker finally releases keys.
         public void Stop(){stopping=true;Retryable=false;}
@@ -133,8 +133,8 @@ namespace WoWProbe
                 }
             }
             catch(FishingScheduledExitException){exiting=true;Retryable=false;Report("已到指定退出时间，结束当前钓鱼任务。");}
-            catch(OperationCanceledException){Report("任务已停止（停止请求或F12），不会自动重连；点击开始恢复。");}
-            catch(Exception e){Retryable=!File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))&&!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report((Retryable?"钓鱼暂停：":"任务已结束，不会自动重连；点击开始恢复。原因：")+e.Message);}
+            
+            catch(Exception e){RetryBlockReason=FishingRetryPolicy.BlockReason(e,stopping,fishingSafety.Faulted||(host!=null&&host.InputFaulted),File.Exists(Path.Combine(directory,"fishing-destroy-pending.json")));Retryable=RetryBlockReason==null;if(!Retryable)log("自动重启未执行："+RetryBlockReason+"；需处理后点击开始。");Report((Retryable?"钓鱼暂停：":"任务已结束，不会自动重连；点击开始恢复。原因：")+e.Message);}
             finally{if(catchMovement.Active){log("收获活动中断：已执行的按键不重放，下轮重新累计。");catchMovement.Complete();}if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;ReportCastEnd("任务退出");if(audio!=null)audio.Dispose();StopAudioRecording();if(exiting&&host!=null&&!stopping){try{host.ScheduledExitGame(settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);}catch(Exception e){Report("定时退出："+e.Message);}finally{exitSchedule.Handled=true;Retryable=false;}}if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
         }
         void ObserveDiagnostic(OperationObservation o)
