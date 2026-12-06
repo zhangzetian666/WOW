@@ -14,6 +14,14 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("fishing ignores mouse corner while F12 still stops",()=>{
+            foreach(var p in new[]{new Point(0,0),new Point(30,30),new Point(59,59),new Point(100,100),new Point(-1,0)}){
+                Check(!WindowsInputBackend.EmergencyRequested(false,p,false));
+                Check(WindowsInputBackend.EmergencyRequested(true,p,false));
+            }
+            Check(WindowsInputBackend.EmergencyRequested(false,new Point(0,0),true));
+            Check(!WindowsInputBackend.EmergencyRequested(false,new Point(60,60),true));
+        });
         Test("zero slots and old errors do not authorize destruction; new game error does",()=>{
             var gate=new FishingBagFailure();var o=FishingFixtures.Observation(Settings().Fishing).Game;
             o.FreeSlots=0;o.Farm.BagFull=true;o.BagFullEvents=12;

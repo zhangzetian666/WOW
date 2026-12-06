@@ -31,7 +31,7 @@ namespace WoWProbe
         internal static bool PrepareFishingWindow(bool manual,bool autoReturn,int seconds)
         {
             var window=FindWowWindow();if(window==null)throw new InvalidOperationException("未找到魔兽世界窗口。");
-            var keys=new WindowsInputBackend(window,null);if(keys.IsEmergencyPressed())throw new OperationCanceledException("F12急停。");
+            var keys=new WindowsInputBackend(window,null,false);if(keys.IsEmergencyPressed())throw new OperationCanceledException("F12急停。");
             bool released=!keys.IsKeyAlreadyDown(16)&&!keys.IsKeyAlreadyDown(17)&&!keys.IsKeyAlreadyDown(18)&&!keys.IsKeyAlreadyDown(1)&&!keys.IsKeyAlreadyDown(2);
             if(manual||FishingFocusRecovery.MayReturn(autoReturn,keys.IsTargetForeground(),released,Native.IdleMilliseconds(),seconds)){Native.RequireInputIntegrity(window.ProcessId);Activate(window.Handle);Thread.Sleep(150);}
             return keys.IsTargetForeground();
@@ -43,7 +43,7 @@ namespace WoWProbe
         readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
         readonly Action<string> report;public readonly WindowInfo Window;public readonly FishingAuditedInput Backend;public readonly FishingKeyTiming Timing;
         public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report,FishingClientSettings settings=null)
-        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new FishingAuditedInput(new WindowsInputBackend(Window,null),clock,report);Timing=new FishingKeyTiming(settings??new FishingClientSettings());}
+        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new FishingAuditedInput(new WindowsInputBackend(Window,null,false),clock,report);Timing=new FishingKeyTiming(settings??new FishingClientSettings());}
         public Action<OperationObservation> Observed;
         public Action<string> Unavailable;public Action<FishingLoginFrame> LoginObserved;
         public bool ReadingForInput{get;private set;}

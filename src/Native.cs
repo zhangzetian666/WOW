@@ -228,12 +228,14 @@ namespace WoWProbe
     {
         readonly WindowInfo target;
         readonly Action<string> log;
-        public WindowsInputBackend(WindowInfo target,Action<string> log) { this.target=target;this.log=log; }
+        readonly bool mouseCornerStop;
+        public WindowsInputBackend(WindowInfo target,Action<string> log,bool mouseCornerStop=true) { this.target=target;this.log=log;this.mouseCornerStop=mouseCornerStop; }
+        public static bool EmergencyRequested(bool f12,Point p,bool mouseCornerStop) {return f12||(mouseCornerStop&&p.X>=0&&p.X<60&&p.Y>=0&&p.Y<60);}
         public bool IsTargetForeground() { return Native.Matches(target) && Native.GetForegroundWindow()==target.Handle; }
         public bool IsEmergencyPressed()
         {
             Point p=Cursor.Position;
-            return (Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0 || (p.X>=0 && p.X<60 && p.Y>=0 && p.Y<60);
+            return EmergencyRequested((Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0,p,mouseCornerStop);
         }
         public bool IsKeyAlreadyDown(ushort key) { return (Native.GetAsyncKeyState(key)&0x8000)!=0; }
         public void KeyDown(ushort key) { Send(key,false); }

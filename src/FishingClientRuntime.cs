@@ -133,8 +133,8 @@ namespace WoWProbe
                 }
             }
             catch(FishingScheduledExitException){exiting=true;Retryable=false;Report("已到指定退出时间，结束当前钓鱼任务。");}
-            catch(OperationCanceledException){Report("钓鱼已停止。");}
-            catch(Exception e){Retryable=!File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))&&!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report("钓鱼暂停："+e.Message);}
+            catch(OperationCanceledException){Report("任务已停止（停止请求或F12），不会自动重连；点击开始恢复。");}
+            catch(Exception e){Retryable=!File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))&&!stopping&&!fishingSafety.Faulted&&(host==null||!host.InputFaulted)&&e.Message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)<0;Report((Retryable?"钓鱼暂停：":"任务已结束，不会自动重连；点击开始恢复。原因：")+e.Message);}
             finally{if(catchMovement.Active){log("收获活动中断：已执行的按键不重放，下轮重新累计。");catchMovement.Complete();}if(session!=null)session.Stop("钓鱼退出，释放按键。");if(fishingSafety.Faulted||stopping)Retryable=false;ReportCastEnd("任务退出");if(audio!=null)audio.Dispose();StopAudioRecording();if(exiting&&host!=null&&!stopping){try{host.ScheduledExitGame(settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);}catch(Exception e){Report("定时退出："+e.Message);}finally{exitSchedule.Handled=true;Retryable=false;}}if(owner&&exclusive!=null)exclusive.ReleaseMutex();if(exclusive!=null)exclusive.Dispose();Running=false;}
         }
         void ObserveDiagnostic(OperationObservation o)

@@ -23,7 +23,7 @@ namespace WoWProbe
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
-            Text="独立钓鱼客户端 · FISHING 1.0.42";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.43";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -204,7 +204,7 @@ namespace WoWProbe
         void ExportWorkReport()
         {string folder=Path.Combine(directory,"reports");Directory.CreateDirectory(folder);using(var d=new SaveFileDialog{Filter="工作总结 (*.md)|*.md",DefaultExt="md",AddExtension=true,OverwritePrompt=true,InitialDirectory=folder,FileName="钓鱼工作总结-最近"+reportHours.SelectedItem+"小时-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".md"})if(d.ShowDialog(this)==DialogResult.OK){string report=WorkReport();File.WriteAllText(d.FileName,report,new System.Text.UTF8Encoding(true));reportPreview.Text=report;Write("工作总结已导出："+d.FileName);}}
         void StartFishing(){if(recorder!=null)throw new InvalidOperationException("请先结束路线录制。");restart.Cancel();if(runtime!=null)runtime.Stop();Apply();var choice=MessageBox.Show(this,"是否在目前坐标位置开始钓鱼？\n\n是：保存当前位置和朝向，覆盖原钓点后开始。\n否：走到已保存的历史钓点，调整朝向后开始。\n取消：暂不开始。","选择钓鱼起点",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);if(choice==DialogResult.Cancel){exitSchedule=null;cumulative.Stop();return;}settings.CaptureSpotOnStart=choice==DialogResult.Yes;if(!settings.CaptureSpotOnStart)settings.Validate(true);cumulative.Start();Write("累计时长继续："+cumulative.Display+"，开始计时。");if(runtime!=null)runtime.Stop();restart.RequestStart();Write("已请求开始钓鱼：先释放旧任务按键，待旧线程退出后开始新一轮。");}
-        void StopFishing(){exitSchedule=null;restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，自动重试已取消。");}
+        void StopFishing(){exitSchedule=null;restart.Cancel();if(runtime!=null)runtime.Stop();cumulative.Stop();Write("累计时长暂停："+cumulative.Display);Write("已请求停止钓鱼，任务已结束，不会自动重连；点击开始恢复。");}
         void ClearRunTime(){var path=Path.Combine(directory,"fishing-time.json");if(File.Exists(path))File.Copy(path,path+".before-clear",true);cumulative=new FishingRunTime(null,()=>restartClock.ElapsedMilliseconds);cumulative.Clear();RouteFiles.Save(path,"{\"Version\":1,\"ElapsedMilliseconds\":0}");cumulative=new FishingRunTime(path,()=>restartClock.ElapsedMilliseconds);elapsedLabel.Text="累计时长 00:00:00（下次开始计时）";Write("累计时长已清零，从下次点击开始钓鱼重新计时。");}
         void LaunchFishing(bool manual)
         {try{if(runtime!=null)runtime.Dispose();
@@ -227,7 +227,7 @@ namespace WoWProbe
             if(cumulative.Counting&&runtime!=null&&!runtime.WorkerAlive&&!runtime.Running&&!restart.ManualPending&&restart.DueAt<0)cumulative.Stop();
             elapsedLabel.Text="累计时长 "+cumulative.Display+(cumulative.Counting?"（计时中）":"（暂停）");
             if(cumulative.Counting&&restartClock.ElapsedMilliseconds>=nextTimeSave){cumulative.Save();nextTimeSave=restartClock.ElapsedMilliseconds+15000;}
-            if(runtime!=null)status.Text=(restart.ManualPending?"等待旧任务退出":restart.DueAt>=0?"重试倒计时 "+Math.Max(0,(restart.DueAt-restartClock.ElapsedMilliseconds+999)/1000)+"秒":runtime.Running?"运行中":"已停止")+" 抛竿"+runtime.Casts+" / 收获"+runtime.Catches+" / 圈"+runtime.Laps;
+            if(runtime!=null)status.Text=(restart.ManualPending?"等待旧任务退出":restart.DueAt>=0?"重试倒计时 "+Math.Max(0,(restart.DueAt-restartClock.ElapsedMilliseconds+999)/1000)+"秒":runtime.Running?"运行中":"任务已结束，不会自动重连；点击开始恢复")+" 抛竿"+runtime.Casts+" / 收获"+runtime.Catches+" / 圈"+runtime.Laps;
             if(recorder!=null&&!busy&&DateTime.UtcNow>=nextRecord){busy=true;try{if(recorder.Observe(Observe(false).Farm,false))recorder.Draft().Save(DraftPath);recordingWarning="";RefreshSummary();}catch(Exception e){if(recordingWarning!=e.Message||DateTime.UtcNow-lastRecordingWarning>TimeSpan.FromSeconds(10)){Write("录制提示："+e.Message);recordingWarning=e.Message;lastRecordingWarning=DateTime.UtcNow;}}finally{nextRecord=DateTime.UtcNow.AddMilliseconds(400);busy=false;}}
         }
         void Write(string message)
