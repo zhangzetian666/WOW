@@ -14,6 +14,15 @@ class FishingClientTests
     static void Sum(byte[] b){int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}b[126]=(byte)a;b[127]=(byte)c;}
     static int Main()
     {
+        Test("slow disk writes do not block caller and keep time snapshots ordered",()=>{
+            var entered=new System.Threading.ManualResetEvent(false);var release=new System.Threading.ManualResetEvent(false);var values=new System.Collections.Generic.List<string>();
+            var queue=new FishingBackgroundWrites(e=>{throw new Exception("Unexpected write failure",e);});
+            queue.Enqueue(()=>{entered.Set();release.WaitOne();});Check(entered.WaitOne(2000));
+            long now=0;var time=new FishingRunTime("unused-test-time",()=>now,(path,json)=>queue.Enqueue(()=>values.Add(json)));
+            try{time.Start();now=5000;time.Stop();time.Clear();time.Start();now=7000;time.Stop();Check(!queue.Drain().IsCompleted);}
+            finally{release.Set();queue.Drain().Wait();entered.Dispose();release.Dispose();}
+            Check(values.Count==5&&values[1].Contains("5000")&&values[2].Contains(":0")&&values[4].Contains("2000"));
+        });
         Test("ordinary failures and unexpected cancellation retry but explicit stops do not",()=>{
             Check(FishingRetryPolicy.BlockReason(new InvalidOperationException("游戏状态不可读"),false,false,false)==null);
             Check(FishingRetryPolicy.BlockReason(new OperationCanceledException("读取操作取消"),false,false,false)==null);
