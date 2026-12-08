@@ -7,7 +7,7 @@ namespace WoWProbe
         FishingMailCheckpoint mail;Navigator mailNavigation;int mailDetourPhase,mailNavigationWait=60;double mailDetourFacing;
         string MailPath{get{return Path.Combine(directory,"fishing-mail-checkpoint.json");}}
         void PrepareMailRoute(){if(mail.RecoveryNavigation)return;FishingMailRecoveryRoute.Prepare(mail,settings.Fishing.Calibration);mail.Save(MailPath);Report("邮箱已切换跑尸导航：逐点确认、按距离计算按键；取消自定义长按和随机间隔。");}
-        void ResumeMail(){if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);if(FishingMailRecoveryRoute.Changed(mail,settings.Mail)){File.Copy(MailPath,MailPath+".previous-route",true);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);Report("邮箱录制路线已更换：旧断点已备份，改从新路线第1点开始。");}mail.Settings.HoverRegion=settings.Mail.HoverRegion;mail.Settings.InteractKey=settings.Mail.InteractKey;mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;PrepareMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"；目标坐标以当前录制路线为准。");}
+        void ResumeMail(){if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);if(FishingMailRecoveryRoute.Changed(mail,settings.Mail)){File.Copy(MailPath,MailPath+".previous-route",true);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);Report("邮箱录制路线已更换：旧断点已备份，改从新路线第1点开始。");}FishingMailRecoveryRoute.RefreshDelivery(mail,settings.Mail);mail.Save(MailPath);Report("邮箱本轮设置：收件人="+mail.Settings.Recipient+"；指定物品="+mail.Settings.Items.Replace("\r"," ").Replace("\n","、"));mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;PrepareMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"；目标坐标以当前录制路线为准。");}
         void StartMail(){CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);PrepareMailRoute();mailNavigation=null;travel=null;}
         void MailMove(ushort key,int hold){host.RecordedRoutePulse(key,hold);mailNavigationWait=80;}
         void TickMail(OperationObservation o,long now)
@@ -31,6 +31,7 @@ namespace WoWProbe
     }
     public static class FishingMailRecoveryRoute
     {
+        public static void RefreshDelivery(FishingMailCheckpoint cp,FishingMailSettings current){cp.Settings.Items=current.Items;cp.Settings.Recipient=current.Recipient;cp.Settings.HoverRegion=current.HoverRegion;cp.Settings.InteractKey=current.InteractKey;}
         public static bool Changed(FishingMailCheckpoint cp,FishingMailSettings current){return current.Route!=null&&cp.Settings.Route.Fingerprint()!=current.Route.Fingerprint();}
         public static void Prepare(FishingMailCheckpoint cp,NavigationCalibration cal)
         {

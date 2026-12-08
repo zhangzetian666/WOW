@@ -118,14 +118,14 @@ namespace WoWProbe
             if(!first.Open){MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));first=MailWait(m=>m.Open,5000,"到达邮箱但交互键未打开邮箱；请检查邮箱交互键与终点朝向。");}
             MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
             if(current.Count!=0)throw new InvalidOperationException("发件箱已有附件，请先手动处理，避免误寄。");
-            int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
+            report("已进入发件箱；正在按指定完整名称扫描背包。收件人将在发送前填写并核对。");long nextProgress=clock()+5000;int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
             while(true)
             {
                 current=MailRead();if(!current.Open||!current.Send)throw new InvalidOperationException("邮箱已关闭或切换页面。");
                 if(current.Count!=count||current.Sum!=sum)throw new InvalidOperationException("附件发生非预期变化，未发送。");
                 if(current.Revision!=revision){revision=current.Revision;seen.Clear();deadline=clock()+60000;}
                 if(current.Total<1)throw new InvalidOperationException("背包数据不可读。");
-                if(current.Page>0)seen.Add(current.Page);
+                if(current.Page>0)seen.Add(current.Page);if(clock()>=nextProgress){report("邮寄扫描：已读取"+seen.Count+"/"+current.Total+"个格子；附件="+count+"/12；本页物品ID="+current.Item+"；名称匹配="+names.Contains(current.Name)+"；格子坐标="+(!current.ItemRect.IsEmpty));nextProgress=clock()+5000;}
                 if(current.Item>0&&current.Name==0)throw new InvalidOperationException("背包物品名称尚未读取完整，请等待物品缓存后重试。");
                 if(current.Item>0&&names.Contains(current.Name)&&!current.SafeItem){if(current.ItemStatus!=2)throw new InvalidOperationException("指定物品锁定或绑定/任务状态未知，暂不邮寄。物品ID="+current.Item);string identity=current.Bag+":"+current.Slot;if(skipped.Add(identity))report("跳过不可邮寄的绑定/任务物品：ID="+current.Item+" 数量="+current.Quantity);}
                 if(current.Eligible(names))
