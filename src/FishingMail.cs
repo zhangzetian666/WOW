@@ -126,12 +126,12 @@ namespace WoWProbe
                 File.Copy(pending,pending+".reconciled",true);File.Delete(pending);report("发件箱已确认清空；上次发送结果不计成功，按当前背包重新处理。");
             }
             if(current.Count!=0)throw new InvalidOperationException("发件箱已有未经脚本确认的附件，未发送。");
-            MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
+            MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0,emptyPasses=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
             while(true)
             {
                 current=MailRead();if(!current.Open||!current.Send)throw new InvalidOperationException("邮箱已关闭或切换页面。");
                 if(current.Count!=count||current.Sum!=sum)throw new InvalidOperationException("附件发生非预期变化，未发送。");
-                if(current.Revision!=revision){revision=current.Revision;seen.Clear();deadline=clock()+60000;}
+                if(current.Revision!=revision){revision=current.Revision;seen.Clear();emptyPasses=0;deadline=clock()+Math.Max(60000,current.Total*1200);}
                 if(current.Total<1)throw new InvalidOperationException("背包数据不可读。");
                 if(current.Page>0)seen.Add(current.Page);if(clock()>=nextProgress){report("邮寄扫描：已读取"+seen.Count+"/"+current.Total+"个格子；附件="+count+"/12；本页物品ID="+current.Item+"；名称匹配="+names.Contains(current.Name)+"；格子坐标="+(!current.ItemRect.IsEmpty));nextProgress=clock()+5000;}
                 if(current.Item>0&&current.Name==0)throw new InvalidOperationException("背包物品名称尚未读取完整，请等待物品缓存后重试。");
@@ -152,7 +152,7 @@ namespace WoWProbe
                     RouteFiles.Save(pending,"装入附件待核对：袋="+item.Bag+" 格="+item.Slot+" 物品="+item.Item+" 数量="+item.Quantity);
                     MailClick(item.ItemRect,true,item);
                     current=MailWait(m=>m.Count==nextCount&&m.Sum==nextSum,5000,"右键附件未确认；保留待核对记录，不重复点击。");
-                    attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
+                    emptyPasses=0;attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
                 }
                 bool exhausted=seen.Count>=current.Total;
                 if(count==12||exhausted&&count>0)
@@ -162,14 +162,14 @@ namespace WoWProbe
                     report("发送前检查：附件="+count+"/12；背包扫描完成="+exhausted+"；按钮状态已知="+current.SendStateKnown+"；可点击="+current.SendEnabled);if(current.SendStateKnown&&!current.SendEnabled)throw new InvalidOperationException("发送按钮仍不可用，保留附件并等待下次重新核对收件人与邮件主题。");MailClick(current.Buttons[3],false);
                     current=MailWait(m=>m.Success!=success&&m.Count==0||m.Failed!=failed,15000,"发送结果未确认；保留待核对记录，不自动重发。");
                     if(current.Failed!=failed)throw new InvalidOperationException("游戏反馈邮件发送失败，请核对收件人、邮资与物品。");
-                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+60000;MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);report("下一封收件人已填写并核对："+settings.Recipient);continue;
+                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+60000;MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);emptyPasses=0;nextProgress=clock();report("第"+(sent+1)+"批：重新扫描整个背包，仍有指定物品就继续装入；收件人已核对："+settings.Recipient);continue;
                 }
-                if(exhausted)break;
+                if(exhausted){emptyPasses++;if(emptyPasses>=2)break;seen.Clear();deadline=clock()+Math.Max(60000,current.Total*1200);report("本轮未发现剩余可邮寄指定物品，再完整复查一轮后进入收件箱。");}
                 if(clock()>deadline)throw new InvalidOperationException("背包分页扫描未完成，请检查插件反馈。");Idle(50);
             }
             report("邮寄指定物品扫描完成，共发送"+sent+"封；开始收件。");MailClick(MailRead().Buttons[1],false);current=MailWait(m=>m.Open&&!m.Send,3000,"未进入收件箱。");
             if(current.UnsafeInbox)throw new InvalidOperationException("收件箱存在付款取信或状态未知，未点击全部打开。");
-            MailClick(current.Buttons[4],false);Idle(2000);current=MailRead();MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,3000,"邮箱窗口尚未关闭。");report("已点击全部打开并等待2秒，邮箱已关闭，原路返回钓点。");
+            MailClick(current.Buttons[4],false);Idle(3000);current=MailRead();MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,3000,"邮箱窗口尚未关闭。");report("已点击全部打开并等待3秒，邮箱已关闭，原路返回钓点。");
         }
     }
 }

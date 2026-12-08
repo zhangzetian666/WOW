@@ -13,12 +13,12 @@ class FishingMailTests
     {
         public string Dir=Path.Combine(Path.GetTempPath(),"wow-mail-test-"+Guid.NewGuid());
         public FishingMailSettings Settings=new FishingMailSettings{Recipient="收件测试",Items="鱼"};
-        public int Left,Count,Page,Total=30,OpenAll,AttachClicks;public long LockedUntil;public uint Success,Failed,Revision=1,Sum,Recipient;
+        public int Left,Count,Page,Total=30,OpenAll,AttachClicks;public long LockedUntil;public bool LateStock;int reads;public uint Success,Failed,Revision=1,Sum,Recipient;
         public bool Open=true,Send,UnknownSend,WrongRecipient,UnsafeInbox,FailSend,NoAttach;public long Time,OpenAllAt,ClosedAt;public List<int> Batches=new List<int>();
         public Fake(int n){Left=n;Directory.CreateDirectory(Dir);}
         public FishingMailFrame Read()
         {
-            Page=Page%Total+1;
+            reads++;if(LateStock&&reads==45){Left=1;Revision++;}Page=Page%Total+1;
             var m=new FishingMailFrame{Open=Open,Send=Send,Count=Count,Success=Success,Failed=Failed,Recipient=Recipient,Sum=Sum,Total=Total,Page=Page,Revision=Revision,UnsafeInbox=UnsafeInbox};
             for(int i=0;i<6;i++)m.Buttons[i]=new Rectangle(10+i*20,10,10,10);
             if(Left>0){m.Item=6289;m.Name=TargetCatalog.HashName("鱼");m.Quantity=20;m.Bag=0;m.Slot=Left;m.SafeItem=Time>=LockedUntil;m.ItemRect=new Rectangle(500,500,30,30);}
@@ -38,6 +38,7 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("final recheck finds delayed inventory before opening inbox",()=>{using(var f=new Fake(0)){f.LateStock=true;f.Run();Check(f.AttachClicks==1&&f.Batches.Count==1&&f.OpenAll==1&&f.ClosedAt-f.OpenAllAt>=3000);}});
         Test("recipient spaces preserved in validation serialization and delivery",()=>{var p=FishingFixtures.Plan(true);using(var f=new Fake(1)){f.Settings.Enabled=true;f.Settings.Route=p.VendorRoute;f.Settings.Recipient="道可道  非强盗";f.Settings.Validate(true,p.Calibration);var js=new System.Web.Script.Serialization.JavaScriptSerializer();var copy=js.Deserialize<FishingMailSettings>(js.Serialize(f.Settings));Check(copy.Recipient=="道可道  非强盗");f.Settings=copy;f.Run();Check(f.Batches.Count==1);f.Settings.Recipient=" ";Reject(()=>f.Settings.Validate(true,p.Calibration));f.Settings.Recipient="名字\n另一行";Reject(()=>f.Settings.Validate(true,p.Calibration));}});
         Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==2);}});
         Test("stale record is archived and current inventory rescanned",()=>{using(var f=new Fake(0)){f.Count=1;f.Sum=1;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验=2");f.Run();Check(f.Batches.Count==1&&f.AttachClicks==1);}});
@@ -54,7 +55,7 @@ class FishingMailTests
         Test("mail recording saves every six seconds but endpoint and manual corner bypass interval",()=>{var p=FishingFixtures.Plan();var f=FishingFixtures.Observation(p).Game.Farm;long now=0;var recorder=new FishingRouteRecorder(p.Calibration,f,()=>now){MinimumPointIntervalMs=6000};for(int i=1;i<=5;i++){now=i*1000;f.Sequence++;f.X+=.001;Check(!recorder.Observe(f,false));}now=6000;f.Sequence++;f.X+=.001;Check(recorder.Observe(f,false)&&recorder.Count==2);now=6500;f.Sequence++;f.X+=.001;Check(recorder.Observe(f,true)&&recorder.Count==3);now=7000;f.Sequence++;f.X+=.001;Check(!recorder.Observe(f,false));});
         Test("legacy straight route reduction preserves endpoints and maps return progress",()=>{var r=FishingFixtures.Plan(true).VendorRoute.Clone();r.Points.Clear();for(int i=0;i<12;i++)r.Points.Add(new Waypoint{X=.1+i*.001,Y=.2,Tolerance=.0004});var reduced=FishingMailRouteReduction.Reduce(r,1);Check(reduced.Route.Points.Count==8&&r.Points.Count==12&&reduced.OriginalIndices[0]==0&&reduced.OriginalIndices[7]==11);Check(reduced.MapProgress(12,12,false)==8);int mapped=reduced.MapProgress(3,12,true);Check(reduced.OriginalIndices[7-mapped]<=8);});
         Test("legacy reduction does not remove a right angle or explicit wait",()=>{var r=FishingFixtures.Plan(true).VendorRoute.Clone();r.Points=new List<Waypoint>{new Waypoint{X=.1,Y=.1},new Waypoint{X=.11,Y=.1},new Waypoint{X=.11,Y=.11},new Waypoint{X=.12,Y=.11,WaitMilliseconds=500},new Waypoint{X=.13,Y=.11}};var reduced=FishingMailRouteReduction.Reduce(r,1);Check(reduced.OriginalIndices.Contains(1)&&reduced.OriginalIndices.Contains(2)&&reduced.OriginalIndices.Contains(3));});
-        Test("25 stacks send 12 12 1 then inbox and wait two seconds",()=>{using(var f=new Fake(25)){f.Run();Check(String.Join(",",f.Batches)=="12,12,1"&&f.AttachClicks==25&&f.OpenAll==1&&!f.Open&&f.ClosedAt-f.OpenAllAt>=2000);Check(!File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));}});
+        Test("25 stacks send 12 12 1 then recheck inbox and wait three seconds",()=>{using(var f=new Fake(25)){f.Run();Check(String.Join(",",f.Batches)=="12,12,1"&&f.AttachClicks==25&&f.OpenAll==1&&!f.Open&&f.ClosedAt-f.OpenAllAt>=3000);Check(!File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));}});
         Test("empty inventory still clicks open all once without sending empty mail",()=>{using(var f=new Fake(0)){f.Run();Check(f.Batches.Count==0&&f.OpenAll==1);}});
         Test("full 12 attachment batch does not send an extra empty batch",()=>{using(var f=new Fake(12)){f.Run();Check(f.Batches.Count==1&&f.Batches[0]==12);}});
         Test("unknown send acknowledgement never retries and leaves review marker",()=>{using(var f=new Fake(1)){f.UnknownSend=true;Reject(f.Run);Check(f.AttachClicks==1&&File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));Reject(f.Run);Check(f.AttachClicks==2);}});
