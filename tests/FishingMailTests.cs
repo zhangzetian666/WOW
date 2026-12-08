@@ -13,7 +13,7 @@ class FishingMailTests
     {
         public string Dir=Path.Combine(Path.GetTempPath(),"wow-mail-test-"+Guid.NewGuid());
         public FishingMailSettings Settings=new FishingMailSettings{Recipient="收件测试",Items="鱼"};
-        public int Left,Count,Page,Total=30,OpenAll,AttachClicks;public uint Success,Failed,Revision=1,Sum,Recipient;
+        public int Left,Count,Page,Total=30,OpenAll,AttachClicks;public long LockedUntil;public uint Success,Failed,Revision=1,Sum,Recipient;
         public bool Open=true,Send,UnknownSend,WrongRecipient,UnsafeInbox,FailSend,NoAttach;public long Time,OpenAllAt,ClosedAt;public List<int> Batches=new List<int>();
         public Fake(int n){Left=n;Directory.CreateDirectory(Dir);}
         public FishingMailFrame Read()
@@ -21,13 +21,13 @@ class FishingMailTests
             Page=Page%Total+1;
             var m=new FishingMailFrame{Open=Open,Send=Send,Count=Count,Success=Success,Failed=Failed,Recipient=Recipient,Sum=Sum,Total=Total,Page=Page,Revision=Revision,UnsafeInbox=UnsafeInbox};
             for(int i=0;i<6;i++)m.Buttons[i]=new Rectangle(10+i*20,10,10,10);
-            if(Left>0){m.Item=6289;m.Name=TargetCatalog.HashName("鱼");m.Quantity=20;m.SafeItem=true;m.ItemRect=new Rectangle(500,500,30,30);}
+            if(Left>0){m.Item=6289;m.Name=TargetCatalog.HashName("鱼");m.Quantity=20;m.Bag=0;m.Slot=Left;m.SafeItem=Time>=LockedUntil;m.ItemRect=new Rectangle(500,500,30,30);}
             return m;
         }
         public void Run()
         {
             new FishingMailDelivery{Read=Read,Clock=()=>Time,Delay=ms=>Time+=ms,Key=k=>{if(k==70)Open=true;},Report=s=>{},Recipient=n=>Recipient=TargetCatalog.HashName(WrongRecipient?"别人":n),Click=(r,right,item)=>{
-                if(right){AttachClicks++;if(NoAttach)return;Check(item!=null&&item.Item==6289);Left--;Count++;Sum+=6289*20;Revision++;return;}
+                if(right){Check(Recipient==TargetCatalog.HashName(Settings.Recipient));AttachClicks++;if(NoAttach)return;Check(item!=null&&item.Item==6289);Left--;Count++;Sum+=6289*20;Revision++;return;}
                 int button=(r.X-10)/20;
                 if(button==0)Send=true;else if(button==1)Send=false;
                 else if(button==3){if(FailSend){Failed++;return;}if(UnknownSend)return;Batches.Add(Count);Count=0;Sum=0;Success++;Revision++;Recipient=0;}
@@ -38,6 +38,10 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==0);}});
+        Test("mismatched preserved attachments never send",()=>{using(var f=new Fake(0)){f.Count=1;f.Sum=1;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验=2");Reject(f.Run);Check(f.Batches.Count==0);}});
+        Test("temporary unknown item waits then attaches after recipient verification",()=>{using(var f=new Fake(1)){f.LockedUntil=1000;f.Run();Check(f.AttachClicks==1&&f.Batches.Count==1&&f.Time>=1000);}});
+        Test("persistent unknown item is never clicked or sent",()=>{using(var f=new Fake(1)){f.LockedUntil=30000;Reject(f.Run);Check(f.AttachClicks==0&&f.Batches.Count==0&&f.Time>=20000);}});
         Test("six second recording persists observed tail before ending without altering cadence",()=>{var p=FishingFixtures.Plan();var f=FishingFixtures.Observation(p).Game.Farm;long now=0;var recorder=new FishingRouteRecorder(p.Calibration,f,()=>now){MinimumPointIntervalMs=6000};now=1000;f.Sequence++;f.X+=.003;Check(!recorder.Observe(f,false));var draft=recorder.Draft();draft.Validate();Check(recorder.Count==1&&draft.Points.Count==2&&draft.LastX==draft.Points[1].X);using(var files=new Fake(0)){string path=Path.Combine(files.Dir,"draft.json");draft.Save(path);var loaded=FishingRecordingDraft.Load(path);Check(loaded.LastX==f.X);var result=FishingRecordingFinalizer.Finish(recorder,()=>f,path);Check(result.Complete&&result.Points.Count==2);}});
         Test("failed endpoint read retains last valid tail and rejects forged mismatch",()=>{var p=FishingFixtures.Plan();var f=FishingFixtures.Observation(p).Game.Farm;long now=0;var recorder=new FishingRouteRecorder(p.Calibration,f,()=>now){MinimumPointIntervalMs=6000};now=1000;f.Sequence++;f.X+=.003;recorder.Observe(f,false);using(var files=new Fake(0)){string path=Path.Combine(files.Dir,"draft.json");var result=FishingRecordingFinalizer.Finish(recorder,()=>{throw new InvalidOperationException("unreadable");},path);Check(!result.Complete);var d=FishingRecordingDraft.Load(path);Check(d.Points.Count==2&&d.LastX==f.X);d.LastX+=.1;Reject(d.Validate);}});
         Test("resume refreshes delivery fields without resetting route progress",()=>{var p=FishingFixtures.Plan(true);var cp=FishingMailCheckpoint.Create(new FishingMailSettings{Route=p.VendorRoute,Items="旧物品",Recipient="旧收件人"},new FishingPoint());cp.Index=1;cp.Phase="Mail";var route=cp.Route;FishingMailRecoveryRoute.RefreshDelivery(cp,new FishingMailSettings{Items="羊排",Recipient="新收件人",InteractKey="F"});Check(cp.Settings.Items=="羊排"&&cp.Settings.Recipient=="新收件人"&&cp.Index==1&&cp.Phase=="Mail"&&cp.Route==route);});

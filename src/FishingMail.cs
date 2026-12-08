@@ -96,6 +96,7 @@ namespace WoWProbe
     }
     public sealed class FishingMailDelivery
     {
+        public static bool Uncertain(string path){if(!File.Exists(path))return false;try{return !System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(path),@"\A本批附件尚未发送：收件人=.+ 组数=(?:[1-9]|1[0-2]) 校验=\d+\z");}catch(IOException){return true;}}
         public Func<FishingMailFrame> Read;
         public Action<Rectangle,bool,FishingMailFrame> Click;
         public Action<string> Recipient,Report;
@@ -113,12 +114,26 @@ namespace WoWProbe
         {long end=clock()+ms;do{var m=Read();if(test(m))return m;Idle(80);}while(clock()<end);throw new InvalidOperationException(error);}
         public void Run(FishingMailSettings settings,string directory)
         {
-            string pending=Path.Combine(directory,"fishing-mail-pending.json");if(File.Exists(pending))throw new InvalidOperationException("存在待核对的邮寄动作，请核对邮箱后在客户端解除待核对。");
+                        string pending=Path.Combine(directory,"fishing-mail-pending.json");int recoveredCount=0;uint recoveredSum=0;
+            if(File.Exists(pending)){
+                var match=System.Text.RegularExpressions.Regex.Match(File.ReadAllText(pending),@"\A本批附件尚未发送：收件人=(.+) 组数=(\d+) 校验=(\d+)\z");
+                if(!match.Success||match.Groups[1].Value!=settings.Recipient||!Int32.TryParse(match.Groups[2].Value,out recoveredCount)||recoveredCount<1||recoveredCount>12||!UInt32.TryParse(match.Groups[3].Value,out recoveredSum))throw new InvalidOperationException("上次邮寄动作结果未确认，保留现场，不能自动重发。");
+            }
             var names=settings.Names();var first=MailRead();
             if(!first.Open){MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));first=MailWait(m=>m.Open,5000,"到达邮箱但交互键未打开邮箱；请检查邮箱交互键与终点朝向。");}
             MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
-            if(current.Count!=0)throw new InvalidOperationException("发件箱已有附件，请先手动处理，避免误寄。");
-            report("已进入发件箱；正在按指定完整名称扫描背包。收件人将在发送前填写并核对。");long nextProgress=clock()+5000;int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
+                        if(recoveredCount>0){
+                if(current.Count!=recoveredCount||current.Sum!=recoveredSum)throw new InvalidOperationException("保留附件与已确认记录不符，未发送。");
+                MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,recoveredCount,recoveredSum);
+                uint beforeSuccess=current.Success,beforeFailed=current.Failed;
+                RouteFiles.Save(pending,new JavaScriptSerializer().Serialize(new{Recipient=settings.Recipient,Count=recoveredCount,Sum=recoveredSum,Success=beforeSuccess,At=DateTime.Now}));
+                report("已核对保留的"+recoveredCount+"组附件，自动继续发送。");MailClick(current.Buttons[3],false);
+                current=MailWait(m=>m.Success!=beforeSuccess&&m.Count==0||m.Failed!=beforeFailed,15000,"续发结果尚未确认，保留记录，不重复发送。");
+                if(current.Failed!=beforeFailed)throw new InvalidOperationException("游戏反馈续发失败，保留记录。");
+                File.Delete(pending);report("保留附件邮寄成功：收件人="+settings.Recipient+"，附件="+recoveredCount+"组。");
+            }
+            if(current.Count!=0)throw new InvalidOperationException("发件箱已有未经脚本确认的附件，未发送。");
+            MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
             while(true)
             {
                 current=MailRead();if(!current.Open||!current.Send)throw new InvalidOperationException("邮箱已关闭或切换页面。");
@@ -127,15 +142,24 @@ namespace WoWProbe
                 if(current.Total<1)throw new InvalidOperationException("背包数据不可读。");
                 if(current.Page>0)seen.Add(current.Page);if(clock()>=nextProgress){report("邮寄扫描：已读取"+seen.Count+"/"+current.Total+"个格子；附件="+count+"/12；本页物品ID="+current.Item+"；名称匹配="+names.Contains(current.Name)+"；格子坐标="+(!current.ItemRect.IsEmpty));nextProgress=clock()+5000;}
                 if(current.Item>0&&current.Name==0)throw new InvalidOperationException("背包物品名称尚未读取完整，请等待物品缓存后重试。");
-                if(current.Item>0&&names.Contains(current.Name)&&!current.SafeItem){if(current.ItemStatus!=2)throw new InvalidOperationException("指定物品锁定或绑定/任务状态未知，暂不邮寄。物品ID="+current.Item);string identity=current.Bag+":"+current.Slot;if(skipped.Add(identity))report("跳过不可邮寄的绑定/任务物品：ID="+current.Item+" 数量="+current.Quantity);}
-                if(current.Eligible(names))
+                                string itemKey=current.Bag+":"+current.Slot+":"+current.Item+":"+current.Quantity;
+                bool alreadyAttached=attached.Contains(itemKey);
+                if(current.Item>0&&names.Contains(current.Name)&&!current.SafeItem&&!alreadyAttached){
+                    if(current.ItemStatus==2){if(skipped.Add(itemKey))report("跳过不可邮寄的绑定/任务物品：ID="+current.Item+" 数量="+current.Quantity);}
+                    else{long since;if(!waiting.TryGetValue(itemKey,out since)){since=clock();waiting[itemKey]=since;report("物品暂时锁定或状态未知，等待重读：袋="+current.Bag+" 格="+current.Slot+" ID="+current.Item);}
+                        if(clock()-since>=20000)throw new InvalidOperationException("指定物品等待20秒仍未确认可邮寄；已装入附件保留，请核对。ID="+current.Item);
+                        seen.Remove(current.Page);Idle(100);continue;
+                    }
+                }
+                if(current.SafeItem)waiting.Remove(itemKey);
+                if(current.Eligible(names)&&!alreadyAttached)
                 {
                     if(current.ItemRect.IsEmpty){if(!openedBags){MenuKey(66);openedBags=true;Idle(300);}var wanted=current;current=MailWait(m=>m.Bag==wanted.Bag&&m.Slot==wanted.Slot&&m.Item==wanted.Item&&m.Quantity==wanted.Quantity&&!m.ItemRect.IsEmpty&&m.Eligible(names),30000,"指定物品已找到，但背包插件未提供可核对的格子坐标；未盲点。");}
                     uint nextSum=unchecked(sum+current.Item*(uint)current.Quantity);int nextCount=count+1;var item=current;
                     RouteFiles.Save(pending,"装入附件待核对：袋="+item.Bag+" 格="+item.Slot+" 物品="+item.Item+" 数量="+item.Quantity);
                     MailClick(item.ItemRect,true,item);
                     current=MailWait(m=>m.Count==nextCount&&m.Sum==nextSum,5000,"右键附件未确认；保留待核对记录，不重复点击。");
-                    count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
+                    attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
                 }
                 bool exhausted=seen.Count>=current.Total;
                 if(count==12||exhausted&&count>0)
@@ -145,7 +169,7 @@ namespace WoWProbe
                     MailClick(current.Buttons[3],false);
                     current=MailWait(m=>m.Success!=success&&m.Count==0||m.Failed!=failed,15000,"发送结果未确认；保留待核对记录，不自动重发。");
                     if(current.Failed!=failed)throw new InvalidOperationException("游戏反馈邮件发送失败，请核对收件人、邮资与物品。");
-                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();revision=current.Revision;deadline=clock()+60000;continue;
+                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+60000;MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);report("下一封收件人已填写并核对："+settings.Recipient);continue;
                 }
                 if(exhausted)break;
                 if(clock()>deadline)throw new InvalidOperationException("背包分页扫描未完成，请检查插件反馈。");Idle(50);
