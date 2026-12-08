@@ -16,7 +16,7 @@ namespace WoWProbe
             if(Recipient==null||Items==null||Recipient.Length>100||Items.Length>16000)throw new FormatException("邮寄设置无效。");
             QuickCombatHotkeys.Key(InteractKey,"邮箱交互键");
             if(!Enabled||!ready)return;
-            if(String.IsNullOrWhiteSpace(Recipient)||Recipient.IndexOfAny(new[]{'\r','\n','\t',' ','/','|'})>=0)throw new FormatException("请填写准确的邮寄收件人名称（可含-服务器）。");
+            if(String.IsNullOrWhiteSpace(Recipient)||Recipient.IndexOfAny(new[]{'\r','\n','\t','/','|'})>=0)throw new FormatException("请填写准确的邮寄收件人名称（允许空格，可含-服务器）。");
             if(Names().Count==0)throw new FormatException("请填写邮寄物品完整名称，每行一个。");
             if(Route==null)throw new FormatException("请先录制邮箱路线。");Route.Validate();
             if(!MapIdentity.Matches(Route.MapId,Route.MapMode,Route.Zone,cal.MapId,cal.MapMode,cal.Zone))throw new FormatException("邮箱路线与当前钓点地图不一致。");

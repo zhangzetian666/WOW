@@ -38,6 +38,7 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("recipient spaces preserved in validation serialization and delivery",()=>{var p=FishingFixtures.Plan(true);using(var f=new Fake(1)){f.Settings.Enabled=true;f.Settings.Route=p.VendorRoute;f.Settings.Recipient="道可道  非强盗";f.Settings.Validate(true,p.Calibration);var js=new System.Web.Script.Serialization.JavaScriptSerializer();var copy=js.Deserialize<FishingMailSettings>(js.Serialize(f.Settings));Check(copy.Recipient=="道可道  非强盗");f.Settings=copy;f.Run();Check(f.Batches.Count==1);f.Settings.Recipient=" ";Reject(()=>f.Settings.Validate(true,p.Calibration));f.Settings.Recipient="名字\n另一行";Reject(()=>f.Settings.Validate(true,p.Calibration));}});
         Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==2);}});
         Test("stale record is archived and current inventory rescanned",()=>{using(var f=new Fake(0)){f.Count=1;f.Sum=1;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验=2");f.Run();Check(f.Batches.Count==1&&f.AttachClicks==1);}});
         Test("temporary unknown item waits then attaches after recipient verification",()=>{using(var f=new Fake(1)){f.LockedUntil=1000;f.Run();Check(f.AttachClicks==1&&f.Batches.Count==1&&f.Time>=1000);}});
