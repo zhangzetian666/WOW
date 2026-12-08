@@ -4,59 +4,43 @@ namespace WoWProbe
 {
     public sealed partial class FishingClientRuntime
     {
-        FishingMailCheckpoint mail;Navigator mailNavigation;bool mailBlocked,mailFinishingReturn;int mailDetours;
+        FishingMailCheckpoint mail;Navigator mailNavigation;int mailDetourPhase,mailNavigationWait=60;double mailDetourFacing;
         string MailPath{get{return Path.Combine(directory,"fishing-mail-checkpoint.json");}}
-        void ReduceMailRoute()
-        {
-            if(mail.RouteReduced)return;int before=mail.Route.Points.Count;var reduced=FishingMailRouteReduction.Reduce(mail.Route,settings.Fishing.Calibration.AxisScale);
-            mail.Index=mail.Phase=="Mail"?0:reduced.MapProgress(mail.Index,before,mail.Phase=="Back");mail.Route=reduced.Route;mail.RouteReduced=true;mail.Save(MailPath);
-            Report("邮箱路线精简："+before+" → "+mail.Route.Points.Count+"点；保留转角、端点及后续行进进度。");
-        }
-        void ResumeMail()
-        {
-            if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;
-            ReduceMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"。");
-        }
-        void StartMail()
-        {CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);ReduceMailRoute();mailNavigation=null;travel=null;}
+        void PrepareMailRoute(){if(mail.RecoveryNavigation)return;FishingMailRecoveryRoute.Prepare(mail,settings.Fishing.Calibration);mail.Save(MailPath);Report("邮箱已切换跑尸导航：逐点确认、按距离计算按键；取消自定义长按和随机间隔。");}
+        void ResumeMail(){if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;PrepareMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"。");}
+        void StartMail(){CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);PrepareMailRoute();mailNavigation=null;travel=null;}
+        void MailMove(ushort key,int hold){host.RecordedRoutePulse(key,hold);mailNavigationWait=80;}
         void TickMail(OperationObservation o,long now)
         {
-            if(o.Farm.Casting||o.Farm.Channeling||o.Farm.InCombat){Report("邮箱任务等待脱战及读条结束。");return;}
-            if(mail.Phase=="Mail")
-            {
-                double delta=NavigationMath.Normalize(mail.Settings.Facing-o.Farm.Facing);
-                if(Math.Abs(delta)>.06){host.Idle(host.Timing.Draw(settings.Mail.PressDelay));host.Pulse(delta*settings.Fishing.Calibration.FacingSign>0?settings.Fishing.Movement.TurnRight:settings.Fishing.Movement.TurnLeft,FishingMailMotion.TurnHold(delta,settings.Fishing.Calibration.TurnRadiansPerSecond),null,current=>Math.Abs(NavigationMath.Normalize(mail.Settings.Facing-current.Facing))<=.06);return;}
+            mailNavigationWait=60;var f=o.Farm;if(f.Casting||f.Channeling||f.InCombat)return;
+            if(mail.Phase=="Mail"){
+                var facing=FishingArrivalFacing.Next(f,new FishingPoint{Facing=mail.Settings.Facing},settings.Fishing.Calibration,settings.Fishing.Movement);
+                if(facing.Action!=FishingAction.None){MailMove(facing.Key,facing.HoldMilliseconds);return;}
                 host.MailItems(mail.Settings,directory);bagFailure.Handled();mail.Phase="Back";mail.Index=0;mail.Save(MailPath);mailNavigation=null;return;
             }
-            if(mailNavigation==null)mailNavigation=new Navigator(mail.Route,settings.Fishing.Calibration,mail.Phase=="Back",false,mail.Index,NavigationPurpose.VendorReturn,Int64.MaxValue){ForwardPulseLimit=3000,PassThroughWaypoints=true};
-            if(mailBlocked){mailBlocked=false;if(++mailDetours>3)throw new InvalidOperationException("邮箱路线连续受阻，保留当前位置与后续路点，请检查障碍。");Report("邮箱路线坐标持续不变，后退并调整方向，重新接近当前路点。");host.Pulse(settings.Fishing.Movement.Backward,300);host.Pulse(mailDetours%2==1?settings.Fishing.Movement.TurnLeft:settings.Fishing.Movement.TurnRight,250);host.Pulse(mailDetours%2==1?settings.Fishing.Movement.StrafeLeft:settings.Fishing.Movement.StrafeRight,350);return;}
-            var f=o.Farm;var command=mailNavigation.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,Sequence=f.Sequence,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=f.X,Y=f.Y,Facing=f.Facing,Dead=f.PlayerDead,Ghost=f.PlayerGhost,Combat=f.InCombat},now);
+            if(mailNavigation==null)mailNavigation=QuickServicePaths.RecordedNavigator(mail.Route,settings.Fishing.Calibration,mail.Phase=="Back",mail.Index,NavigationPurpose.VendorReturn);
+            // Match QuickRecovery: back, turn, verify heading, short forward.
+            if(mailDetourPhase!=0){if(mailDetourPhase==1)mailDetourFacing=f.Facing;else if(!MouseLookInput.TurnObserved(mailDetourFacing,f.Facing))throw new InvalidOperationException("邮箱脱困未确认朝向变化，保留路线进度。");MailMove(mailDetourPhase==1?settings.Fishing.Movement.TurnRight:settings.Fishing.Movement.Forward,350);mailDetourPhase=mailDetourPhase==1?2:0;return;}
+            var c=mailNavigation.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,Sequence=f.Sequence,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=f.X,Y=f.Y,Facing=f.Facing,Dead=f.PlayerDead,Ghost=f.PlayerGhost,Combat=f.InCombat},now);
             if(mail.Index!=mailNavigation.TargetIndex){mail.Index=mailNavigation.TargetIndex;mail.Save(MailPath);}
-            if(command.Action==NavigationAction.Stop)throw new InvalidOperationException("邮箱路线："+command.Reason);
-            if(command.Action==NavigationAction.Completed)
-            {
-                if(mail.Phase=="Go"){mail.Phase="Mail";mail.Index=0;mail.Save(MailPath);mailNavigation=null;Report("到达邮箱路线终点，核对朝向后打开邮箱。");}
-                else{point=mail.ReturnPoint;mail=null;mailNavigation=null;mailFinishingReturn=true;File.Delete(MailPath);BeginTravel(f,picker.Segment);Report("邮箱原路返回完成，回到原钓点并恢复面水朝向后续钓。");}return;
+            if(c.Action==NavigationAction.Stop)throw new InvalidOperationException("邮箱路线："+c.Reason);
+            if(c.Action==NavigationAction.Completed){if(mail.Phase=="Go"){mail.Phase="Mail";mail.Index=0;mail.Save(MailPath);mailNavigation=null;}else{point=mail.ReturnPoint;mail=null;mailNavigation=null;File.Delete(MailPath);BeginTravel(f,picker.Segment);}return;}
+            if(c.Action==NavigationAction.Jump||c.Action==NavigationAction.StrafeLeft){mailDetourPhase=1;Report("邮箱受阻：按跑尸规则后退、转向后试走。");MailMove(settings.Fishing.Movement.Backward,250);return;}
+            if(c.Action!=NavigationAction.None){Report("邮箱"+(mail.Phase=="Go"?"去程":"返程")+"：路点"+(c.TargetIndex+1)+"，"+c.Reason);MailMove(settings.Fishing.Movement.For(c.Action),c.HoldMilliseconds);}
+        }
+    }
+    public static class FishingMailRecoveryRoute
+    {
+        public static void Prepare(FishingMailCheckpoint cp,NavigationCalibration cal)
+        {
+            var original=cp.Settings.Route;bool complete=cp.Index>=cp.Route.Points.Count;int sourceIndex=0;
+            if(!complete&&cp.Phase!="Mail"){
+                var target=cp.Route.Points[cp.Phase=="Back"?cp.Route.Points.Count-1-cp.Index:cp.Index];double best=Double.MaxValue;
+                for(int i=0;i<original.Points.Count;i++){var p=original.Points[i];double d=NavigationMath.Distance(target.X-p.X,target.Y-p.Y,cal.AxisScale);if(d<best){best=d;sourceIndex=i;}}
             }
-            if(command.Action==NavigationAction.Forward)
-            {
-                var probe=new FishingMailMotion();probe.Stuck(f,now,settings.Fishing.Calibration.AxisScale);
-                Report("邮箱"+(mail.Phase=="Go"?"去程":"返程")+"：连续前进，路点"+(mailNavigation.TargetIndex+1)+"；途中核对坐标、转弯及障碍。");
-                int hold=host.Timing.Draw(settings.Mail.CruiseHold),delay=host.Timing.Draw(settings.Mail.PressDelay);
-                Report("邮箱前进计划：按住="+(hold/1000.0).ToString("F3")+"秒，按下前等待="+(delay/1000.0).ToString("F3")+"秒；遇转弯/到点/受阻提前释放。");host.Idle(delay);
-                host.MailCruise(settings.Fishing.Movement.Forward,hold,current=>{
-                    var c=mailNavigation.Step(new NavigationSample{Fresh=current.Fresh,KnownCore=current.KnownCore,ReadFailures=current.ReadFailures,Sequence=current.Sequence,MapId=current.MapId,MapMode=current.MapMode,Zone=current.Zone,X=current.X,Y=current.Y,Facing=current.Facing,Dead=current.PlayerDead,Ghost=current.PlayerGhost,Combat=current.InCombat},clock.ElapsedMilliseconds);
-                    if(c.Action==NavigationAction.Jump||c.Action==NavigationAction.StrafeLeft)mailBlocked=true;
-                    if(c.Action!=NavigationAction.Forward&&c.Action!=NavigationAction.None)return true;
-                    if(probe.Stuck(current,clock.ElapsedMilliseconds,settings.Fishing.Calibration.AxisScale)){mailBlocked=true;return true;}
-                    if(mailNavigation.Completed)return true;
-                    var target=mailNavigation.WorkingRoute.Points[mailNavigation.TargetIndex];
-                    // Stop at the final mailbox/fishing end; ordinary recorded points are passed without key-up.
-                    return FishingMailMotion.NeedsTurn(current,target,settings.Fishing.Calibration)||mailNavigation.TargetIndex==mailNavigation.WorkingRoute.Points.Count-1&&NavigationMath.Distance(current.X-target.X,current.Y-target.Y,settings.Fishing.Calibration.AxisScale)<=target.Tolerance;
-                });
-                if(mail.Index!=mailNavigation.TargetIndex){mail.Index=mailNavigation.TargetIndex;mail.Save(MailPath);mailDetours=0;}
-            }
-            else if(command.Action!=NavigationAction.None){Report("邮箱路线："+command.Reason);host.Pulse(settings.Fishing.Movement.For(command.Action),command.HoldMilliseconds,x=>!x.Farm.Casting&&!x.Farm.Channeling);}
+            var route=QuickServicePaths.StraightSegments(new QuickRoutePlan{Route=original,Calibration=cal},original);var mapping=new System.Collections.Generic.List<int>();int at=0;
+            foreach(var p in route.Points){while(at<original.Points.Count-1&&(Math.Abs(original.Points[at].X-p.X)>1e-10||Math.Abs(original.Points[at].Y-p.Y)>1e-10))at++;mapping.Add(at);}
+            var reduced=new FishingMailReducedRoute{Route=route,OriginalIndices=mapping};cp.Index=cp.Phase=="Mail"?0:complete?route.Points.Count:reduced.MapProgress(cp.Phase=="Back"?original.Points.Count-1-sourceIndex:sourceIndex,original.Points.Count,cp.Phase=="Back");cp.Route=route;cp.RecoveryNavigation=true;
         }
     }
 }

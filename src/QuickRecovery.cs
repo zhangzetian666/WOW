@@ -116,7 +116,7 @@ namespace WoWProbe
                 if(distance>.008)
                 {double ratio=(distance-.008)/distance;work.Points.Add(new Waypoint{X=end.X+(corpseX-end.X)*ratio,Y=end.Y+(corpseY-end.Y)*ratio,Tolerance=.001,Action="wait"});}
                 if(work.Points.Count<2)return Command(QuickRecoveryAction.None,"已接近实际死亡点，等待尸体复活按钮和冷却，不与灵魂医者交互。");
-                navigator=new Navigator(work,calibration,false,false,0,NavigationPurpose.CorpseRun,120000){ForwardPulseLimit=3000};
+                navigator=QuickServicePaths.RecordedNavigator(work,calibration,false,0,NavigationPurpose.CorpseRun);
             }
             if(detourPhase!=0){if(detourPhase==1)detourFacing=f.Facing;else if(!MouseLookInput.TurnObserved(detourFacing,f.Facing))return Stop("跑尸脱困未确认朝向改变，停止盲目前进。");var move=Command(QuickRecoveryAction.Key,detourPhase==1?"跑尸受阻：转向换方向。":"跑尸脱困：短距离试走，再接回录制路线。");move.Key=(ushort)(detourPhase==1?39:QuickMovement.Forward);move.Hold=350;detourPhase=detourPhase==1?2:0;return move;}
             var n=navigator.Step(new NavigationSample{X=f.X,Y=f.Y,Facing=f.Facing,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,Sequence=f.Sequence,Fresh=f.Fresh,KnownCore=f.KnownCore,Ghost=f.PlayerGhost,Dead=f.PlayerDead,Combat=f.InCombat,ReadFailures=f.ReadFailures},now);

@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.49";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.50";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -77,7 +77,6 @@ namespace WoWProbe
             row=Row();row.Controls.Add(Button("开始录制邮箱路线",()=>BeginRecording(false,true)));row.Controls.Add(Button("补记当前点（转弯处）",RecordMailCorner));row.Controls.Add(Button("结束并保存邮箱路线",EndRecording));cancelMailRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelMailRecording);row.Controls.Add(Button("继续上次邮箱录制",()=>ResumeRecording(false,true)));page.Controls.Add(row);page.Controls.Add(mailLabel);
             row=Row();row.Controls.Add(new Label{AutoSize=true,Text="收件人完整名称"});mailRecipient.Text=settings.Mail.Recipient;row.Controls.Add(mailRecipient);row.Controls.Add(new Label{AutoSize=true,Text="邮箱交互键"});mailKey.Text=settings.Mail.InteractKey;row.Controls.Add(mailKey);page.Controls.Add(row);
             Info(page,"需要邮寄的物品完整名称，每行一个。仅寄送名单内非绑定、非任务物品；不寄金币、不使用付款取信。");mailItems.Text=settings.Mail.Items;page.Controls.Add(mailItems);
-            Pair(page,"mailHoldMin","mailHoldMax","邮箱连续前进按住（秒）",settings.Mail.CruiseHold,.3m,4.5m,2);Pair(page,"mailGapMin","mailGapMax","邮箱移动检查间隔（秒）",settings.Mail.KeyGap,.01m,.3m,2);Pair(page,"mailPressMin","mailPressMax","邮箱前进按下前等待（秒）",settings.Mail.PressDelay,0,.2m,2);
             row=Row();row.Controls.Add(Button("保存邮寄设置",Save));row.Controls.Add(Button("核对后解除邮寄待确认",ResetMail));page.Controls.Add(row);
             Info(page,"从钓鱼区录制可通行路线，抵达邮箱、面向邮箱并打开后结束。回到终点使用交互键打开邮箱，请先确认此键在当前角色能打开附近邮箱。更新配套WoWProbe后需/reload。邮箱、NPC及跑尸路线独立保存。每封最多12组，末批不足12组也发送；成功后收件箱点全部打开，等2秒关闭，原路返回钓点。仅收到游戏包满错误才触发，零空格仍可钓鱼。发送结果不明时暂停，人工核对后解除，不重复发信。");
             page=Page(tabs,"包满摧毁");Check(page,"destroyEnabled","背包满后自动摧毁指定物品（优先于售卖）",settings.DestroyWhenFull);
@@ -128,7 +127,7 @@ namespace WoWProbe
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
             settings.ClockExitEnabled=C("clockExit");settings.ClockExitFrom=exitFrom.Text.Trim();settings.ClockExitTo=exitTo.Text.Trim();
             settings.BagOpenSeconds=V("bagOpenSeconds");settings.DestroyWhenFull=C("destroyEnabled");settings.DestroyRightDrag=C("destroyRight");settings.DestroyItemName=destroyName.Text.Trim();settings.DestroyFreeSlots=(int)V("destroySlots");
-            settings.AutoCorpse=C("corpse");settings.Mail.CruiseHold=Range("mailHoldMin","mailHoldMax");settings.Mail.KeyGap=Range("mailGapMin","mailGapMax");settings.Mail.PressDelay=Range("mailPressMin","mailPressMax");settings.Mail.Enabled=C("mailEnabled");settings.Mail.Recipient=mailRecipient.Text.Trim();settings.Mail.Items=mailItems.Text;settings.Mail.InteractKey=mailKey.Text.Trim().ToUpperInvariant();
+            settings.AutoCorpse=C("corpse");settings.Mail.Enabled=C("mailEnabled");settings.Mail.Recipient=mailRecipient.Text.Trim();settings.Mail.Items=mailItems.Text;settings.Mail.InteractKey=mailKey.Text.Trim().ToUpperInvariant();
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
             settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
             settings.TimedKeyEnabled=C("periodicKey");settings.TimedKey=(int)V("periodicKeyValue");settings.KeyMinutes=Range("keyMin","keyMax");
@@ -212,7 +211,7 @@ namespace WoWProbe
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
             checks["clockExit"].Checked=settings.ClockExitEnabled;exitFrom.Text=settings.ClockExitFrom;exitTo.Text=settings.ClockExitTo;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);checks["destroyEnabled"].Checked=settings.DestroyWhenFull;checks["destroyRight"].Checked=settings.DestroyRightDrag;destroyName.Text=settings.DestroyItemName;SetNumber("destroySlots",settings.DestroyFreeSlots);
-            checks["corpse"].Checked=settings.AutoCorpse;SetRange("mailHold",settings.Mail.CruiseHold);SetRange("mailGap",settings.Mail.KeyGap);SetRange("mailPress",settings.Mail.PressDelay);checks["mailEnabled"].Checked=settings.Mail.Enabled;mailRecipient.Text=settings.Mail.Recipient;mailItems.Text=settings.Mail.Items;mailKey.Text=settings.Mail.InteractKey;
+            checks["corpse"].Checked=settings.AutoCorpse;checks["mailEnabled"].Checked=settings.Mail.Enabled;mailRecipient.Text=settings.Mail.Recipient;mailItems.Text=settings.Mail.Items;mailKey.Text=settings.Mail.InteractKey;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
             checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);
             checks["periodicKey"].Checked=settings.TimedKeyEnabled;SetNumber("periodicKeyValue",settings.TimedKey);SetRange("key",settings.KeyMinutes);

@@ -61,6 +61,8 @@ namespace WoWProbe
     }
     public static class QuickServicePaths
     {
+        public static Navigator RecordedNavigator(RouteDocument route,NavigationCalibration calibration,bool reverse,int startIndex,NavigationPurpose purpose)
+        {return new Navigator(route,calibration,reverse,false,startIndex,purpose,120000){ForwardPulseLimit=3000};}
         static int NearbyServicePoint(QuickRoutePlan p,QuickVendorSettings s,FarmObservation o,out double distance)
         {distance=Double.PositiveInfinity;int index=-1;for(int i=0;i<s.Points.Count;i++){var w=s.Points[i];double d=NavigationMath.Distance(o.X-w.X,o.Y-w.Y,p.Calibration.AxisScale);if(d<distance){distance=d;index=i;}}return index;}
         public static RouteDocument StartReturn(QuickRoutePlan p,FarmObservation start)
