@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.46";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.47";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -186,8 +186,8 @@ namespace WoWProbe
                 var result=FishingRecordingFinalizer.Finish(recorder,()=>{observed=Observe(true);return observed.Farm;},DraftPath);
                 if(!result.Complete){recorder=null;RefreshSummary();Write(result.Message);MessageBox.Show(this,result.Message,"录制已结束，草稿已保存");return;}
                 var candidate=settings.Clone();if(recordingMail){
-                    WindowState=FormWindowState.Minimized;GrindCli.FocusGameWindow();System.Threading.Thread.Sleep(200);
-                    try{var m=GrindCli.FishingMail();if(!m.Open)throw new InvalidOperationException("请先打开邮箱，再结束录制；草稿已保留。");}finally{WindowState=FormWindowState.Normal;Activate();}
+                    // Recording stores the verified walked coordinates, not a mail transaction.
+                    // Mail availability is checked again at runtime before any item input.
                     var cal=recorder.Calibration;candidate.Mail.Route=new RouteDocument{RouteId="fishing-mail",Name="邮箱往返路线",RouteType="vendor_return",AllowReverse=true,MapId=cal.MapId,MapMode=cal.MapMode,Zone=cal.Zone,Points=result.Points};candidate.Mail.Route.Points[candidate.Mail.Route.Points.Count-1].Tolerance=.0003;candidate.Mail.Route.Validate();candidate.Mail.Facing=observed.Farm.Facing;
                 }else if(recordingCorpse){candidate.CorpseRoute=FishingRecoveryRoutes.Create(recorder.Calibration,result.Points);candidate.AutoCorpse=true;}else candidate.Service=FishingRecordingFinalizer.Service(candidate.Service,recorder.Calibration,result.Points,observed.Farm,npc.Text.Trim(),C("repair"));
                 candidate.Save(Path.Combine(directory,"fishing-settings.json"));settings=candidate;recorder=null;Populate();

@@ -36,7 +36,7 @@ e.GameTooltip={IsShown=function()return true end,GetItem=function()return "鱼",
 e.GetCurrentKeyBoardFocus=function()return e.SendMailNameEditBox end
 local bound=false;local quest=false
 e.C_Container={GetContainerNumSlots=function(b)return b==0 and 2 or 0 end,GetContainerItemInfo=function(b,s)if s==1 then return {itemID=6289,stackCount=20,isLocked=false,isBound=bound,hyperlink="|Hitem:6289|h[鱼]|h"}end end,GetContainerItemQuestInfo=function()return {isQuestItem=quest,questID=0}end}
-e.WoWProbe={operationsState={revision=7},HashUTF8=function(s)local h=5381;for i=1,#s do h=(h*33+s:byte(i))%4294967296 end;return h==0 and 1 or h end}
+e.WoWProbe={operationsState={revision=7},HashUTF8=function(s)if type(s)~="string" or #s==0 then return nil end;local h=5381;for i=1,#s do h=(h*33+s:byte(i))%4294967296 end;return h==0 and 1 or h end}
 local chunk=assert(loadfile("addon/WoWProbe/FishingMail.lua"));setfenv(chunk,e);chunk()
 local core={0,0,0,0,42,0};local function packet()return e.WoWProbe.BuildFishingMailPacket(core)end
 local function word(p,i)return p[i+1]+256*p[i+2]end
@@ -48,7 +48,9 @@ event.OnEvent(event,"MAIL_SEND_SUCCESS");event.OnEvent(event,"MAIL_FAILED");p=pa
 bound=true;check(packet()[43]==2,"bound excluded");bound=false;quest=true;check(packet()[43]==2,"quest excluded");quest=false
 now=.11;check(dw(packet(),34)==0,"empty slot readable");now=0
 e.MailFrame.shown=false;p=packet();check(p[7]==0 and word(p,26)==0,"closed mailbox avoids inventory scanning");e.MailFrame.shown=true
-attached=0;WoWProbeFishingMailFixture=packet()
+attached=0;e.SendMailNameEditBox.text="";p=packet();check(p[7]==3 and dw(p,16)==0,"empty recipient does not freeze mailbox feedback")
+e.SendMailFrame.shown=false;p=packet();check(p[7]==1 and dw(p,16)==0,"inbox with empty recipient remains readable")
+e.SendMailFrame.shown=true;e.SendMailNameEditBox.text="收件测试";WoWProbeFishingMailFixture=packet()
 local a,b=0,0;for i=1,126 do a=(a+WoWProbeFishingMailFixture[i])%255;b=(b+a)%255 end
 check(WoWProbeFishingMailFixture[127]==a and WoWProbeFishingMailFixture[128]==b,"checksum")
 print("Mail Lua tests: "..passed.."/"..passed.." passed")

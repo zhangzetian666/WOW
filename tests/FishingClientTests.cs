@@ -125,7 +125,7 @@ class FishingClientTests
         });
         Test("default and Camelot addon manifests load the same fishing feedback file",()=>{
             string normal=File.ReadAllText("addon/WoWProbe/WoWProbe.toc"),camelot=File.ReadAllText("addon/WoWProbe/WoWProbe_Camelot.toc");
-            Check(normal==camelot&&normal.Contains("0.5.23-fishing")&&normal.Contains("Fishing.lua")&&normal.IndexOf("Fishing.lua")>normal.IndexOf("Operations.lua")&&normal.IndexOf("FishingLoot.lua")>normal.IndexOf("Fishing.lua")&&normal.IndexOf("FishingMail.lua")>normal.IndexOf("FishingLoot.lua"));
+            Check(normal==camelot&&normal.Contains("0.5.24-fishing")&&normal.Contains("Fishing.lua")&&normal.IndexOf("Fishing.lua")>normal.IndexOf("Operations.lua")&&normal.IndexOf("FishingLoot.lua")>normal.IndexOf("Fishing.lua")&&normal.IndexOf("FishingMail.lua")>normal.IndexOf("FishingLoot.lua"));
         });
         Test("automatic focus return waits for idle input and never overrides held keys or disabled setting",()=>{
             Check(!FishingFocusRecovery.MayReturn(true,false,true,14999,15));Check(FishingFocusRecovery.MayReturn(true,false,true,15000,15));

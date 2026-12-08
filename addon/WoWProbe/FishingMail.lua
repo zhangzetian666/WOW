@@ -61,7 +61,9 @@ function P.BuildFishingMailPacket(core)
         local attachments,sum=0,0
         for i=1,12 do local name,id,_,count=GetSendMailItem(i);if name then attachments=attachments+1;if id and count then sum=(sum+id*count)%4294967296 else sum=4294967295 end end end
         put(7,attachments);u32(120,sum)
-        u32(16,P.HashUTF8(SendMailNameEditBox and SendMailNameEditBox:GetText() or ""))
+        -- An empty recipient is normal while recording or viewing the inbox.
+        -- HashUTF8 deliberately returns nil for empty strings; encode unknown as zero.
+        u32(16,P.HashUTF8(SendMailNameEditBox and SendMailNameEditBox:GetText() or "") or 0)
         local money=GetSendMailMoney and GetSendMailMoney();local cod=GetSendMailCOD and GetSendMailCOD()
         u32(20,type(money)=="number" and money or 4294967295);put(24,type(cod)~="number" and 2 or cod>0 and 1 or 0)
         local unsafe=false;local n=GetInboxNumItems and GetInboxNumItems()

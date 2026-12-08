@@ -917,7 +917,12 @@ local function update()
         if P.BuildFishingPacket then
             if P.BuildFishingMailPacket and P.fishingMailCells then
                 local ok,mail=pcall(P.BuildFishingMailPacket,packet)
-                if ok then pcall(P.RenderPacket,mail,P.fishingMailCells) end
+                if ok then pcall(P.RenderPacket,mail,P.fishingMailCells)
+                else
+                    errorRecord("fishing.mail",mail)
+                    local invalid={};for i=1,128 do invalid[i]=0 end
+                    pcall(P.RenderPacket,invalid,P.fishingMailCells)
+                end
             end
             if P.BuildFishingLootPacket and P.fishingLootCells then
                 local good,loot=pcall(P.BuildFishingLootPacket,packet)
