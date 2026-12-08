@@ -6,13 +6,19 @@ namespace WoWProbe
     {
         FishingMailCheckpoint mail;Navigator mailNavigation;bool mailBlocked,mailFinishingReturn;int mailDetours;
         string MailPath{get{return Path.Combine(directory,"fishing-mail-checkpoint.json");}}
+        void ReduceMailRoute()
+        {
+            if(mail.RouteReduced)return;int before=mail.Route.Points.Count;var reduced=FishingMailRouteReduction.Reduce(mail.Route,settings.Fishing.Calibration.AxisScale);
+            mail.Index=mail.Phase=="Mail"?0:reduced.MapProgress(mail.Index,before,mail.Phase=="Back");mail.Route=reduced.Route;mail.RouteReduced=true;mail.Save(MailPath);
+            Report("邮箱路线精简："+before+" → "+mail.Route.Points.Count+"点；保留转角、端点及后续行进进度。");
+        }
         void ResumeMail()
         {
             if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;
-            Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"。");
+            ReduceMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"。");
         }
         void StartMail()
-        {CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);mailNavigation=null;travel=null;}
+        {CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);ReduceMailRoute();mailNavigation=null;travel=null;}
         void TickMail(OperationObservation o,long now)
         {
             if(o.Farm.Casting||o.Farm.Channeling||o.Farm.InCombat){Report("邮箱任务等待脱战及读条结束。");return;}

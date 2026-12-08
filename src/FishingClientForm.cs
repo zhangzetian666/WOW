@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.48";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.49";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -74,7 +74,7 @@ namespace WoWProbe
             Info(page,"前进标定上限已提高到1.0000。0.01代表每秒移动1个地图坐标点；它用于估算按键时长，不改变游戏跑速，填得越大反而按得越短。请按当前地图实测位移÷前进时间填写，不要把游戏的7码/秒填成7。");
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
             page=Page(tabs,"自动邮寄");Check(page,"mailEnabled","游戏提示包满后自动邮寄（优先于摧毁及售卖）",settings.Mail.Enabled);
-            row=Row();row.Controls.Add(Button("开始录制邮箱路线",()=>BeginRecording(false,true)));row.Controls.Add(Button("结束并保存邮箱路线",EndRecording));cancelMailRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelMailRecording);row.Controls.Add(Button("继续上次邮箱录制",()=>ResumeRecording(false,true)));page.Controls.Add(row);page.Controls.Add(mailLabel);
+            row=Row();row.Controls.Add(Button("开始录制邮箱路线",()=>BeginRecording(false,true)));row.Controls.Add(Button("补记当前点（转弯处）",RecordMailCorner));row.Controls.Add(Button("结束并保存邮箱路线",EndRecording));cancelMailRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelMailRecording);row.Controls.Add(Button("继续上次邮箱录制",()=>ResumeRecording(false,true)));page.Controls.Add(row);page.Controls.Add(mailLabel);
             row=Row();row.Controls.Add(new Label{AutoSize=true,Text="收件人完整名称"});mailRecipient.Text=settings.Mail.Recipient;row.Controls.Add(mailRecipient);row.Controls.Add(new Label{AutoSize=true,Text="邮箱交互键"});mailKey.Text=settings.Mail.InteractKey;row.Controls.Add(mailKey);page.Controls.Add(row);
             Info(page,"需要邮寄的物品完整名称，每行一个。仅寄送名单内非绑定、非任务物品；不寄金币、不使用付款取信。");mailItems.Text=settings.Mail.Items;page.Controls.Add(mailItems);
             Pair(page,"mailHoldMin","mailHoldMax","邮箱连续前进按住（秒）",settings.Mail.CruiseHold,.3m,4.5m,2);Pair(page,"mailGapMin","mailGapMax","邮箱移动检查间隔（秒）",settings.Mail.KeyGap,.01m,.3m,2);Pair(page,"mailPressMin","mailPressMax","邮箱前进按下前等待（秒）",settings.Mail.PressDelay,0,.2m,2);
@@ -154,8 +154,8 @@ namespace WoWProbe
             try{
                 var f=Observe(false).Farm;SetMap(f);
                 if(File.Exists(DraftPath))File.Copy(DraftPath,Path.ChangeExtension(DraftPath,"previous.json"),true);
-                var next=new FishingRouteRecorder(settings.Fishing.Calibration,f,null,corpse);next.Draft().Save(DraftPath);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
-                Write(mail?"开始录制邮箱路线，请走到邮箱、面向并打开邮箱后结束。":corpse?"开始录制跑尸路线，已保存起点；沿可通行路径走到钓鱼区后结束。":"开始录制NPC路线，已自动保存起点；请手动走到商人旁再结束。");RefreshSummary();
+                var next=new FishingRouteRecorder(settings.Fishing.Calibration,f,null,corpse);if(mail)next.MinimumPointIntervalMs=6000;next.Draft().Save(DraftPath);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
+                Write(mail?"开始录制邮箱路线，每6秒保存一点，请走到邮箱、面向并打开邮箱后结束。":corpse?"开始录制跑尸路线，已保存起点；沿可通行路径走到钓鱼区后结束。":"开始录制NPC路线，已自动保存起点；请手动走到商人旁再结束。");RefreshSummary();
             }catch{WindowState=FormWindowState.Normal;Activate();throw;}
         }
         void ResumeRecording()
@@ -165,9 +165,10 @@ namespace WoWProbe
             IdleRequired();if(recorder!=null)throw new InvalidOperationException("本次录制仍在进行，请先结束。");
             restart.Cancel();recordingCorpse=corpse;recordingMail=mail;if(!File.Exists(DraftPath))throw new InvalidOperationException("没有未完成的录制草稿。");
             var draft=FishingRecordingDraft.Load(DraftPath);var o=Observe(true);
-            var next=FishingRouteRecorder.Resume(draft,o.Farm);SetMap(o.Farm);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
+            var next=FishingRouteRecorder.Resume(draft,o.Farm);if(mail)next.MinimumPointIntervalMs=6000;SetMap(o.Farm);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
             WindowState=FormWindowState.Minimized;GrindCli.FocusGameWindow();Write("继续上次录制，已保留"+recorder.Count+"个点。");RefreshSummary();
         }
+        void RecordMailCorner(){IdleRequired();if(recorder==null||!recordingMail)throw new InvalidOperationException("请先开始邮箱路线录制。");if(recorder.Observe(Observe(true).Farm,true))recorder.Draft().Save(DraftPath);RefreshSummary();Write("邮箱转弯点已补记；下个常规点在6秒后保存。");}
         void CancelRecording()
         {
             IdleRequired();if(recorder==null){Write("当前没有正在进行的录制。");return;}
@@ -189,7 +190,7 @@ namespace WoWProbe
                 var candidate=settings.Clone();if(recordingMail){
                     // Recording stores the verified walked coordinates, not a mail transaction.
                     // Mail availability is checked again at runtime before any item input.
-                    var cal=recorder.Calibration;candidate.Mail.Route=new RouteDocument{RouteId="fishing-mail",Name="邮箱往返路线",RouteType="vendor_return",AllowReverse=true,MapId=cal.MapId,MapMode=cal.MapMode,Zone=cal.Zone,Points=result.Points};candidate.Mail.Route.Points[candidate.Mail.Route.Points.Count-1].Tolerance=.0003;candidate.Mail.Route.Validate();candidate.Mail.Facing=observed.Farm.Facing;
+                    var cal=recorder.Calibration;candidate.Mail.Route=new RouteDocument{RouteId="fishing-mail",Name="邮箱往返路线",RouteType="vendor_return",AllowReverse=true,MapId=cal.MapId,MapMode=cal.MapMode,Zone=cal.Zone,Points=result.Points};candidate.Mail.Route.Points[candidate.Mail.Route.Points.Count-1].Tolerance=.0003;candidate.Mail.Route.Validate();candidate.Mail.RouteReduced=true;Write("邮箱路线按6秒间隔保存，结束点已补存；不再额外删点。");candidate.Mail.Facing=observed.Farm.Facing;
                 }else if(recordingCorpse){candidate.CorpseRoute=FishingRecoveryRoutes.Create(recorder.Calibration,result.Points);candidate.AutoCorpse=true;}else candidate.Service=FishingRecordingFinalizer.Service(candidate.Service,recorder.Calibration,result.Points,observed.Farm,npc.Text.Trim(),C("repair"));
                 candidate.Save(Path.Combine(directory,"fishing-settings.json"));settings=candidate;recorder=null;Populate();
                 // Keep the persisted samples as a recoverable draft, even after a successful finish.

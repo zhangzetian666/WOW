@@ -10,13 +10,14 @@ namespace WoWProbe
     public sealed class FishingRouteRecorder
     {
         readonly NavigationCalibration map;readonly List<Waypoint> points=new List<Waypoint>();
-        readonly Func<long> clock;readonly bool allowGhost;long last;double x,y;int sequence;
+        readonly Func<long> clock;readonly bool allowGhost;long last,lastPoint;double x,y;int sequence;
+        public int MinimumPointIntervalMs;
         public int Count{get{return points.Count;}}
         public NavigationCalibration Calibration{get{return map.Clone();}}
         public string Location{get{return String.Format(CultureInfo.InvariantCulture,"({0:F3}, {1:F3})",x*100,y*100);}}
         public FishingRouteRecorder(NavigationCalibration map,FarmObservation start,Func<long> clock=null,bool allowGhost=false)
         {
-            var watch=Stopwatch.StartNew();this.clock=clock??(()=>watch.ElapsedMilliseconds);last=this.clock();
+            var watch=Stopwatch.StartNew();this.clock=clock??(()=>watch.ElapsedMilliseconds);last=lastPoint=this.clock();
             this.map=map.Clone();this.allowGhost=allowGhost;this.map.Validate();Check(start);x=start.X;y=start.Y;sequence=start.Sequence;
             points.Add(new Waypoint{X=x,Y=y,Tolerance=.0004});
         }
@@ -38,9 +39,10 @@ namespace WoWProbe
             if(moved>limit||gap>10&&moved>.002)throw new InvalidOperationException("采样缺口或位移过大；最后有效坐标"+Location+String.Format(CultureInfo.InvariantCulture,"，当前({0:F3}, {1:F3})。已录{2}点保留，可结束保存草稿，或回到最后有效坐标补录。",f.X*100,f.Y*100,points.Count));
             if(f.Sequence==sequence&&!endpoint)return false;
             sequence=f.Sequence;last=now;x=f.X;y=f.Y;var p=points[points.Count-1];
+            if(!endpoint&&now-lastPoint<MinimumPointIntervalMs)return false;
             if(NavigationMath.Distance(x-p.X,y-p.Y,map.AxisScale)<(endpoint?1e-8:.00035))return false;
             if(points.Count>=4990)throw new InvalidOperationException("录制路线已达4990点，可结束保存草稿。");
-            points.Add(new Waypoint{X=x,Y=y,Tolerance=.0004});return true;
+            points.Add(new Waypoint{X=x,Y=y,Tolerance=.0004});lastPoint=now;return true;
         }
         public List<Waypoint> Finish(){if(points.Count<2)throw new InvalidOperationException("路线不足两个点，已保存草稿，请继续补录。");return Snapshot();}
         public List<Waypoint> Snapshot(){var result=new List<Waypoint>();foreach(var p in points)result.Add(p.Clone());return result;}

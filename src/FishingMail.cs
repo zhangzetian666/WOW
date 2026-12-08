@@ -10,6 +10,7 @@ namespace WoWProbe
         public bool Enabled;public string Recipient="",Items="",InteractKey="F";
         public FishingRange CruiseHold=new FishingRange(2.5,4),KeyGap=new FishingRange(.03,.09),PressDelay=new FishingRange(.01,.04);
         public RouteDocument Route;public double Facing;
+        public bool RouteReduced;
         public HashSet<uint> Names(){var result=new HashSet<uint>();foreach(string s in (Items??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){string n=s.Trim();if(n.Length>0)result.Add(TargetCatalog.HashName(n));}return result;}
         public void Validate(bool ready,NavigationCalibration cal)
         {
@@ -44,10 +45,10 @@ namespace WoWProbe
     }
     public sealed class FishingMailCheckpoint
     {
-        public string Phase="Go";public int Index;public RouteDocument Route;public FishingPoint ReturnPoint;public FishingMailSettings Settings;
+        public string Phase="Go";public int Index;public RouteDocument Route;public FishingPoint ReturnPoint;public FishingMailSettings Settings;public bool RouteReduced;
         public void Save(string path){RouteFiles.Save(path,new JavaScriptSerializer{MaxJsonLength=RouteFiles.MaxBytes}.Serialize(this));}
         public static FishingMailCheckpoint Load(string path){var c=new JavaScriptSerializer{MaxJsonLength=RouteFiles.MaxBytes}.Deserialize<FishingMailCheckpoint>(File.ReadAllText(path));if(c==null||c.Route==null||c.ReturnPoint==null||c.Settings==null||(c.Phase!="Go"&&c.Phase!="Mail"&&c.Phase!="Back")||c.Index<0||c.Index>c.Route.Points.Count)throw new FormatException("邮箱任务断点无效。");c.Route.Validate();return c;}
-        public static FishingMailCheckpoint Create(FishingMailSettings s,FishingPoint point){return new FishingMailCheckpoint{Settings=s,Route=s.Route.Clone(),ReturnPoint=point};}
+        public static FishingMailCheckpoint Create(FishingMailSettings s,FishingPoint point){return new FishingMailCheckpoint{Settings=s,Route=s.Route.Clone(),ReturnPoint=point,RouteReduced=s.RouteReduced};}
     }
     public static partial class GrindCli
     {
