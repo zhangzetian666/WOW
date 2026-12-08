@@ -8,7 +8,7 @@ namespace WoWProbe
     public sealed class FishingMailSettings
     {
         public bool Enabled;public string Recipient="",Items="",InteractKey="F";
-        public RouteDocument Route;public double Facing;
+        public RouteDocument Route;public double Facing;public FishingRegion HoverRegion;
         public bool RouteReduced;
         public HashSet<uint> Names(){var result=new HashSet<uint>();foreach(string s in (Items??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){string n=s.Trim();if(n.Length>0)result.Add(TargetCatalog.HashName(n));}return result;}
         public void Validate(bool ready,NavigationCalibration cal)
@@ -86,7 +86,13 @@ namespace WoWProbe
             MenuKey(9);MailWait(x=>x.Recipient==TargetCatalog.HashName(name),3000,"收件人输入未核对成功，未发送。");
         }
         public void MailItems(FishingMailSettings settings,string directory)
-        {new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Delay=Idle,Clock=clock}.Run(settings,directory);}
+        {
+            if(!MailRead().Open && settings.HoverRegion!=null && settings.HoverRegion.Valid){
+                Destination();var bounds=Native.ClientBounds(Window);var r=settings.HoverRegion;
+                Native.MoveMouse(new Point(bounds.X+(int)((r.X+r.Width/2)*bounds.Width),bounds.Y+(int)((r.Y+r.Height/2)*bounds.Height)));
+                Idle(300);Destination();report("邮箱：鼠标已移到保存的邮箱位置，准备按交互键并核对窗口。");
+            }
+            new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Delay=Idle,Clock=clock}.Run(settings,directory);}
     }
     public sealed class FishingMailDelivery
     {
