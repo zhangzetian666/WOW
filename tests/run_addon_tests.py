@@ -10,6 +10,7 @@ from lupa.lua51 import LuaRuntime
 os.chdir(root)
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute((root / 'tests' / 'addon_tests.lua').read_text(encoding='utf-8'))
+lua.execute((root / 'tests' / 'fishing_mail_tests.lua').read_text(encoding='utf-8'))
 out = root / 'test-output'
 out.mkdir(exist_ok=True)
 def export_packet(global_name, file_name):
@@ -28,4 +29,5 @@ export_packet('WoWProbeOperationsTestFixture', 'lua-operations-packet.bin')
 export_packet('WoWProbeFishingFixture', 'lua-fishing-packet.bin')
 export_packet('WoWProbeFishingDiagnosticsFixture', 'lua-fishing-diagnostics.bin')
 export_packet('WoWProbeFishingLootFixture', 'lua-fishing-loot.bin')
+export_packet('WoWProbeFishingMailFixture', 'lua-fishing-mail.bin')
 print('Exported real Lua 5.1 WP1 and sequence-matched WP1/WC3/WO4 packets for cross-language decoding.')

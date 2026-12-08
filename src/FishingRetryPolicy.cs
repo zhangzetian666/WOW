@@ -12,7 +12,7 @@ namespace WoWProbe
             string message=error==null?"":error.Message;
             if(message.IndexOf("emergency",StringComparison.OrdinalIgnoreCase)>=0||message.IndexOf("F12",StringComparison.OrdinalIgnoreCase)>=0)return "F12急停";
             if(inputFault)return "按键释放或输入失败，需手动核对";
-            if(pendingDestroy)return "上次物品摧毁结果待核对，禁止自动重放";
+            if(pendingDestroy)return "上次物品处理（摧毁或邮寄）结果待核对，禁止自动重放";
             return null;
         }
     }

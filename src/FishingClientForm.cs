@@ -22,13 +22,14 @@ namespace WoWProbe
         readonly ComboBox reportHours=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=130};
         readonly TextBox reportPreview=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=900,Height=280};FishingReportJournal workJournal;bool journalWarning;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=300};readonly object logGate=new object();FishingRouteRecorder recorder;bool busy;DateTime nextRecord;string recordingWarning="";DateTime lastRecordingWarning;
-        bool recordingCorpse;string DraftPath{get{return Path.Combine(directory,recordingCorpse?"fishing-corpse-recording.json":"fishing-npc-recording.json");}}
+        bool recordingMail;readonly Label mailLabel=new Label{AutoSize=true};readonly TextBox mailRecipient=new TextBox{Width=240},mailItems=new TextBox{Width=500,Height=140,Multiline=true,ScrollBars=ScrollBars.Vertical},mailKey=new TextBox{Width=80};Button cancelMailRecording;
+        bool recordingCorpse;string DraftPath{get{return Path.Combine(directory,recordingMail?"fishing-mail-recording.json":recordingCorpse?"fishing-corpse-recording.json":"fishing-npc-recording.json");}}
         readonly FishingRestartSchedule restart=new FishingRestartSchedule();readonly Stopwatch restartClock=Stopwatch.StartNew();
         public FishingClientForm()
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.45";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.46";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -72,6 +73,12 @@ namespace WoWProbe
             Number(page,"axis","地图横纵比例",.1m,10,settings.Fishing.Calibration.AxisScale,3);Number(page,"turn","转向速度（弧度/秒）",.1m,10,settings.Fishing.Calibration.TurnRadiansPerSecond,3);Number(page,"speed","前进速度标定（0–1地图单位/秒）",(decimal)NavigationCalibration.MinimumForwardSpeed,(decimal)NavigationCalibration.MaximumForwardSpeed,settings.Fishing.Calibration.ForwardUnitsPerSecond,4);numbers["speed"].Increment=.0001m;
             Info(page,"前进标定上限已提高到1.0000。0.01代表每秒移动1个地图坐标点；它用于估算按键时长，不改变游戏跑速，填得越大反而按得越短。请按当前地图实测位移÷前进时间填写，不要把游戏的7码/秒填成7。");
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
+            page=Page(tabs,"自动邮寄");Check(page,"mailEnabled","游戏提示包满后自动邮寄（优先于摧毁及售卖）",settings.Mail.Enabled);
+            row=Row();row.Controls.Add(Button("开始录制邮箱路线",()=>BeginRecording(false,true)));row.Controls.Add(Button("结束并保存邮箱路线",EndRecording));cancelMailRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelMailRecording);row.Controls.Add(Button("继续上次邮箱录制",()=>ResumeRecording(false,true)));page.Controls.Add(row);page.Controls.Add(mailLabel);
+            row=Row();row.Controls.Add(new Label{AutoSize=true,Text="收件人完整名称"});mailRecipient.Text=settings.Mail.Recipient;row.Controls.Add(mailRecipient);row.Controls.Add(new Label{AutoSize=true,Text="邮箱交互键"});mailKey.Text=settings.Mail.InteractKey;row.Controls.Add(mailKey);page.Controls.Add(row);
+            Info(page,"需要邮寄的物品完整名称，每行一个。仅寄送名单内非绑定、非任务物品；不寄金币、不使用付款取信。");mailItems.Text=settings.Mail.Items;page.Controls.Add(mailItems);
+            row=Row();row.Controls.Add(Button("保存邮寄设置",Save));row.Controls.Add(Button("核对后解除邮寄待确认",ResetMail));page.Controls.Add(row);
+            Info(page,"从钓鱼区录制可通行路线，抵达邮箱、面向邮箱并打开后结束。回到终点使用交互键打开邮箱，请先确认此键在当前角色能打开附近邮箱。更新配套WoWProbe后需/reload。邮箱、NPC及跑尸路线独立保存。每封最多12组，末批不足12组也发送；成功后收件箱点全部打开，等2秒关闭，原路返回钓点。仅收到游戏包满错误才触发，零空格仍可钓鱼。发送结果不明时暂停，人工核对后解除，不重复发信。");
             page=Page(tabs,"包满摧毁");Check(page,"destroyEnabled","背包满后自动摧毁指定物品（优先于售卖）",settings.DestroyWhenFull);
             row=Row();row.Controls.Add(new Label{Text="物品完整名称",AutoSize=true});destroyName.Text=settings.DestroyItemName;row.Controls.Add(destroyName);row.Controls.Add(Button("保存摧毁设置",Save));page.Controls.Add(row);
             Number(page,"destroySlots","摧毁后确保空出的格子数",1,20,settings.DestroyFreeSlots,0);
@@ -120,7 +127,7 @@ namespace WoWProbe
             settings.AutoRetry=C("retry");settings.RetrySeconds=(int)V("retrySeconds");settings.ReturnFocusWhenIdle=C("returnFocus");
             settings.ClockExitEnabled=C("clockExit");settings.ClockExitFrom=exitFrom.Text.Trim();settings.ClockExitTo=exitTo.Text.Trim();
             settings.BagOpenSeconds=V("bagOpenSeconds");settings.DestroyWhenFull=C("destroyEnabled");settings.DestroyRightDrag=C("destroyRight");settings.DestroyItemName=destroyName.Text.Trim();settings.DestroyFreeSlots=(int)V("destroySlots");
-            settings.AutoCorpse=C("corpse");
+            settings.AutoCorpse=C("corpse");settings.Mail.Enabled=C("mailEnabled");settings.Mail.Recipient=mailRecipient.Text.Trim();settings.Mail.Items=mailItems.Text;settings.Mail.InteractKey=mailKey.Text.Trim().ToUpperInvariant();
             settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
             settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
             settings.TimedKeyEnabled=C("periodicKey");settings.TimedKey=(int)V("periodicKeyValue");settings.KeyMinutes=Range("keyMin","keyMax");
@@ -134,27 +141,28 @@ namespace WoWProbe
         {var c=settings.Fishing.Calibration;if(settings.Points.Count>0&&!MapIdentity.Matches(f.MapId,f.MapMode,f.Zone,c.MapId,c.MapMode,c.Zone))throw new InvalidOperationException("新钓点地图不同，请新建配置后录制。");c.MapId=f.MapId;c.MapMode=f.MapMode;c.Zone=f.Zone;c.Confirmed=true;settings.Service.Calibration=c.Clone();}
         void SaveSpot()
         {IdleRequired();Apply();var f=Observe(true).Farm;if(f.PlayerDead||f.PlayerGhost||f.InCombat)throw new InvalidOperationException("请在存活且脱战时保存钓点。");SetMap(f);FishingPointList.Append(settings,f);RefreshSummary();Save();Write("已追加钓点"+settings.Points.Count+"：("+(f.X*100).ToString("F3")+", "+(f.Y*100).ToString("F3")+") 朝向"+f.Facing.ToString("F3"));}
+        void ResetMail(){IdleRequired();restart.Cancel();var o=Observe(true);if(!o.Fresh||!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)throw new InvalidOperationException("请先手动处理邮箱附件和弹窗，清空鼠标物品。");if(MessageBox.Show(this,"请确认已核对上一封邮件是否发送、已清空发件箱附件。解除后只重新扫描当前背包，不重发原邮件。是否继续？","核对邮寄",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;var path=Path.Combine(directory,"fishing-mail-pending.json");if(File.Exists(path)){File.Copy(path,path+".reviewed",true);File.Delete(path);}Write("已解除邮寄待核对，下次开始从当前背包重新扫描。");}
         void ResetDestroy(){IdleRequired();restart.Cancel();var o=Observe(true);if(!o.Fresh||!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)throw new InvalidOperationException("请先手动关闭弹窗并放回光标上的物品，再解除待核对。");string path=Path.Combine(directory,"fishing-destroy-pending.json");if(File.Exists(path)){File.Copy(path,path+".reviewed",true);File.Delete(path);}Write("摧毁待核对已解除；下次包满重新扫描，不重放旧操作。");}
         void RemoveLastSpot(){IdleRequired();if(settings.Points.Count==0)return;settings.Points.RemoveAt(settings.Points.Count-1);RefreshSummary();Save();}
         void BeginRecording()
         {BeginRecording(false);}
-        void BeginRecording(bool corpse)
+        void BeginRecording(bool corpse,bool mail=false)
         {
-            IdleRequired();if(recorder!=null)throw new InvalidOperationException("正在录制，请先结束本次录制；已录点不会被覆盖。");restart.Cancel();Apply();recordingCorpse=corpse;
+            IdleRequired();if(recorder!=null)throw new InvalidOperationException("正在录制，请先结束本次录制；已录点不会被覆盖。");restart.Cancel();Apply();recordingCorpse=corpse;recordingMail=mail;
             WindowState=FormWindowState.Minimized;GrindCli.FocusGameWindow();System.Threading.Thread.Sleep(150);
             try{
                 var f=Observe(false).Farm;SetMap(f);
                 if(File.Exists(DraftPath))File.Copy(DraftPath,Path.ChangeExtension(DraftPath,"previous.json"),true);
                 var next=new FishingRouteRecorder(settings.Fishing.Calibration,f,null,corpse);next.Draft().Save(DraftPath);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
-                Write(corpse?"开始录制跑尸路线，已保存起点；沿可通行路径走到钓鱼区后结束。":"开始录制NPC路线，已自动保存起点；请手动走到商人旁再结束。");RefreshSummary();
+                Write(mail?"开始录制邮箱路线，请走到邮箱、面向并打开邮箱后结束。":corpse?"开始录制跑尸路线，已保存起点；沿可通行路径走到钓鱼区后结束。":"开始录制NPC路线，已自动保存起点；请手动走到商人旁再结束。");RefreshSummary();
             }catch{WindowState=FormWindowState.Normal;Activate();throw;}
         }
         void ResumeRecording()
         {ResumeRecording(false);}
-        void ResumeRecording(bool corpse)
+        void ResumeRecording(bool corpse,bool mail=false)
         {
             IdleRequired();if(recorder!=null)throw new InvalidOperationException("本次录制仍在进行，请先结束。");
-            restart.Cancel();recordingCorpse=corpse;if(!File.Exists(DraftPath))throw new InvalidOperationException("没有未完成的录制草稿。");
+            restart.Cancel();recordingCorpse=corpse;recordingMail=mail;if(!File.Exists(DraftPath))throw new InvalidOperationException("没有未完成的录制草稿。");
             var draft=FishingRecordingDraft.Load(DraftPath);var o=Observe(true);
             var next=FishingRouteRecorder.Resume(draft,o.Farm);SetMap(o.Farm);recorder=next;nextRecord=DateTime.MinValue;recordingWarning="";
             WindowState=FormWindowState.Minimized;GrindCli.FocusGameWindow();Write("继续上次录制，已保留"+recorder.Count+"个点。");RefreshSummary();
@@ -177,14 +185,18 @@ namespace WoWProbe
                 Apply();OperationObservation observed=null;
                 var result=FishingRecordingFinalizer.Finish(recorder,()=>{observed=Observe(true);return observed.Farm;},DraftPath);
                 if(!result.Complete){recorder=null;RefreshSummary();Write(result.Message);MessageBox.Show(this,result.Message,"录制已结束，草稿已保存");return;}
-                var candidate=settings.Clone();if(recordingCorpse){candidate.CorpseRoute=FishingRecoveryRoutes.Create(recorder.Calibration,result.Points);candidate.AutoCorpse=true;}else candidate.Service=FishingRecordingFinalizer.Service(candidate.Service,recorder.Calibration,result.Points,observed.Farm,npc.Text.Trim(),C("repair"));
+                var candidate=settings.Clone();if(recordingMail){
+                    WindowState=FormWindowState.Minimized;GrindCli.FocusGameWindow();System.Threading.Thread.Sleep(200);
+                    try{var m=GrindCli.FishingMail();if(!m.Open)throw new InvalidOperationException("请先打开邮箱，再结束录制；草稿已保留。");}finally{WindowState=FormWindowState.Normal;Activate();}
+                    var cal=recorder.Calibration;candidate.Mail.Route=new RouteDocument{RouteId="fishing-mail",Name="邮箱往返路线",RouteType="vendor_return",AllowReverse=true,MapId=cal.MapId,MapMode=cal.MapMode,Zone=cal.Zone,Points=result.Points};candidate.Mail.Route.Points[candidate.Mail.Route.Points.Count-1].Tolerance=.0003;candidate.Mail.Route.Validate();candidate.Mail.Facing=observed.Farm.Facing;
+                }else if(recordingCorpse){candidate.CorpseRoute=FishingRecoveryRoutes.Create(recorder.Calibration,result.Points);candidate.AutoCorpse=true;}else candidate.Service=FishingRecordingFinalizer.Service(candidate.Service,recorder.Calibration,result.Points,observed.Farm,npc.Text.Trim(),C("repair"));
                 candidate.Save(Path.Combine(directory,"fishing-settings.json"));settings=candidate;recorder=null;Populate();
                 // Keep the persisted samples as a recoverable draft, even after a successful finish.
-                Write((recordingCorpse?"跑尸":"NPC")+"路线录制已结束并保存，共"+result.Points.Count+"个点。");
+                Write((recordingMail?"邮箱":recordingCorpse?"跑尸":"NPC")+"路线录制已结束并保存，共"+result.Points.Count+"个点。");
             }finally{busy=false;}
         }
         void SaveNpc(){IdleRequired();var f=Observe(true).Farm;if(!f.TargetExists||f.TargetIsPlayer||f.TargetCanAttack||f.TargetDead)throw new InvalidOperationException("请先选中售卖NPC。");npc.Text=f.TargetName;Save();}
-        void RefreshSummary(){cancelRecording.Enabled=cancelCorpseRecording.Enabled=recorder!=null;bool areaValid=settings.VisualRegion!=null&&settings.VisualRegion.Valid;regionStatus.Text=areaValid?"水面选区：已保存。可点击上方按钮查看绿色选框或重新框选。":"水面选区：尚未保存。请在图片上按住鼠标左键拖出绿色框，再点击保存选区。";regionStatus.ForeColor=areaValid?Color.DarkGreen:Color.Firebrick;pointsLabel.Text=FishingPointList.Describe(settings.Points);pointsLabel.SelectionStart=pointsLabel.TextLength;pointsLabel.ScrollToCaret();routeLabel.Text="NPC路线："+settings.Service.Vendor.Points.Count+"个点"+(recorder!=null&&!recordingCorpse?"（录制中："+recorder.Count+"） 最后有效坐标："+recorder.Location:File.Exists(Path.Combine(directory,"fishing-npc-recording.json"))?"；有录制草稿，可继续补录":"");corpseLabel.Text="跑尸路线："+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+"个点"+(recorder!=null&&recordingCorpse?"（录制中："+recorder.Count+"） 最后有效坐标："+recorder.Location:File.Exists(Path.Combine(directory,"fishing-corpse-recording.json"))?"；有录制草稿，可继续补录":"");}
+        void RefreshSummary(){cancelRecording.Enabled=cancelCorpseRecording.Enabled=cancelMailRecording.Enabled=recorder!=null;mailLabel.Text="邮箱路线："+(settings.Mail.Route==null?0:settings.Mail.Route.Points.Count)+"个点"+(recorder!=null&&recordingMail?"（录制中："+recorder.Count+"）":"");bool areaValid=settings.VisualRegion!=null&&settings.VisualRegion.Valid;regionStatus.Text=areaValid?"水面选区：已保存。可点击上方按钮查看绿色选框或重新框选。":"水面选区：尚未保存。请在图片上按住鼠标左键拖出绿色框，再点击保存选区。";regionStatus.ForeColor=areaValid?Color.DarkGreen:Color.Firebrick;pointsLabel.Text=FishingPointList.Describe(settings.Points);pointsLabel.SelectionStart=pointsLabel.TextLength;pointsLabel.ScrollToCaret();routeLabel.Text="NPC路线："+settings.Service.Vendor.Points.Count+"个点"+(recorder!=null&&!recordingCorpse&&!recordingMail?"（录制中："+recorder.Count+"） 最后有效坐标："+recorder.Location:File.Exists(Path.Combine(directory,"fishing-npc-recording.json"))?"；有录制草稿，可继续补录":"");corpseLabel.Text="跑尸路线："+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+"个点"+(recorder!=null&&recordingCorpse?"（录制中："+recorder.Count+"） 最后有效坐标："+recorder.Location:File.Exists(Path.Combine(directory,"fishing-corpse-recording.json"))?"；有录制草稿，可继续补录":"");}
         void ImportCorpse(){IdleRequired();using(var d=new OpenFileDialog{Filter="跑尸路线 (*.json)|*.json"})if(d.ShowDialog(this)==DialogResult.OK){var r=RouteStore.Load(d.FileName);if(r.RouteType!="corpse_run")throw new InvalidOperationException("请选择打怪客户端的quick-corpse-route.json跑尸路线。");r.RouteId="recorded-ghost";var next=settings.Clone();next.CorpseRoute=r;next.AutoCorpse=true;next.Save(Path.Combine(directory,"fishing-settings.json"));settings=next;Populate();Write("已导入跑尸路线，共"+r.Points.Count+"个点。");}}
         Bitmap CaptureGame(){WindowState=FormWindowState.Minimized;try{GrindCli.FocusGameWindow();System.Threading.Thread.Sleep(200);GrindCli.ReadRecordingPoint();return GrindCli.FishingCapture();}finally{WindowState=FormWindowState.Normal;Activate();}}
         void SelectRegion(){IdleRequired();using(var capture=CaptureGame())using(var select=new FishingRegionForm(capture,settings.VisualRegion)){if(select.ShowDialog(this)==DialogResult.OK){settings.VisualRegion=select.SelectedRegion.Clone();Save();RefreshSummary();Write("水面识别选区已保存，下次打开仍保留绿色选框。");}}}
@@ -198,7 +210,7 @@ namespace WoWProbe
             checks["retry"].Checked=settings.AutoRetry;SetNumber("retrySeconds",settings.RetrySeconds);checks["returnFocus"].Checked=settings.ReturnFocusWhenIdle;
             checks["clockExit"].Checked=settings.ClockExitEnabled;exitFrom.Text=settings.ClockExitFrom;exitTo.Text=settings.ClockExitTo;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);checks["destroyEnabled"].Checked=settings.DestroyWhenFull;checks["destroyRight"].Checked=settings.DestroyRightDrag;destroyName.Text=settings.DestroyItemName;SetNumber("destroySlots",settings.DestroyFreeSlots);
-            checks["corpse"].Checked=settings.AutoCorpse;
+            checks["corpse"].Checked=settings.AutoCorpse;checks["mailEnabled"].Checked=settings.Mail.Enabled;mailRecipient.Text=settings.Mail.Recipient;mailItems.Text=settings.Mail.Items;mailKey.Text=settings.Mail.InteractKey;
             checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
             checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);
             checks["periodicKey"].Checked=settings.TimedKeyEnabled;SetNumber("periodicKeyValue",settings.TimedKey);SetRange("key",settings.KeyMinutes);

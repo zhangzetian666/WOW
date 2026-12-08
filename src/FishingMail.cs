@@ -1,0 +1,151 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Web.Script.Serialization;
+namespace WoWProbe
+{
+    public sealed class FishingMailSettings
+    {
+        public bool Enabled;public string Recipient="",Items="",InteractKey="F";
+        public RouteDocument Route;public double Facing;
+        public HashSet<uint> Names(){var result=new HashSet<uint>();foreach(string s in (Items??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){string n=s.Trim();if(n.Length>0)result.Add(TargetCatalog.HashName(n));}return result;}
+        public void Validate(bool ready,NavigationCalibration cal)
+        {
+            if(Recipient==null||Items==null||Recipient.Length>100||Items.Length>16000)throw new FormatException("邮寄设置无效。");
+            QuickCombatHotkeys.Key(InteractKey,"邮箱交互键");
+            if(!Enabled||!ready)return;
+            if(String.IsNullOrWhiteSpace(Recipient)||Recipient.IndexOfAny(new[]{'\r','\n','\t',' ','/','|'})>=0)throw new FormatException("请填写准确的邮寄收件人名称（可含-服务器）。");
+            if(Names().Count==0)throw new FormatException("请填写邮寄物品完整名称，每行一个。");
+            if(Route==null)throw new FormatException("请先录制邮箱路线。");Route.Validate();
+            if(!MapIdentity.Matches(Route.MapId,Route.MapMode,Route.Zone,cal.MapId,cal.MapMode,cal.Zone))throw new FormatException("邮箱路线与当前钓点地图不一致。");
+            if(!NavigationMath.InRange(Facing,0,Math.PI*2))throw new FormatException("邮箱终点朝向无效。");
+        }
+    }
+    public sealed class FishingMailFrame
+    {
+        public int Sequence,Count,Total,Page,Bag,Slot,Quantity;public uint Success,Failed,Recipient,Money,Name,Item,Revision,Sum;
+        public bool Open,Send,UnsafeInbox,SafeItem,RecipientFocused;public uint HoveredItem;public int Cod,ItemStatus;public Rectangle ItemRect;public Rectangle[] Buttons=new Rectangle[6];
+        static int U16(byte[] b,int i){return b[i]+256*b[i+1];}static uint U32(byte[] b,int i){return (uint)U16(b,i)|((uint)U16(b,i+2)<<16);}
+        static Rectangle Rect(byte[] b,int i,Size size){return new Rectangle((int)(U16(b,i)*size.Width/65535.0),(int)(U16(b,i+2)*size.Height/65535.0),(int)(U16(b,i+4)*size.Width/65535.0),(int)(U16(b,i+6)*size.Height/65535.0));}
+        public static FishingMailFrame Decode(byte[] b,Size size)
+        {
+            if(b==null||b.Length!=128||b[0]!=87||b[1]!=77||b[2]!=49||b[3]!=1)throw new FormatException("WM1邮箱反馈未加载。");
+            int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}if(a!=b[126]||c!=b[127]||b[7]>12||U16(b,26)>200||U16(b,28)>U16(b,26))throw new FormatException("WM1邮箱反馈校验失败。");
+            var f=new FishingMailFrame{Sequence=U16(b,4),Open=(b[6]&1)!=0,Send=(b[6]&2)!=0,Count=b[7],Success=U32(b,8),Failed=U32(b,12),Recipient=U32(b,16),Money=U32(b,20),Cod=b[24],UnsafeInbox=b[25]!=0,Total=U16(b,26),Page=U16(b,28),Name=U32(b,30),Item=U32(b,34),Quantity=U16(b,38),Bag=b[40],Slot=b[41],SafeItem=b[42]==1,ItemRect=b[43]==1?Rect(b,44,size):Rectangle.Empty,Revision=U32(b,52),Sum=U32(b,120)};
+            f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
+        }
+        public bool Eligible(HashSet<uint> names){return Item>0&&Quantity>0&&SafeItem&&names.Contains(Name);}
+        public void CheckEnvelope(string recipient,int count,uint sum){if(!Open||!Send||Recipient!=TargetCatalog.HashName(recipient)||Money!=0||Cod!=0||Count!=count||Sum!=sum)throw new InvalidOperationException("邮寄收件人、附件或金额发生变化；未发送，请核对。");}
+    }
+    public sealed class FishingMailCheckpoint
+    {
+        public string Phase="Go";public int Index;public RouteDocument Route;public FishingPoint ReturnPoint;public FishingMailSettings Settings;
+        public void Save(string path){RouteFiles.Save(path,new JavaScriptSerializer{MaxJsonLength=RouteFiles.MaxBytes}.Serialize(this));}
+        public static FishingMailCheckpoint Load(string path){var c=new JavaScriptSerializer{MaxJsonLength=RouteFiles.MaxBytes}.Deserialize<FishingMailCheckpoint>(File.ReadAllText(path));if(c==null||c.Route==null||c.ReturnPoint==null||c.Settings==null||(c.Phase!="Go"&&c.Phase!="Mail"&&c.Phase!="Back")||c.Index<0||c.Index>c.Route.Points.Count)throw new FormatException("邮箱任务断点无效。");c.Route.Validate();return c;}
+        public static FishingMailCheckpoint Create(FishingMailSettings s,FishingPoint point){return new FishingMailCheckpoint{Settings=s,Route=s.Route.Clone(),ReturnPoint=point};}
+    }
+    public static partial class GrindCli
+    {
+        internal static FishingMailFrame FishingMail()
+        {
+            if(!located)throw new InvalidOperationException("请加载新版WoWProbe插件并/reload，邮箱反馈尚不可读。");
+            var area=new Rectangle(firstCenter.X-cell/2,firstCenter.Y-cell/2+44*cell,32*cell,12*cell);
+            if(!client.Contains(area))throw new InvalidOperationException("邮箱反馈面板超出游戏窗口。");
+            try{using(var bitmap=Native.Capture(area))return FishingMailFrame.Decode(PixelCodec.Decode(bitmap,cell/2,cell/2,cell),Native.ClientBounds(target).Size);}catch(FormatException e){throw new InvalidOperationException("邮箱反馈不可读，请更新WoWProbe后/reload。"+e.Message);}
+        }
+    }
+    public sealed partial class FishingNativeHost
+    {
+        FishingMailFrame MailRead()
+        {
+            Destination();var o=Read();var f=o.Farm;
+            if(!o.Fresh||!f.Fresh||!f.KnownCore||f.PlayerDead||f.PlayerGhost||f.InCombat||f.Casting||f.Channeling||!f.ChatOpenKnown||f.ChatOpen||!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)throw new InvalidOperationException("邮箱操作等待存活、脱战、光标为空且没有弹窗。");
+            for(int i=0;i<4;i++){var m=GrindCli.FishingMail();if(((o.Sequence-m.Sequence+65536)%65536)<=2)return m;Idle(40);o=Read();}
+            throw new InvalidOperationException("邮箱反馈过期，未点击。");
+        }
+        void MailClick(Rectangle rect,bool right,FishingMailFrame item=null)
+        {
+            Destination();var bounds=Native.ClientBounds(Window);if(rect.Width<2||rect.Height<2||!new Rectangle(Point.Empty,bounds.Size).Contains(rect))throw new InvalidOperationException("未定位邮箱按钮或背包物品格；请保持窗口可见。");
+            if(Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("用户正在使用鼠标。");
+            Native.MoveMouse(new Point(bounds.X+rect.X+rect.Width/2,bounds.Y+rect.Y+rect.Height/2));Destination();
+            if(item!=null){var verify=MailWait(m=>m.HoveredItem==item.Item,2000,"鼠标悬停物品与选定物品不符，未右键。");if(verify.Revision!=item.Revision||verify.Count!=item.Count||verify.Sum!=item.Sum||!verify.Open||!verify.Send)throw new InvalidOperationException("背包或附件变化，未右键。");}
+            if(bounds!=Native.ClientBounds(Window))throw new InvalidOperationException("窗口位置变化，未点击。");
+            int hold=Timing.Tap();Backend.Plan(right?(ushort)2:(ushort)1,hold);try{Mouse(right,false);WaitMenuHold(hold);}finally{Mouse(right,true);}Idle(200);
+        }
+        FishingMailFrame MailWait(Func<FishingMailFrame,bool> test,int milliseconds,string error)
+        {long until=clock()+milliseconds;do{var m=MailRead();if(test(m))return m;Idle(80);}while(clock()<until);throw new InvalidOperationException(error);}
+        void MailRecipient(string name)
+        {
+            var m=MailRead();MailClick(m.Buttons[2],false);Destination();
+            MailWait(x=>x.RecipientFocused,2000,"收件人输入框未获得焦点。");
+            try{Backend.KeyDown(17);Backend.KeyDown(65);System.Threading.Thread.Sleep(60);}finally{Backend.KeyUp(65);Backend.KeyUp(17);}Idle(100);
+            foreach(char c in name){Destination();if(!MailRead().RecipientFocused)throw new InvalidOperationException("收件人输入框失去焦点，停止输入。");Native.SendUnicodeChar(c,Timing.Tap(),WaitMenuHold,null);}
+            // Tab ends name completion without submitting the message.
+            MenuKey(9);MailWait(x=>x.Recipient==TargetCatalog.HashName(name),3000,"收件人输入未核对成功，未发送。");
+        }
+        public void MailItems(FishingMailSettings settings,string directory)
+        {new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Delay=Idle,Clock=clock}.Run(settings,directory);}
+    }
+    public sealed class FishingMailDelivery
+    {
+        public Func<FishingMailFrame> Read;
+        public Action<Rectangle,bool,FishingMailFrame> Click;
+        public Action<string> Recipient,Report;
+        public Action<ushort> Key;
+        public Action<int> Delay;
+        public Func<long> Clock;
+        FishingMailFrame MailRead(){return Read();}
+        void MailClick(Rectangle r,bool right,FishingMailFrame item=null){Click(r,right,item);}
+        void MailRecipient(string s){Recipient(s);}
+        void MenuKey(ushort k){Key(k);}
+        void Idle(int ms){Delay(ms);}
+        long clock(){return Clock();}
+        void report(string s){Report(s);}
+        FishingMailFrame MailWait(Func<FishingMailFrame,bool> test,int ms,string error)
+        {long end=clock()+ms;do{var m=Read();if(test(m))return m;Idle(80);}while(clock()<end);throw new InvalidOperationException(error);}
+        public void Run(FishingMailSettings settings,string directory)
+        {
+            string pending=Path.Combine(directory,"fishing-mail-pending.json");if(File.Exists(pending))throw new InvalidOperationException("存在待核对的邮寄动作，请核对邮箱后在客户端解除待核对。");
+            var names=settings.Names();var first=MailRead();
+            if(!first.Open){MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));first=MailWait(m=>m.Open,5000,"到达邮箱但交互键未打开邮箱；请检查邮箱交互键与终点朝向。");}
+            MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
+            if(current.Count!=0)throw new InvalidOperationException("发件箱已有附件，请先手动处理，避免误寄。");
+            int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
+            while(true)
+            {
+                current=MailRead();if(!current.Open||!current.Send)throw new InvalidOperationException("邮箱已关闭或切换页面。");
+                if(current.Count!=count||current.Sum!=sum)throw new InvalidOperationException("附件发生非预期变化，未发送。");
+                if(current.Revision!=revision){revision=current.Revision;seen.Clear();deadline=clock()+60000;}
+                if(current.Total<1)throw new InvalidOperationException("背包数据不可读。");
+                if(current.Page>0)seen.Add(current.Page);
+                if(current.Item>0&&current.Name==0)throw new InvalidOperationException("背包物品名称尚未读取完整，请等待物品缓存后重试。");
+                if(current.Item>0&&names.Contains(current.Name)&&!current.SafeItem){if(current.ItemStatus!=2)throw new InvalidOperationException("指定物品锁定或绑定/任务状态未知，暂不邮寄。物品ID="+current.Item);string identity=current.Bag+":"+current.Slot;if(skipped.Add(identity))report("跳过不可邮寄的绑定/任务物品：ID="+current.Item+" 数量="+current.Quantity);}
+                if(current.Eligible(names))
+                {
+                    if(current.ItemRect.IsEmpty){if(!openedBags){MenuKey(66);openedBags=true;Idle(300);}var wanted=current;current=MailWait(m=>m.Bag==wanted.Bag&&m.Slot==wanted.Slot&&m.Item==wanted.Item&&m.Quantity==wanted.Quantity&&!m.ItemRect.IsEmpty&&m.Eligible(names),30000,"指定物品已找到，但背包插件未提供可核对的格子坐标；未盲点。");}
+                    uint nextSum=unchecked(sum+current.Item*(uint)current.Quantity);int nextCount=count+1;var item=current;
+                    RouteFiles.Save(pending,"装入附件待核对：袋="+item.Bag+" 格="+item.Slot+" 物品="+item.Item+" 数量="+item.Quantity);
+                    MailClick(item.ItemRect,true,item);
+                    current=MailWait(m=>m.Count==nextCount&&m.Sum==nextSum,5000,"右键附件未确认；保留待核对记录，不重复点击。");
+                    count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
+                }
+                bool exhausted=seen.Count>=current.Total;
+                if(count==12||exhausted&&count>0)
+                {
+                    MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,count,sum);uint success=current.Success,failed=current.Failed;
+                    RouteFiles.Save(pending,new JavaScriptSerializer().Serialize(new{Recipient=settings.Recipient,Count=count,Sum=sum,Success=success,At=DateTime.Now}));
+                    MailClick(current.Buttons[3],false);
+                    current=MailWait(m=>m.Success!=success&&m.Count==0||m.Failed!=failed,15000,"发送结果未确认；保留待核对记录，不自动重发。");
+                    if(current.Failed!=failed)throw new InvalidOperationException("游戏反馈邮件发送失败，请核对收件人、邮资与物品。");
+                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();revision=current.Revision;deadline=clock()+60000;continue;
+                }
+                if(exhausted)break;
+                if(clock()>deadline)throw new InvalidOperationException("背包分页扫描未完成，请检查插件反馈。");Idle(50);
+            }
+            report("邮寄指定物品扫描完成，共发送"+sent+"封；开始收件。");MailClick(MailRead().Buttons[1],false);current=MailWait(m=>m.Open&&!m.Send,3000,"未进入收件箱。");
+            if(current.UnsafeInbox)throw new InvalidOperationException("收件箱存在付款取信或状态未知，未点击全部打开。");
+            MailClick(current.Buttons[4],false);Idle(2000);current=MailRead();MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,3000,"邮箱窗口尚未关闭。");report("已点击全部打开并等待2秒，邮箱已关闭，原路返回钓点。");
+        }
+    }
+}

@@ -49,6 +49,7 @@ function P.CreateFishingPanel()
     panel:SetWidth(256);panel:SetHeight(96);panel:SetFrameStrata("TOOLTIP");panel:EnableMouse(false);P.fishingCells={}
     for i=0,383 do local t=panel:CreateTexture(nil,"OVERLAY");t:SetWidth(8);t:SetHeight(8);t:SetPoint("TOPLEFT",panel,"TOPLEFT",(i%32)*8,-floor(i/32)*8);P.fishingCells[i+1]=t end
     if P.CreateFishingLootCells then P.CreateFishingLootCells(panel) end
+    if P.CreateFishingMailCells then P.CreateFishingMailCells(panel) end
 end
 function P.BuildFishingPacket(core)
     local p={};for i=1,128 do p[i]=0 end

@@ -1,0 +1,54 @@
+-- Isolated actual Lua 5.1 read-only mail packet tests, no game actions.
+local function frame(name,x,y,w,h)
+    local f={children={},shown=true,name=name,x=x or 0,y=y or 0,w=w or 100,h=h or 30}
+    function f:IsShown()return self.shown end
+    function f:GetRect()return self.x,self.y,self.w,self.h end
+    function f:GetEffectiveScale()return 1 end
+    function f:GetWidth()return self.w end
+    function f:GetHeight()return self.h end
+    function f:GetChildren()return unpack(self.children)end
+    function f:GetName()return self.name end
+    function f:GetText()return self.text end
+    function f:GetID()return self.id end
+    function f:GetParent()return self.parent end
+    function f:GetObjectType()return "Button"end
+    function f:RegisterEvent(e)end
+    function f:SetScript(k,v)self[k]=v end
+    return f
+end
+local e=setmetatable({},{__index=_G});e._G=e
+local event
+e.CreateFrame=function()event=frame();return event end
+e.UIParent=frame("UIParent",0,0,1920,1080)
+e.MailFrame=frame("MailFrame");e.SendMailFrame=frame("SendMailFrame")
+e.MailFrameTab1=frame("InboxTab");e.MailFrameTab2=frame("SendTab")
+e.SendMailNameEditBox=frame("Name",200,700);e.SendMailNameEditBox.text="收件测试"
+e.SendMailMailButton=frame("Send",200,200);e.MailFrameCloseButton=frame("Close")
+local open=frame("Open",100,300);open.text="全部打开";e.MailFrame.children={open}
+local bag=frame("Pig_Bag",1000,200);local item=frame("Item",1010,400,36,36);item.id=1;item.icon={};item.parent=bag
+function bag:GetBagID()return 0 end
+bag.children={item};e.UIParent.children={bag}
+local now=0;e.GetTime=function()return now end
+local attached=0;e.GetSendMailItem=function(i)if i<=attached then return "鱼",6289,123,20,1 end end
+e.GetSendMailMoney=function()return 0 end;e.GetSendMailCOD=function()return 0 end
+e.GetInboxNumItems=function()return 0 end;e.GetInboxHeaderInfo=function()return nil,nil,nil,nil,0,0 end
+e.GameTooltip={IsShown=function()return true end,GetItem=function()return "鱼","|Hitem:6289|h[鱼]|h"end}
+e.GetCurrentKeyBoardFocus=function()return e.SendMailNameEditBox end
+local bound=false;local quest=false
+e.C_Container={GetContainerNumSlots=function(b)return b==0 and 2 or 0 end,GetContainerItemInfo=function(b,s)if s==1 then return {itemID=6289,stackCount=20,isLocked=false,isBound=bound,hyperlink="|Hitem:6289|h[鱼]|h"}end end,GetContainerItemQuestInfo=function()return {isQuestItem=quest,questID=0}end}
+e.WoWProbe={operationsState={revision=7},HashUTF8=function(s)local h=5381;for i=1,#s do h=(h*33+s:byte(i))%4294967296 end;return h==0 and 1 or h end}
+local chunk=assert(loadfile("addon/WoWProbe/FishingMail.lua"));setfenv(chunk,e);chunk()
+local core={0,0,0,0,42,0};local function packet()return e.WoWProbe.BuildFishingMailPacket(core)end
+local function word(p,i)return p[i+1]+256*p[i+2]end
+local function dw(p,i)return word(p,i)+65536*word(p,i+2)end
+local passed=0;local function check(value,label)assert(value,label);passed=passed+1 end
+local p=packet();check(p[7]==3,"send view");check(word(p,26)==2 and word(p,28)==1,"paging");check(dw(p,34)==6289 and word(p,38)==20,"identity");check(p[43]==1 and p[44]==1,"safe item geometry");check(dw(p,104)==6289 and p[109]==1,"hover and focus");check(word(p,88)>0,"bottom open-all button")
+attached=12;p=packet();check(p[8]==12 and dw(p,120)==6289*20*12,"12 attachments use fourth API return count")
+event.OnEvent(event,"MAIL_SEND_SUCCESS");event.OnEvent(event,"MAIL_FAILED");p=packet();check(dw(p,8)==1 and dw(p,12)==1,"send event confirmations")
+bound=true;check(packet()[43]==2,"bound excluded");bound=false;quest=true;check(packet()[43]==2,"quest excluded");quest=false
+now=.11;check(dw(packet(),34)==0,"empty slot readable");now=0
+e.MailFrame.shown=false;p=packet();check(p[7]==0 and word(p,26)==0,"closed mailbox avoids inventory scanning");e.MailFrame.shown=true
+attached=0;WoWProbeFishingMailFixture=packet()
+local a,b=0,0;for i=1,126 do a=(a+WoWProbeFishingMailFixture[i])%255;b=(b+a)%255 end
+check(WoWProbeFishingMailFixture[127]==a and WoWProbeFishingMailFixture[128]==b,"checksum")
+print("Mail Lua tests: "..passed.."/"..passed.." passed")

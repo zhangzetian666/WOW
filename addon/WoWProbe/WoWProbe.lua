@@ -915,6 +915,10 @@ local function update()
             else errorRecord("operations.packet",operations);if P.operationsPanel then P.operationsPanel:Hide() end end
         end
         if P.BuildFishingPacket then
+            if P.BuildFishingMailPacket and P.fishingMailCells then
+                local ok,mail=pcall(P.BuildFishingMailPacket,packet)
+                if ok then pcall(P.RenderPacket,mail,P.fishingMailCells) end
+            end
             if P.BuildFishingLootPacket and P.fishingLootCells then
                 local good,loot=pcall(P.BuildFishingLootPacket,packet)
                 if good then pcall(P.RenderPacket,loot,P.fishingLootCells) end

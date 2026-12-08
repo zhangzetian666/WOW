@@ -29,6 +29,7 @@ namespace WoWProbe
     }
     public sealed class FishingClientSettings
     {
+        public FishingMailSettings Mail=new FishingMailSettings();
         public bool CaptureSpotOnStart=true;
         public bool ClockExitEnabled;public string ClockExitFrom="08:20",ClockExitTo="08:30";
         public bool DestroyWhenFull,DestroyRightDrag=true;public string DestroyItemName="";public int DestroyFreeSlots=2;
@@ -51,6 +52,7 @@ namespace WoWProbe
         public bool RequiresSocialFeedback(){return WhisperReply;}
         public void Validate(bool ready)
         {
+            if(Mail==null)Mail=new FishingMailSettings();Mail.Validate(ready,Fishing.Calibration);
             if(!NavigationMath.InRange(AudioThreshold,.5,.99))throw new FormatException("声音阈值须在0.5000至0.9900之间。");
             FishingExitSchedule.Parse(ClockExitFrom);FishingExitSchedule.Parse(ClockExitTo);
             if(DestroyFreeSlots<1||DestroyFreeSlots>20)throw new FormatException("目标背包空格请填写1至20。");
