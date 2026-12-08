@@ -54,6 +54,9 @@ namespace WoWProbe
     public sealed class Navigator
     {
         public int ForwardPulseLimit=200;
+        // Recorded mailbox travel can confirm ordinary waypoints while still moving.
+        // Other navigators retain their existing two-frame arrival checks.
+        public bool PassThroughWaypoints;
         private readonly RouteDocument route;
         private readonly NavigationCalibration calibration;
         private readonly bool loop;
@@ -107,9 +110,11 @@ namespace WoWProbe
 
             Waypoint target = route.Points[retreating ? lastReached : TargetIndex];
             double distance = NavigationMath.Distance(target.X - sample.X, target.Y - sample.Y, calibration.AxisScale);
-            if (distance <= target.Tolerance)
+            bool passing=PassThroughWaypoints&&!retreating&&TargetIndex<route.Points.Count-1&&target.WaitMilliseconds==0;
+            if (distance <= target.Tolerance || passing&&TargetIndex>0&&PassedRecordedPoint(sample,route.Points[TargetIndex-1],target))
             {
                 ResetForwardWindow();
+                if(passing)arrivalCount=2;
                 if (arrivalCount < 2) arrivalCount++;
                 if (arrivalCount < 2) return Command(NavigationAction.None, 0, "Confirming waypoint with another distinct frame.");
                 if (retreating)
@@ -173,6 +178,14 @@ namespace WoWProbe
             if (stopped) return;
             stopped = true; Status = "Stopped"; LastReason = String.IsNullOrWhiteSpace(reason) ? "Stopped by request." : reason;
             ResetForwardWindow();
+        }
+        bool PassedRecordedPoint(NavigationSample sample,Waypoint previous,Waypoint target)
+        {
+            double dx=(target.X-previous.X)*calibration.AxisScale,dy=target.Y-previous.Y;
+            double length=Math.Sqrt(dx*dx+dy*dy);if(length<.00001)return false;
+            double x=(sample.X-target.X)*calibration.AxisScale,y=sample.Y-target.Y;
+            double along=(x*dx+y*dy)/length,lateral=Math.Abs(x*dy-y*dx)/length;
+            return along>=0&&along<=Math.Max(target.Tolerance,.001)&&lateral<=target.Tolerance;
         }
         private string UnsafeReason(NavigationSample sample)
         {

@@ -91,7 +91,7 @@ namespace WoWProbe
                             new FishingLoginRunner(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds).Run();if(stopping)break;
                             GrindCli.OpenTelemetry();var online=host.Read();ValidateWorld(online);if(vendorProgress!=null){vendor=new QuickVendorEngine(vendorProgress,online);Report("重新上线，继续未完成的商人路线。");}else BeginTravel(online.Farm,picker.Segment);continue;
                         }
-                    if(mail!=null){TickMail(o,now);host.Idle(50);continue;}
+                    if(mail!=null){TickMail(o,now);int gap=host.Timing.Draw(settings.Mail.KeyGap);Report("邮箱移动检查间隔="+(gap/1000.0).ToString("F3")+"秒。");host.Idle(gap);continue;}
                     if(vendor!=null){TickVendor(o,now,checkpoint);host.Idle(50);continue;}
                     if(!bagSuppressed&&bagFailure.Pending)
                     {
@@ -225,7 +225,8 @@ namespace WoWProbe
         {
             var f=o.Farm;if(NavigationMath.Distance(f.X-point.X,f.Y-point.Y,settings.Fishing.Calibration.AxisScale)>FishingTravelPolicy.ArrivalTolerance){BeginTravel(f,picker.Segment);return false;}
             var command=FishingArrivalFacing.Next(f,point,settings.Fishing.Calibration,settings.Fishing.Movement);
-            if(command.Action==FishingAction.None){Report(command.Reason);return true;}
+            if(command.Action==FishingAction.None){Report(command.Reason);mailFinishingReturn=false;return true;}
+            if(mailFinishingReturn)command.HoldMilliseconds=FishingMailMotion.TurnHold(NavigationMath.Normalize(point.Facing-f.Facing),settings.Fishing.Calibration.TurnRadiansPerSecond);
             Report(command.Reason);host.Pulse(command.Key,command.HoldMilliseconds,x=>!x.Farm.Casting&&!x.Farm.Channeling);return false;
         }
         void ValidateWorld(OperationObservation o)
@@ -273,6 +274,7 @@ namespace WoWProbe
             int hold=action.HoldMilliseconds;Func<FarmObservation,bool> release=null;
             if(action.Action==NavigationAction.Forward){hold=FishingTravelPolicy.ForwardHold(distance,target.Tolerance,Math.Max(cal.ForwardUnitsPerSecond,measuredTravelSpeed));release=current=>NavigationMath.Distance(target.X-current.X,target.Y-current.Y,cal.AxisScale)<=target.Tolerance||NavigationMath.Distance(target.X-current.X,target.Y-current.Y,cal.AxisScale)>distance+.001;}
             else if(action.Action==NavigationAction.TurnLeft||action.Action==NavigationAction.TurnRight){double bearing=Math.Atan2((target.X-f.X)*cal.AxisScale,-(target.Y-f.Y));double delta=NavigationMath.Normalize(bearing-NavigationMath.Normalize(cal.FacingSign*f.Facing+cal.FacingOffset));hold=FishingTravelPolicy.FacingHold(delta,cal.TurnRadiansPerSecond);}
+            if(mailFinishingReturn&&action.Action==NavigationAction.Forward){hold=host.Timing.Draw(settings.Mail.CruiseHold);host.Idle(host.Timing.Draw(settings.Mail.PressDelay));}
             Report(String.Format(System.Globalization.CultureInfo.InvariantCulture,"接近钓点：{0} {1}ms，当前位置({2:F3},{3:F3}) → 路点({4:F3},{5:F3})，距离{6:F3}坐标点。",action.Action,hold,f.X*100,f.Y*100,target.X*100,target.Y*100,distance*100));
             if(action.Action==NavigationAction.Forward){forwardAnchor=f;forwardHold=hold;}
             int actual=host.Pulse(settings.Fishing.Movement.For(action.Action),hold,x=>!x.Farm.Casting&&!x.Farm.Channeling,release);if(action.Action==NavigationAction.Forward)forwardHold=actual;

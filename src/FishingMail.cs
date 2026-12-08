@@ -8,10 +8,14 @@ namespace WoWProbe
     public sealed class FishingMailSettings
     {
         public bool Enabled;public string Recipient="",Items="",InteractKey="F";
+        public FishingRange CruiseHold=new FishingRange(2.5,4),KeyGap=new FishingRange(.03,.09),PressDelay=new FishingRange(.01,.04);
         public RouteDocument Route;public double Facing;
         public HashSet<uint> Names(){var result=new HashSet<uint>();foreach(string s in (Items??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){string n=s.Trim();if(n.Length>0)result.Add(TargetCatalog.HashName(n));}return result;}
         public void Validate(bool ready,NavigationCalibration cal)
         {
+            if(CruiseHold==null||KeyGap==null||PressDelay==null)throw new FormatException("邮箱移动时间范围不能为空。");
+            CruiseHold.Validate(.3,4.5,"邮箱前进按住秒数");KeyGap.Validate(.01,.3,"邮箱按键间隔秒数");PressDelay.Validate(0,.2,"邮箱按下前等待秒数");
+            if(CruiseHold.Min>=CruiseHold.Max||KeyGap.Min>=KeyGap.Max||PressDelay.Min>=PressDelay.Max)throw new FormatException("邮箱随机时间上限须大于下限。");
             if(Recipient==null||Items==null||Recipient.Length>100||Items.Length>16000)throw new FormatException("邮寄设置无效。");
             QuickCombatHotkeys.Key(InteractKey,"邮箱交互键");
             if(!Enabled||!ready)return;

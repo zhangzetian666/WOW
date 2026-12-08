@@ -103,6 +103,8 @@ namespace WoWProbe
         }
         public int Pulse(ushort key,int hold=80,Func<OperationObservation,bool> context=null,Func<FarmObservation,bool> releaseWhen=null)
         {Destination();TimedPulse(Guard(context),key,Timing.ForKey(key,hold),null,releaseWhen);return Backend.LastHoldMilliseconds;}
+        public int MailCruise(ushort key,int randomizedHold,Func<FarmObservation,bool> releaseWhen)
+        {Destination();TimedPulse(Guard(o=>!o.Farm.Casting&&!o.Farm.Channeling),key,randomizedHold,null,releaseWhen);return Backend.LastHoldMilliseconds;}
         void TimedPulse(GrindInputGuard guard,ushort key,int hold,Action sent=null,Func<FarmObservation,bool> release=null)
         {Backend.Plan(key,hold);guard.Pulse(key,hold,sent,release);}
         void Mouse(bool right,bool up){ushort key=right?(ushort)2:(ushort)1;Native.SendMouseButton(right,up);if(up)Backend.Released(key);else Backend.Pressed(key);}

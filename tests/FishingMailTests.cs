@@ -38,6 +38,16 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("mail passes ordinary waypoints without parking but stops at final endpoint",()=>{
+            var p=FishingFixtures.Plan(true);var r=p.VendorRoute.Clone();r.Points=new List<Waypoint>{new Waypoint{X=.1,Y=.1,Tolerance=.0004},new Waypoint{X=.1,Y=.2,Tolerance=.0004},new Waypoint{X=.2,Y=.2,Tolerance=.0004}};
+            var n=new Navigator(r,p.Calibration,false,false,1,NavigationPurpose.VendorReturn){PassThroughWaypoints=true};
+            var f=new NavigationSample{Fresh=true,KnownCore=true,MapId=r.MapId,MapMode=r.MapMode,Zone=r.Zone,X=.1,Y=.2,Sequence=1};
+            n.Step(f,0);Check(n.TargetIndex==2);f.X=.2;f.Sequence++;Check(n.Step(f,100).Action==NavigationAction.None&&!n.Completed);f.Sequence++;Check(n.Step(f,200).Action==NavigationAction.Completed);
+            var old=new Navigator(r,p.Calibration,false,false,1,NavigationPurpose.VendorReturn);f.X=.1;f.Sequence++;old.Step(f,0);Check(old.TargetIndex==1);
+        });
+        Test("mail motion detects stationary movement only on fresh distinct samples",()=>{var probe=new FishingMailMotion();var f=new FarmObservation{Sequence=1,X=.1,Y=.2};Check(!probe.Stuck(f,0,1));Check(!probe.Stuck(f,2000,1));f.Sequence++;Check(probe.Stuck(f,2000,1));f.Sequence++;f.X+=.001;Check(!probe.Stuck(f,2100,1));});
+        Test("mail cruise gap and press delay draw configured independent endpoints",()=>{var s=new FishingClientSettings();var low=new FishingKeyTiming(s,n=>0);var high=new FishingKeyTiming(s,n=>n-1);Check(low.Draw(s.Mail.CruiseHold)==2500&&high.Draw(s.Mail.CruiseHold)==4000);Check(low.Draw(s.Mail.KeyGap)==30&&high.Draw(s.Mail.KeyGap)==90);Check(low.Draw(s.Mail.PressDelay)==10&&high.Draw(s.Mail.PressDelay)==40);s.Mail.CruiseHold=new FishingRange(3,3);Reject(()=>s.Mail.Validate(false,s.Fishing.Calibration));});
+        Test("mail releases forward at a recorded turn instead of cutting across it",()=>{var c=FishingFixtures.Plan().Calibration;c.FacingSign=1;c.FacingOffset=0;var f=new FarmObservation{X=.1,Y=.2,Facing=Math.PI};Check(FishingMailMotion.NeedsTurn(f,new Waypoint{X=.2,Y=.2},c));Check(!FishingMailMotion.NeedsTurn(f,new Waypoint{X=.1,Y=.3},c));});
         Test("25 stacks send 12 12 1 then inbox and wait two seconds",()=>{using(var f=new Fake(25)){f.Run();Check(String.Join(",",f.Batches)=="12,12,1"&&f.AttachClicks==25&&f.OpenAll==1&&!f.Open&&f.ClosedAt-f.OpenAllAt>=2000);Check(!File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));}});
         Test("empty inventory still clicks open all once without sending empty mail",()=>{using(var f=new Fake(0)){f.Run();Check(f.Batches.Count==0&&f.OpenAll==1);}});
         Test("full 12 attachment batch does not send an extra empty batch",()=>{using(var f=new Fake(12)){f.Run();Check(f.Batches.Count==1&&f.Batches[0]==12);}});
