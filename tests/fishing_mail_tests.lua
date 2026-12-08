@@ -70,3 +70,4 @@ now=100;local before=word(packet(),28);now=1000;local after=word(packet(),28)
 check(after==before%2+1,"long frame gap advances one page without skipping")
 second=false;quantity=14;now=1001;p=packet();check(word(p,26)==1 and word(p,38)==14,"stack of fourteen occupies one inventory page");local oldRevision=dw(p,52);quantity=13;p=packet();check(dw(p,52)~=oldRevision,"quantity changes invalidate scan even before BAG_UPDATE");empty=true;p=packet();check(word(p,26)==1 and dw(p,34)==0 and dw(p,52)~=oldRevision,"last stack removal produces fresh empty sentinel");
 print("Mail Lua tests: "..passed.."/"..passed.." passed")
+empty=false;p=packet();local beforeLock=dw(p,52);e.WoWProbe.operationsState.revision=999;check(dw(packet(),52)==beforeLock,"attachment lock events preserve occupied page coverage");

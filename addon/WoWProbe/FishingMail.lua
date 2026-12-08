@@ -2,7 +2,7 @@
 local P=WoWProbe
 local success,failed=0,0
 local pageIndex,pageAt,pageTotal=1,nil,0
-local inventorySignature,inventoryRevision,inventoryEpoch=nil,nil,0
+local inventorySignature,inventoryEpoch=nil,0
 local events=CreateFrame("Frame")
 events:RegisterEvent("MAIL_SEND_SUCCESS");events:RegisterEvent("MAIL_FAILED")
 events:SetScript("OnEvent",function(_,e) if e=="MAIL_SEND_SUCCESS" then success=(success+1)%4294967296 else failed=(failed+1)%4294967296 end end)
@@ -92,9 +92,10 @@ function P.BuildFishingMailPacket(core)
         end
     end end
     if #all==0 then all[1]={0,0} end end
-    local key=table.concat(signature,";");local revision=P.operationsState and P.operationsState.revision or 0
-    if inventorySignature~=key or inventoryRevision~=revision then
-        inventorySignature,inventoryRevision=key,revision;inventoryEpoch=(inventoryEpoch+1)%4294967296
+    local key=table.concat(signature,";")
+    -- Attachment locks do not change page identity. Only actual inventory changes reset coverage.
+    if inventorySignature~=key then
+        inventorySignature=key;inventoryEpoch=(inventoryEpoch+1)%4294967296
         pageAt=nil
     end
     u16(26,#all)

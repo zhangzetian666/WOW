@@ -152,7 +152,7 @@ namespace WoWProbe
                     RouteFiles.Save(pending,"装入附件待核对：袋="+item.Bag+" 格="+item.Slot+" 物品="+item.Item+" 数量="+item.Quantity);
                     MailClick(item.ItemRect,true,item);
                     current=MailWait(m=>m.Count==nextCount&&m.Sum==nextSum,5000,"右键附件未确认；保留待核对记录，不重复点击。");
-                    emptyPasses=0;attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12。");
+                    emptyPasses=0;attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);if(current.Revision!=revision)seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12；已标记本批处理过的背包格，继续未检查格子。");
                 }
                 bool exhausted=seen.Count>=current.Total;
                 if(count==12||exhausted&&count>0)
