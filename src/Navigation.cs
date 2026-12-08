@@ -54,6 +54,8 @@ namespace WoWProbe
     public sealed class Navigator
     {
         public int ForwardPulseLimit=200;
+        public bool AdaptForwardSpeed;
+        private double pulseX,pulseY;
         private readonly RouteDocument route;
         private readonly NavigationCalibration calibration;
         private readonly bool loop;
@@ -99,6 +101,10 @@ namespace WoWProbe
 
             if (pendingForwardMs != 0)
             {
+                if(AdaptForwardSpeed && nowMs-pendingIssued<=pendingForwardMs+500 && nowMs-pendingIssued>=pendingForwardMs-10){
+                    double moved=NavigationMath.Distance(sample.X-pulseX,sample.Y-pulseY,calibration.AxisScale);
+                    if(moved>=.00003){double observed=moved*1000/pendingForwardMs;calibration.ForwardUnitsPerSecond=Math.Max(NavigationCalibration.MinimumForwardSpeed,Math.Min(NavigationCalibration.MaximumForwardSpeed,Math.Max(calibration.ForwardUnitsPerSecond*.25,Math.Min(calibration.ForwardUnitsPerSecond*2,observed))));}
+                }
                 forwardMs += Math.Min((long)pendingForwardMs, nowMs - pendingIssued);
                 pendingForwardMs = 0;
             }
@@ -165,6 +171,7 @@ namespace WoWProbe
             int hold = NavigationMath.Pulse((distance - target.Tolerance * 0.5) / calibration.ForwardUnitsPerSecond * 1000, 60, Math.Max(60,Math.Min(3000,ForwardPulseLimit)));
             if (!hasForwardAnchor) { hasForwardAnchor = true; anchorX = sample.X; anchorY = sample.Y; }
             pendingForwardMs = hold; pendingIssued = nowMs;
+            pulseX=sample.X;pulseY=sample.Y;
             return Command(NavigationAction.Forward, hold, retreating ? "Returning to the previous verified waypoint." : "Approaching waypoint with a bounded forward pulse.");
         }
 

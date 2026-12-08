@@ -7,7 +7,7 @@ namespace WoWProbe
         FishingMailCheckpoint mail;Navigator mailNavigation;int mailDetourPhase,mailNavigationWait=60;double mailDetourFacing;
         string MailPath{get{return Path.Combine(directory,"fishing-mail-checkpoint.json");}}
         void PrepareMailRoute(){if(mail.RecoveryNavigation)return;FishingMailRecoveryRoute.Prepare(mail,settings.Fishing.Calibration);mail.Save(MailPath);Report("邮箱已切换跑尸导航：逐点确认、按距离计算按键；取消自定义长按和随机间隔。");}
-        void ResumeMail(){if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;PrepareMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"。");}
+        void ResumeMail(){if(!File.Exists(MailPath))return;mail=FishingMailCheckpoint.Load(MailPath);if(FishingMailRecoveryRoute.Changed(mail,settings.Mail)){File.Copy(MailPath,MailPath+".previous-route",true);mail=FishingMailCheckpoint.Create(settings.Mail,point);mail.Save(MailPath);Report("邮箱录制路线已更换：旧断点已备份，改从新路线第1点开始。");}mail.Settings.Validate(true,settings.Fishing.Calibration);point=mail.ReturnPoint;travel=null;PrepareMailRoute();Report("恢复邮箱任务："+mail.Phase+"，后续路点"+(mail.Index+1)+"；目标坐标以当前录制路线为准。");}
         void StartMail(){CancelSession("游戏反馈包满，开始邮箱路线。");bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);mail=FishingMailCheckpoint.Create(settings.Mail,point);PrepareMailRoute();mailNavigation=null;travel=null;}
         void MailMove(ushort key,int hold){host.RecordedRoutePulse(key,hold);mailNavigationWait=80;}
         void TickMail(OperationObservation o,long now)
@@ -18,7 +18,7 @@ namespace WoWProbe
                 if(facing.Action!=FishingAction.None){MailMove(facing.Key,facing.HoldMilliseconds);return;}
                 host.MailItems(mail.Settings,directory);bagFailure.Handled();mail.Phase="Back";mail.Index=0;mail.Save(MailPath);mailNavigation=null;return;
             }
-            if(mailNavigation==null)mailNavigation=QuickServicePaths.RecordedNavigator(mail.Route,settings.Fishing.Calibration,mail.Phase=="Back",mail.Index,NavigationPurpose.VendorReturn);
+            if(mailNavigation==null){mailNavigation=QuickServicePaths.RecordedNavigator(mail.Route,settings.Fishing.Calibration,mail.Phase=="Back",mail.Index,NavigationPurpose.VendorReturn);mailNavigation.AdaptForwardSpeed=true;mailNavigation.ForwardPulseLimit=600;}
             // Match QuickRecovery: back, turn, verify heading, short forward.
             if(mailDetourPhase!=0){if(mailDetourPhase==1)mailDetourFacing=f.Facing;else if(!MouseLookInput.TurnObserved(mailDetourFacing,f.Facing))throw new InvalidOperationException("邮箱脱困未确认朝向变化，保留路线进度。");MailMove(mailDetourPhase==1?settings.Fishing.Movement.TurnRight:settings.Fishing.Movement.Forward,350);mailDetourPhase=mailDetourPhase==1?2:0;return;}
             var c=mailNavigation.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,Sequence=f.Sequence,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=f.X,Y=f.Y,Facing=f.Facing,Dead=f.PlayerDead,Ghost=f.PlayerGhost,Combat=f.InCombat},now);
@@ -31,6 +31,7 @@ namespace WoWProbe
     }
     public static class FishingMailRecoveryRoute
     {
+        public static bool Changed(FishingMailCheckpoint cp,FishingMailSettings current){return current.Route!=null&&cp.Settings.Route.Fingerprint()!=current.Route.Fingerprint();}
         public static void Prepare(FishingMailCheckpoint cp,NavigationCalibration cal)
         {
             var original=cp.Settings.Route;bool complete=cp.Index>=cp.Route.Points.Count;int sourceIndex=0;
