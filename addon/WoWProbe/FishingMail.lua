@@ -2,6 +2,7 @@
 local P=WoWProbe
 local success,failed=0,0
 local pageIndex,pageAt,pageTotal=1,nil,0
+local inventorySignature,inventoryRevision,inventoryEpoch=nil,nil,0
 local events=CreateFrame("Frame")
 events:RegisterEvent("MAIL_SEND_SUCCESS");events:RegisterEvent("MAIL_FAILED")
 events:SetScript("OnEvent",function(_,e) if e=="MAIL_SEND_SUCCESS" then success=(success+1)%4294967296 else failed=(failed+1)%4294967296 end end)
@@ -80,7 +81,22 @@ function P.BuildFishingMailPacket(core)
         put(108,GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()==SendMailNameEditBox and 1 or 0)
     end
     local c=C_Container or {};local slots=c.GetContainerNumSlots or GetContainerNumSlots;local info=c.GetContainerItemInfo or GetContainerItemInfo
-    local all={};if shown then for bag=0,4 do for slot=1,slots(bag) do all[#all+1]={bag,slot} end end end
+    -- Scan occupied slots only. Keep unknown non-nil data: it must not be
+    -- mistaken for an empty bag. A sentinel represents a verified empty bag.
+    local all,signature={},{}
+    if shown then for bag=0,4 do for slot=1,slots(bag) do
+        local item=info(bag,slot)
+        if item~=nil then
+            all[#all+1]={bag,slot,item}
+            signature[#signature+1]=bag..":"..slot..":"..(type(item)=="table" and tostring(item.itemID)..":"..tostring(item.stackCount) or "unknown")
+        end
+    end end
+    if #all==0 then all[1]={0,0} end end
+    local key=table.concat(signature,";");local revision=P.operationsState and P.operationsState.revision or 0
+    if inventorySignature~=key or inventoryRevision~=revision then
+        inventorySignature,inventoryRevision=key,revision;inventoryEpoch=(inventoryEpoch+1)%4294967296
+        pageAt=nil
+    end
     u16(26,#all)
     if #all>0 then
         local now=GetTime()
@@ -88,7 +104,7 @@ function P.BuildFishingMailPacket(core)
         elseif now-pageAt>=0.5 then pageIndex=pageIndex%#all+1;pageAt=now end
         local index=pageIndex;u16(28,index)
         local bag,slot=unpack(all[index]);put(40,bag);put(41,slot)
-        local item=info(bag,slot);local id,count,locked,bound,link
+        local item=all[index][3];local id,count,locked,bound,link
         if type(item)=="table" then id,count,locked,bound,link=item.itemID,item.stackCount,item.isLocked,item.isBound,item.hyperlink end
         if id then
             u32(34,id);u16(38,count or 0)
@@ -99,6 +115,6 @@ function P.BuildFishingMailPacket(core)
             local r=bagrect(bag,slot);if r then put(43,1);for j=1,4 do u16(44+(j-1)*2,r[j])end end
         end
     end
-    u32(52,P.operationsState and P.operationsState.revision or 0)
+    u32(52,inventoryEpoch)
     local a,b=0,0;for i=1,126 do a=(a+p[i])%255;b=(b+a)%255 end;put(126,a);put(127,b);return p
 end

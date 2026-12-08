@@ -133,7 +133,7 @@ namespace WoWProbe
                 if(current.Count!=count||current.Sum!=sum)throw new InvalidOperationException("附件发生非预期变化，未发送。");
                 if(current.Revision!=revision){revision=current.Revision;seen.Clear();emptyPasses=0;deadline=clock()+Math.Max(60000,current.Total*1200);}
                 if(current.Total<1)throw new InvalidOperationException("背包数据不可读。");
-                if(current.Page>0)seen.Add(current.Page);if(clock()>=nextProgress){report("邮寄扫描：已读取"+seen.Count+"/"+current.Total+"个格子；附件="+count+"/12；本页物品ID="+current.Item+"；名称匹配="+names.Contains(current.Name)+"；格子坐标="+(!current.ItemRect.IsEmpty));nextProgress=clock()+5000;}
+                if(current.Page>0)seen.Add(current.Page);if(clock()>=nextProgress){report("邮寄扫描：已读取"+seen.Count+"/"+current.Total+"个物品页（新版插件跳过空格）；附件="+count+"/12；本页物品ID="+current.Item+"；名称匹配="+names.Contains(current.Name)+"；格子坐标="+(!current.ItemRect.IsEmpty));nextProgress=clock()+5000;}
                 if(current.Item>0&&current.Name==0)throw new InvalidOperationException("背包物品名称尚未读取完整，请等待物品缓存后重试。");
                                 string itemKey=current.Bag+":"+current.Slot+":"+current.Item+":"+current.Quantity;
                 bool alreadyAttached=attached.Contains(itemKey);

@@ -34,19 +34,19 @@ e.GetSendMailMoney=function()return 0 end;e.GetSendMailCOD=function()return 0 en
 e.GetInboxNumItems=function()return 0 end;e.GetInboxHeaderInfo=function()return nil,nil,nil,nil,0,0 end
 e.GameTooltip={IsShown=function()return true end,GetItem=function()return "鱼","|Hitem:6289|h[鱼]|h"end}
 e.GetCurrentKeyBoardFocus=function()return e.SendMailNameEditBox end
-local bound=false;local quest=false
-e.C_Container={GetContainerNumSlots=function(b)return b==0 and 2 or 0 end,GetContainerItemInfo=function(b,s)if s==1 then return {itemID=6289,stackCount=20,isLocked=false,isBound=bound,hyperlink="|Hitem:6289|h[鱼]|h"}end end,GetContainerItemQuestInfo=function()return {isQuestItem=quest,questID=0}end}
+local bound=false;local quest=false;local second=false;local empty=false;local quantity=20
+e.C_Container={GetContainerNumSlots=function(b)return b==0 and 2 or 0 end,GetContainerItemInfo=function(b,s)if not empty and (s==1 or second) then return {itemID=6289,stackCount=quantity,isLocked=false,isBound=bound,hyperlink="|Hitem:6289|h[鱼]|h"}end end,GetContainerItemQuestInfo=function()return {isQuestItem=quest,questID=0}end}
 e.WoWProbe={operationsState={revision=7},HashUTF8=function(s)if type(s)~="string" or #s==0 then return nil end;local h=5381;for i=1,#s do h=(h*33+s:byte(i))%4294967296 end;return h==0 and 1 or h end}
 local chunk=assert(loadfile("addon/WoWProbe/FishingMail.lua"));setfenv(chunk,e);chunk()
 local core={0,0,0,0,42,0};local function packet()return e.WoWProbe.BuildFishingMailPacket(core)end
 local function word(p,i)return p[i+1]+256*p[i+2]end
 local function dw(p,i)return word(p,i)+65536*word(p,i+2)end
 local passed=0;local function check(value,label)assert(value,label);passed=passed+1 end
-local p=packet();check(p[7]==3,"send view");check(word(p,26)==2 and word(p,28)==1,"paging");check(dw(p,34)==6289 and word(p,38)==20,"identity");check(p[43]==1 and p[44]==1,"safe item geometry");check(dw(p,104)==6289 and p[109]==1,"hover and focus");check(word(p,88)>0,"bottom open-all button")
+local p=packet();check(p[7]==3,"send view");check(word(p,26)==1 and word(p,28)==1,"paging");check(dw(p,34)==6289 and word(p,38)==20,"identity");check(p[43]==1 and p[44]==1,"safe item geometry");check(dw(p,104)==6289 and p[109]==1,"hover and focus");check(word(p,88)>0,"bottom open-all button")
 attached=12;p=packet();check(p[8]==12 and dw(p,120)==6289*20*12,"12 attachments use fourth API return count")
 event.OnEvent(event,"MAIL_SEND_SUCCESS");event.OnEvent(event,"MAIL_FAILED");p=packet();check(dw(p,8)==1 and dw(p,12)==1,"send event confirmations")
 bound=true;check(packet()[43]==2,"bound excluded");bound=false;quest=true;check(packet()[43]==2,"quest excluded");quest=false
-now=.51;check(dw(packet(),34)==0,"empty slot readable");now=0
+empty=true;now=.51;p=packet();check(word(p,26)==1 and dw(p,34)==0,"empty inventory sentinel readable");empty=false;now=0
 e.MailFrame.shown=false;p=packet();check(p[7]==0 and word(p,26)==0,"closed mailbox avoids inventory scanning");e.MailFrame.shown=true
 attached=0;e.SendMailNameEditBox.text="";p=packet();check(p[7]==3 and dw(p,16)==0,"empty recipient does not freeze mailbox feedback")
 e.SendMailFrame.shown=false;p=packet();check(p[7]==1 and dw(p,16)==0,"inbox with empty recipient remains readable")
@@ -63,9 +63,10 @@ e.UIParent.children={protected,bag};check(packet()[44]==1,"known forbidden roots
 local broken=frame("ItemBad");function broken:GetID()error("restricted bag child")end
 bag.children={item,broken};p=packet();check(p[7]==3 and p[44]==0,"unreadable bag child withholds geometry but preserves mailbox state")
 bag.children={item};e.UIParent.children={bag}
-now=0;packet();local visited={}
+second=true;now=0;packet();local visited={}
 for i=0,30 do now=i*0.2;local sample=packet();visited[word(sample,28)]=true end
 check(visited[1] and visited[2],"five hertz render visits odd and even pages")
 now=100;local before=word(packet(),28);now=1000;local after=word(packet(),28)
 check(after==before%2+1,"long frame gap advances one page without skipping")
+second=false;quantity=14;now=1001;p=packet();check(word(p,26)==1 and word(p,38)==14,"stack of fourteen occupies one inventory page");local oldRevision=dw(p,52);quantity=13;p=packet();check(dw(p,52)~=oldRevision,"quantity changes invalidate scan even before BAG_UPDATE");empty=true;p=packet();check(word(p,26)==1 and dw(p,34)==0 and dw(p,52)~=oldRevision,"last stack removal produces fresh empty sentinel");
 print("Mail Lua tests: "..passed.."/"..passed.." passed")
