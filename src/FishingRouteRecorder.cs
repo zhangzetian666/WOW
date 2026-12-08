@@ -46,7 +46,15 @@ namespace WoWProbe
         }
         public List<Waypoint> Finish(){if(points.Count<2)throw new InvalidOperationException("路线不足两个点，已保存草稿，请继续补录。");return Snapshot();}
         public List<Waypoint> Snapshot(){var result=new List<Waypoint>();foreach(var p in points)result.Add(p.Clone());return result;}
-        public FishingRecordingDraft Draft(){return new FishingRecordingDraft{Map=map.Clone(),Points=Snapshot(),LastX=x,LastY=y,AllowGhost=allowGhost};}
+        public FishingRecordingDraft Draft()
+        {
+            // Six-second sampling updates the validated observation between committed points.
+            // Persist that observed tail in the draft only, without changing the recording cadence.
+            var saved=Snapshot();var tail=saved[saved.Count-1];
+            if(NavigationMath.Distance(x-tail.X,y-tail.Y,map.AxisScale)>1e-8)
+                saved.Add(new Waypoint{X=x,Y=y,Tolerance=.0004});
+            return new FishingRecordingDraft{Map=map.Clone(),Points=saved,LastX=x,LastY=y,AllowGhost=allowGhost};
+        }
         public static FishingRouteRecorder Resume(FishingRecordingDraft draft,FarmObservation f,Func<long> clock=null)
         {
             draft.Validate();var r=new FishingRouteRecorder(draft.Map,f,clock,draft.AllowGhost);
@@ -60,7 +68,7 @@ namespace WoWProbe
         public int Version=1;public NavigationCalibration Map;public List<Waypoint> Points;public double LastX,LastY;public bool AllowGhost;
         public void Validate()
         {
-            if(Version!=1||Map==null||Points==null||Points.Count<1||Points.Count>4990||!NavigationMath.InRange(LastX,0,1)||!NavigationMath.InRange(LastY,0,1))throw new FormatException("录制草稿无效。");
+            if(Version!=1||Map==null||Points==null||Points.Count<1||Points.Count>4991||!NavigationMath.InRange(LastX,0,1)||!NavigationMath.InRange(LastY,0,1))throw new FormatException("录制草稿无效。");
             Map.Validate();var route=new QuickVendorSettings{Points=Points};route.Validate();
             var last=Points[Points.Count-1];if(NavigationMath.Distance(last.X-LastX,last.Y-LastY,Map.AxisScale)>.001)throw new FormatException("草稿最后坐标与已录路线不匹配。");
         }
