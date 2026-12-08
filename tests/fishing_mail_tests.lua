@@ -46,7 +46,7 @@ local p=packet();check(p[7]==3,"send view");check(word(p,26)==2 and word(p,28)==
 attached=12;p=packet();check(p[8]==12 and dw(p,120)==6289*20*12,"12 attachments use fourth API return count")
 event.OnEvent(event,"MAIL_SEND_SUCCESS");event.OnEvent(event,"MAIL_FAILED");p=packet();check(dw(p,8)==1 and dw(p,12)==1,"send event confirmations")
 bound=true;check(packet()[43]==2,"bound excluded");bound=false;quest=true;check(packet()[43]==2,"quest excluded");quest=false
-now=.11;check(dw(packet(),34)==0,"empty slot readable");now=0
+now=.51;check(dw(packet(),34)==0,"empty slot readable");now=0
 e.MailFrame.shown=false;p=packet();check(p[7]==0 and word(p,26)==0,"closed mailbox avoids inventory scanning");e.MailFrame.shown=true
 attached=0;e.SendMailNameEditBox.text="";p=packet();check(p[7]==3 and dw(p,16)==0,"empty recipient does not freeze mailbox feedback")
 e.SendMailFrame.shown=false;p=packet();check(p[7]==1 and dw(p,16)==0,"inbox with empty recipient remains readable")
@@ -63,4 +63,9 @@ e.UIParent.children={protected,bag};check(packet()[44]==1,"known forbidden roots
 local broken=frame("ItemBad");function broken:GetID()error("restricted bag child")end
 bag.children={item,broken};p=packet();check(p[7]==3 and p[44]==0,"unreadable bag child withholds geometry but preserves mailbox state")
 bag.children={item};e.UIParent.children={bag}
+now=0;packet();local visited={}
+for i=0,30 do now=i*0.2;local sample=packet();visited[word(sample,28)]=true end
+check(visited[1] and visited[2],"five hertz render visits odd and even pages")
+now=100;local before=word(packet(),28);now=1000;local after=word(packet(),28)
+check(after==before%2+1,"long frame gap advances one page without skipping")
 print("Mail Lua tests: "..passed.."/"..passed.." passed")

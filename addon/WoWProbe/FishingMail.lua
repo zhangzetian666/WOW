@@ -1,6 +1,7 @@
 -- Read-only mailbox and bag geometry. All actions remain physical desktop input.
 local P=WoWProbe
 local success,failed=0,0
+local pageIndex,pageAt,pageTotal=1,nil,0
 local events=CreateFrame("Frame")
 events:RegisterEvent("MAIL_SEND_SUCCESS");events:RegisterEvent("MAIL_FAILED")
 events:SetScript("OnEvent",function(_,e) if e=="MAIL_SEND_SUCCESS" then success=(success+1)%4294967296 else failed=(failed+1)%4294967296 end end)
@@ -82,7 +83,10 @@ function P.BuildFishingMailPacket(core)
     local all={};if shown then for bag=0,4 do for slot=1,slots(bag) do all[#all+1]={bag,slot} end end end
     u16(26,#all)
     if #all>0 then
-        local index=math.floor(GetTime()*10)%#all+1;u16(28,index)
+        local now=GetTime()
+        if pageAt==nil or pageTotal~=#all or now<pageAt then pageIndex,pageAt,pageTotal=1,now,#all
+        elseif now-pageAt>=0.5 then pageIndex=pageIndex%#all+1;pageAt=now end
+        local index=pageIndex;u16(28,index)
         local bag,slot=unpack(all[index]);put(40,bag);put(41,slot)
         local item=info(bag,slot);local id,count,locked,bound,link
         if type(item)=="table" then id,count,locked,bound,link=item.itemID,item.stackCount,item.isLocked,item.isBound,item.hyperlink end
