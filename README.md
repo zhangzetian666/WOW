@@ -1,3 +1,9 @@
+﻿# BUY 分支：拍卖行套利分析器
+
+此分支从 main 创建，独立分析器说明见 [buy/README.md](buy/README.md)。运行 `build-buy.ps1` 构建 `WoWBuy.exe`。原练级源码保留，main 与 FISHING 不受影响。
+
+---
+
 # WOW 自动打怪客户端
 
 **当前版本：0.8.88，配套插件 0.5.17。** 项目提供一个 Windows 客户端 `WoWProbe.exe`，集中配置巡航、技能、拾取剥皮、恢复、跑尸和 NPC 售卖修理路线。旧 0–0.7 阶段的独立界面及历史客户端包已清理，源代码历史保留在 Git 中。

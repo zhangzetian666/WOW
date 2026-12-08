@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: BUY Vendor Cache
+## Notes: Read-only NPC sell price cache for BUY analysis
+## Version: 1.0.0
+## OptionalDeps: Auctionator
+## SavedVariables: BuyVendorDB
+BuyVendorCache.lua
