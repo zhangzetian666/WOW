@@ -26,7 +26,7 @@ namespace WoWProbe
     public sealed class FishingMailFrame
     {
         public int Sequence,Count,Total,Page,Bag,Slot,Quantity;public uint Success,Failed,Recipient,Money,Name,Item,Revision,Sum;
-        public bool Open,Send,UnsafeInbox,SafeItem,RecipientFocused;public uint HoveredItem;public int Cod,ItemStatus;public Rectangle ItemRect;public Rectangle[] Buttons=new Rectangle[6];
+        public bool Open,Send,UnsafeInbox,SafeItem,RecipientFocused,SendStateKnown,SendEnabled;public uint HoveredItem;public int Cod,ItemStatus;public Rectangle ItemRect;public Rectangle[] Buttons=new Rectangle[6];
         static int U16(byte[] b,int i){return b[i]+256*b[i+1];}static uint U32(byte[] b,int i){return (uint)U16(b,i)|((uint)U16(b,i+2)<<16);}
         static Rectangle Rect(byte[] b,int i,Size size){return new Rectangle((int)(U16(b,i)*size.Width/65535.0),(int)(U16(b,i+2)*size.Height/65535.0),(int)(U16(b,i+4)*size.Width/65535.0),(int)(U16(b,i+6)*size.Height/65535.0));}
         public static FishingMailFrame Decode(byte[] b,Size size)
@@ -34,7 +34,7 @@ namespace WoWProbe
             if(b==null||b.Length!=128||b[0]!=87||b[1]!=77||b[2]!=49||b[3]!=1)throw new FormatException("WM1邮箱反馈未加载。");
             int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}if(a!=b[126]||c!=b[127]||b[7]>12||U16(b,26)>200||U16(b,28)>U16(b,26))throw new FormatException("WM1邮箱反馈校验失败。");
             var f=new FishingMailFrame{Sequence=U16(b,4),Open=(b[6]&1)!=0,Send=(b[6]&2)!=0,Count=b[7],Success=U32(b,8),Failed=U32(b,12),Recipient=U32(b,16),Money=U32(b,20),Cod=b[24],UnsafeInbox=b[25]!=0,Total=U16(b,26),Page=U16(b,28),Name=U32(b,30),Item=U32(b,34),Quantity=U16(b,38),Bag=b[40],Slot=b[41],SafeItem=b[42]==1,ItemRect=b[43]==1?Rect(b,44,size):Rectangle.Empty,Revision=U32(b,52),Sum=U32(b,120)};
-            f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
+            f.SendStateKnown=b[109]==1;f.SendEnabled=b[110]==1;f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
         }
         public bool Eligible(HashSet<uint> names){return Item>0&&Quantity>0&&SafeItem&&names.Contains(Name);}
         public void CheckEnvelope(string recipient,int count,uint sum){if(!Open||!Send||Recipient!=TargetCatalog.HashName(recipient)||Money!=0||Cod!=0||Count!=count||Sum!=sum)throw new InvalidOperationException("邮寄收件人、附件或金额发生变化；未发送，请核对。");}
@@ -92,7 +92,7 @@ namespace WoWProbe
                 Native.MoveMouse(new Point(bounds.X+(int)((r.X+r.Width/2)*bounds.Width),bounds.Y+(int)((r.Y+r.Height/2)*bounds.Height)));
                 Idle(300);Destination();report("邮箱：鼠标已移到保存的邮箱位置，准备按交互键并核对窗口。");
             }
-            new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Delay=Idle,Clock=clock}.Run(settings,directory);}
+            new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Reopen=()=>{Destination();var b=Native.ClientBounds(Window);var r=settings.HoverRegion;if(r==null||!r.Valid)throw new InvalidOperationException("重新打开邮箱需要保存邮箱悬停位置。");Native.MoveMouse(new Point(b.X+(int)((r.X+r.Width/2)*b.Width),b.Y+(int)((r.Y+r.Height/2)*b.Height)));Idle(300);MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));},Delay=Idle,Clock=clock}.Run(settings,directory);}
     }
     public sealed class FishingMailDelivery
     {
@@ -100,7 +100,7 @@ namespace WoWProbe
         public Func<FishingMailFrame> Read;
         public Action<Rectangle,bool,FishingMailFrame> Click;
         public Action<string> Recipient,Report;
-        public Action<ushort> Key;
+        public Action<ushort> Key;public Action Reopen;
         public Action<int> Delay;
         public Func<long> Clock;
         FishingMailFrame MailRead(){return Read();}
@@ -114,23 +114,16 @@ namespace WoWProbe
         {long end=clock()+ms;do{var m=Read();if(test(m))return m;Idle(80);}while(clock()<end);throw new InvalidOperationException(error);}
         public void Run(FishingMailSettings settings,string directory)
         {
-                        string pending=Path.Combine(directory,"fishing-mail-pending.json");int recoveredCount=0;uint recoveredSum=0;
-            if(File.Exists(pending)){
-                var match=System.Text.RegularExpressions.Regex.Match(File.ReadAllText(pending),@"\A本批附件尚未发送：收件人=(.+) 组数=(\d+) 校验=(\d+)\z");
-                if(!match.Success||match.Groups[1].Value!=settings.Recipient||!Int32.TryParse(match.Groups[2].Value,out recoveredCount)||recoveredCount<1||recoveredCount>12||!UInt32.TryParse(match.Groups[3].Value,out recoveredSum))throw new InvalidOperationException("上次邮寄动作结果未确认，保留现场，不能自动重发。");
-            }
+            string pending=Path.Combine(directory,"fishing-mail-pending.json");bool reconcile=File.Exists(pending);
             var names=settings.Names();var first=MailRead();
             if(!first.Open){MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));first=MailWait(m=>m.Open,5000,"到达邮箱但交互键未打开邮箱；请检查邮箱交互键与终点朝向。");}
             MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
-                        if(recoveredCount>0){
-                if(current.Count!=recoveredCount||current.Sum!=recoveredSum)throw new InvalidOperationException("保留附件与已确认记录不符，未发送。");
-                MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,recoveredCount,recoveredSum);
-                uint beforeSuccess=current.Success,beforeFailed=current.Failed;
-                RouteFiles.Save(pending,new JavaScriptSerializer().Serialize(new{Recipient=settings.Recipient,Count=recoveredCount,Sum=recoveredSum,Success=beforeSuccess,At=DateTime.Now}));
-                report("已核对保留的"+recoveredCount+"组附件，自动继续发送。");MailClick(current.Buttons[3],false);
-                current=MailWait(m=>m.Success!=beforeSuccess&&m.Count==0||m.Failed!=beforeFailed,15000,"续发结果尚未确认，保留记录，不重复发送。");
-                if(current.Failed!=beforeFailed)throw new InvalidOperationException("游戏反馈续发失败，保留记录。");
-                File.Delete(pending);report("保留附件邮寄成功：收件人="+settings.Recipient+"，附件="+recoveredCount+"组。");
+            if(reconcile){
+                report("发现上次邮寄待核对记录：重新打开邮箱，将未发送附件退回背包后重新扫描，不按旧记录直接重发。");
+                if(current.Count>0){MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,5000,"等待邮箱关闭以撤回未发送附件。");
+                if(Reopen!=null)Reopen();else MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));current=MailWait(m=>m.Open,5000,"邮箱重新打开尚未确认，保留待核对记录。");
+                MailClick(current.Buttons[0],false);current=MailWait(m=>m.Open&&m.Send&&m.Count==0,5000,"发件箱尚未清空，保留记录，不重复添加。");}
+                File.Copy(pending,pending+".reconciled",true);File.Delete(pending);report("发件箱已确认清空；上次发送结果不计成功，按当前背包重新处理。");
             }
             if(current.Count!=0)throw new InvalidOperationException("发件箱已有未经脚本确认的附件，未发送。");
             MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
@@ -166,7 +159,7 @@ namespace WoWProbe
                 {
                     MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,count,sum);uint success=current.Success,failed=current.Failed;
                     RouteFiles.Save(pending,new JavaScriptSerializer().Serialize(new{Recipient=settings.Recipient,Count=count,Sum=sum,Success=success,At=DateTime.Now}));
-                    MailClick(current.Buttons[3],false);
+                    report("发送前检查：附件="+count+"/12；背包扫描完成="+exhausted+"；按钮状态已知="+current.SendStateKnown+"；可点击="+current.SendEnabled);if(current.SendStateKnown&&!current.SendEnabled)throw new InvalidOperationException("发送按钮仍不可用，保留附件并等待下次重新核对收件人与邮件主题。");MailClick(current.Buttons[3],false);
                     current=MailWait(m=>m.Success!=success&&m.Count==0||m.Failed!=failed,15000,"发送结果未确认；保留待核对记录，不自动重发。");
                     if(current.Failed!=failed)throw new InvalidOperationException("游戏反馈邮件发送失败，请核对收件人、邮资与物品。");
                     File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+60000;MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);report("下一封收件人已填写并核对："+settings.Recipient);continue;

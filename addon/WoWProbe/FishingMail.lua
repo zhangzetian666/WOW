@@ -73,6 +73,7 @@ function P.BuildFishingMailPacket(core)
         put(25,unsafe and 1 or 0)
         local buttons={MailFrameTab2,MailFrameTab1,SendMailNameEditBox,SendMailMailButton,findAll(),MailFrameCloseButton or MailFrame.CloseButton}
         for i=1,6 do rectangle(56+(i-1)*8,buttons[i]) end
+        local enabledOk,enabled=pcall(function()return SendMailMailButton:IsEnabled()end);put(109,enabledOk and 1 or 0);put(110,enabledOk and (enabled==true or enabled==1) and 1 or 0)
         local link;if visible(GameTooltip) and GameTooltip.GetItem then local _,value=GameTooltip:GetItem();link=value end
         local hovered=link and tonumber(link:match("item:(%d+)"));u32(104,hovered or 0)
         put(108,GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()==SendMailNameEditBox and 1 or 0)

@@ -31,15 +31,15 @@ class FishingMailTests
                 int button=(r.X-10)/20;
                 if(button==0)Send=true;else if(button==1)Send=false;
                 else if(button==3){if(FailSend){Failed++;return;}if(UnknownSend)return;Batches.Add(Count);Count=0;Sum=0;Success++;Revision++;Recipient=0;}
-                else if(button==4){OpenAll++;OpenAllAt=Time;}else if(button==5){ClosedAt=Time;Open=false;}
+                else if(button==4){OpenAll++;OpenAllAt=Time;}else if(button==5){ClosedAt=Time;Open=false;Left+=Count;Count=0;Sum=0;Revision++;}
             }}.Run(Settings,Dir);
         }
         public void Dispose(){foreach(var file in Directory.GetFiles(Dir))File.Delete(file);Directory.Delete(Dir);}
     }
     static int Main()
     {
-        Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==0);}});
-        Test("mismatched preserved attachments never send",()=>{using(var f=new Fake(0)){f.Count=1;f.Sum=1;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验=2");Reject(f.Run);Check(f.Batches.Count==0);}});
+        Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==2);}});
+        Test("stale record is archived and current inventory rescanned",()=>{using(var f=new Fake(0)){f.Count=1;f.Sum=1;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验=2");f.Run();Check(f.Batches.Count==1&&f.AttachClicks==1);}});
         Test("temporary unknown item waits then attaches after recipient verification",()=>{using(var f=new Fake(1)){f.LockedUntil=1000;f.Run();Check(f.AttachClicks==1&&f.Batches.Count==1&&f.Time>=1000);}});
         Test("persistent unknown item is never clicked or sent",()=>{using(var f=new Fake(1)){f.LockedUntil=30000;Reject(f.Run);Check(f.AttachClicks==0&&f.Batches.Count==0&&f.Time>=20000);}});
         Test("six second recording persists observed tail before ending without altering cadence",()=>{var p=FishingFixtures.Plan();var f=FishingFixtures.Observation(p).Game.Farm;long now=0;var recorder=new FishingRouteRecorder(p.Calibration,f,()=>now){MinimumPointIntervalMs=6000};now=1000;f.Sequence++;f.X+=.003;Check(!recorder.Observe(f,false));var draft=recorder.Draft();draft.Validate();Check(recorder.Count==1&&draft.Points.Count==2&&draft.LastX==draft.Points[1].X);using(var files=new Fake(0)){string path=Path.Combine(files.Dir,"draft.json");draft.Save(path);var loaded=FishingRecordingDraft.Load(path);Check(loaded.LastX==f.X);var result=FishingRecordingFinalizer.Finish(recorder,()=>f,path);Check(result.Complete&&result.Points.Count==2);}});
@@ -56,7 +56,7 @@ class FishingMailTests
         Test("25 stacks send 12 12 1 then inbox and wait two seconds",()=>{using(var f=new Fake(25)){f.Run();Check(String.Join(",",f.Batches)=="12,12,1"&&f.AttachClicks==25&&f.OpenAll==1&&!f.Open&&f.ClosedAt-f.OpenAllAt>=2000);Check(!File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));}});
         Test("empty inventory still clicks open all once without sending empty mail",()=>{using(var f=new Fake(0)){f.Run();Check(f.Batches.Count==0&&f.OpenAll==1);}});
         Test("full 12 attachment batch does not send an extra empty batch",()=>{using(var f=new Fake(12)){f.Run();Check(f.Batches.Count==1&&f.Batches[0]==12);}});
-        Test("unknown send acknowledgement never retries and leaves review marker",()=>{using(var f=new Fake(1)){f.UnknownSend=true;Reject(f.Run);Check(f.AttachClicks==1&&File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));Reject(f.Run);Check(f.AttachClicks==1);}});
+        Test("unknown send acknowledgement never retries and leaves review marker",()=>{using(var f=new Fake(1)){f.UnknownSend=true;Reject(f.Run);Check(f.AttachClicks==1&&File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));Reject(f.Run);Check(f.AttachClicks==2);}});
         Test("failed send is not counted successful",()=>{using(var f=new Fake(1)){f.FailSend=true;Reject(f.Run);Check(f.Batches.Count==0&&f.OpenAll==0);}});
         Test("right click without attachment acknowledgement never repeats",()=>{using(var f=new Fake(1)){f.NoAttach=true;Reject(f.Run);Check(f.AttachClicks==1&&File.Exists(Path.Combine(f.Dir,"fishing-mail-pending.json")));}});
         Test("recipient mismatch cannot send",()=>{using(var f=new Fake(1)){f.WrongRecipient=true;Reject(f.Run);Check(f.Batches.Count==0);}});
