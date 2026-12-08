@@ -18,7 +18,7 @@ local function bagrect(bag,slot)
     -- Stock and combined-bag addons: identify actual bag/slot, never infer icon order.
     local result,ambiguous
     local function visit(f,depth)
-        if not visible(f) or depth>7 then return end
+        if not visible(f) or depth>7 or f.IsForbidden and f:IsForbidden() then return end
         local id=f.GetID and f:GetID()
         local parent=f.GetParent and f:GetParent()
         local b=f.GetBagID and f:GetBagID() or f.bagID or f.bag
@@ -26,11 +26,13 @@ local function bagrect(bag,slot)
         if id==slot and b==bag and (f.icon or f.Icon or f.iconTexture or f.GetObjectType and f:GetObjectType()=="ItemButton") then
             local r=rect(f);if r then if result then ambiguous=true;return else result=r end end
         end
-        if f.GetChildren then for _,c in ipairs({f:GetChildren()}) do visit(c,depth+1) end end
+        if f.GetChildren then for _,c in ipairs({f:GetChildren()}) do local ok=pcall(visit,c,depth+1);if not ok then ambiguous=true end end end
     end
     for _,f in ipairs({UIParent:GetChildren()}) do
-        local n=f.GetName and f:GetName() or ""
-        if n:find("Container") or n:find("Bag") or n:find("Bagnon") or n:find("Combuctor") or n:find("Inventorian") then visit(f,0) end
+        local ok,n=pcall(function() if f.IsForbidden and f:IsForbidden() then return nil end;return f.GetName and f:GetName() end)
+        if ok and type(n)=="string" and (n:find("Container") or n:find("Bag") or n:find("Bagnon") or n:find("Combuctor") or n:find("Inventorian")) then
+            local scanned=pcall(visit,f,0);if not scanned then ambiguous=true end
+        end
     end
     return not ambiguous and result or nil
 end

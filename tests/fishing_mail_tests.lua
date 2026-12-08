@@ -53,4 +53,14 @@ e.SendMailFrame.shown=false;p=packet();check(p[7]==1 and dw(p,16)==0,"inbox with
 e.SendMailFrame.shown=true;e.SendMailNameEditBox.text="收件测试";WoWProbeFishingMailFixture=packet()
 local a,b=0,0;for i=1,126 do a=(a+WoWProbeFishingMailFixture[i])%255;b=(b+a)%255 end
 check(WoWProbeFishingMailFixture[127]==a and WoWProbeFishingMailFixture[128]==b,"checksum")
+local forbidden=frame("Forbidden")
+function forbidden:GetName()error("Attempt to access forbidden object")end
+e.UIParent.children={forbidden,bag};p=packet();check(p[7]==3 and p[44]==1,"forbidden unrelated root does not break mail or valid bag geometry")
+local protected=frame("ForbiddenBag")
+function protected:IsForbidden()return true end
+function protected:GetName()error("must not read forbidden frame name")end
+e.UIParent.children={protected,bag};check(packet()[44]==1,"known forbidden roots skipped before GetName")
+local broken=frame("ItemBad");function broken:GetID()error("restricted bag child")end
+bag.children={item,broken};p=packet();check(p[7]==3 and p[44]==0,"unreadable bag child withholds geometry but preserves mailbox state")
+bag.children={item};e.UIParent.children={bag}
 print("Mail Lua tests: "..passed.."/"..passed.." passed")
