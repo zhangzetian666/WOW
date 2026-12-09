@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.62";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.63";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -255,7 +255,7 @@ namespace WoWProbe
         void Tick(object sender,EventArgs args)
         {
             if((Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0&&restart.Armed)StopFishing();
-            for(int n=0;n<40;n++){string line;if(!uiLines.TryDequeue(out line))break;WriteUi(line);}
+            var paintBudget=Stopwatch.StartNew();bool appended=false;for(int n=0;n<8&&paintBudget.ElapsedMilliseconds<12;n++){string line;if(!uiLines.TryDequeue(out line))break;WriteUi(line);appended=true;}if(appended&&WindowState!=FormWindowState.Minimized&&log.Visible)log.ScrollToCaret();
             exitClock.Text="当前 "+DateTime.Now.ToString("HH:mm:ss")+(exitSchedule==null?"":"；计划 "+exitSchedule.At.ToString("MM-dd HH:mm:ss"));
             if(exitSchedule!=null&&exitSchedule.Handled)restart.Cancel();
             if(exitSchedule!=null&&exitSchedule.Due(DateTime.Now)&&!launching&&!closing&&restart.Armed&&runtime!=null&&!runtime.WorkerAlive){LaunchFishing(false);}
@@ -276,7 +276,7 @@ namespace WoWProbe
             });
             uiLines.Enqueue(line);while(uiLines.Count>1000){string discarded;uiLines.TryDequeue(out discarded);}
         }
-        void WriteUi(string line){if(IsDisposed)return;if(log.TextLength>60000){log.Select(0,log.TextLength-30000);log.SelectedText="";}log.Select(log.TextLength,0);log.SelectionColor=FishingLogColors.For(line);log.AppendText(line+Environment.NewLine);log.SelectionColor=log.ForeColor;log.ScrollToCaret();}
+        void WriteUi(string line){if(IsDisposed)return;if(log.TextLength>30000)log.Clear();log.Select(log.TextLength,0);log.SelectionColor=FishingLogColors.For(line);log.AppendText(line+Environment.NewLine);log.SelectionColor=log.ForeColor;}
     }
     public sealed class FishingRegionForm:Form
     {
