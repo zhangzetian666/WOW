@@ -34,7 +34,8 @@ function P.BuildFishingFlightPacket(core)
     if count>0 then
         local now=GetTime();if total~=count or not at or now<at then page,at,total=1,now,count elseif now-at>=.5 then page=page%count+1;at=now end
         word(10,page);hash(12,nameHash(TaxiNodeName(page)))
-        byte(16,TaxiNodeType(page)=="REACHABLE" and 1 or 0)
+        local typeOk,nodeType=pcall(TaxiNodeGetType,page)
+        byte(16,typeOk and nodeType=="REACHABLE" and 1 or 0)
         local r=rect(_G["TaxiButton"..page])
         if r then byte(17,1);for i=1,4 do word(28+(i-1)*2,math.max(0,math.min(65535,r[i]*65535)))end end
         -- Hover identity is checked independently before a physical click.
