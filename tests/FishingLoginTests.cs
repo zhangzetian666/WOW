@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using WoWProbe;
 class FishingLoginTests
@@ -11,6 +11,7 @@ class FishingLoginTests
     static FishingLoginFrame F(bool world,params string[] lines){var f=new FishingLoginFrame{Foreground=true,Released=true,World=world,ReadyWorld=world,CanLogout=world,Sequence=1};var all=new List<QuickScreenText>();foreach(var t in lines)all.Add(L(t));f.Lines=all.ToArray();return f;}
     static int Main()
     {
+        Test("new ignore button appearance matches while retaining old template",()=>{using(var old=new System.Drawing.Bitmap("assets/fishing/addon-ignore-button.png"))using(var scene=new System.Drawing.Bitmap("assets/fishing/addon-ignore-button-20261210.png")){double score;Check(FishingAddonButtonVision.Find(scene,old,new System.Drawing.Rectangle(0,0,scene.Width,scene.Height),out score)!=null);}});
         Test("ignore glyph fallback locates button and refuses duplicates or unrelated red buttons",()=>{
             using(var template=new System.Drawing.Bitmap("assets/fishing/addon-ignore-button.png"))using(var scene=new System.Drawing.Bitmap(600,300)){
                 using(var g=System.Drawing.Graphics.FromImage(scene)){g.Clear(System.Drawing.Color.DarkBlue);g.DrawImageUnscaled(template,230,100);}double score;
