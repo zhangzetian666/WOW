@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -14,7 +14,7 @@ namespace WoWProbe
         public void Validate(bool ready,NavigationCalibration cal)
         {
             if(Recipient==null||Items==null||Recipient.Length>100||Items.Length>16000)throw new FormatException("邮寄设置无效。");
-            QuickCombatHotkeys.Key(InteractKey,"邮箱交互键");
+            // Legacy InteractKey is retained for configuration compatibility only.
             if(!Enabled||!ready)return;
             if(String.IsNullOrWhiteSpace(Recipient)||Recipient.IndexOfAny(new[]{'\r','\n','\t','/','|'})>=0)throw new FormatException("请填写准确的邮寄收件人名称（允许空格，可含-服务器）。");
             if(Names().Count==0)throw new FormatException("请填写邮寄物品完整名称，每行一个。");
@@ -85,14 +85,20 @@ namespace WoWProbe
             // Tab ends name completion without submitting the message.
             MenuKey(9);MailWait(x=>x.Recipient==TargetCatalog.HashName(name),3000,"收件人输入未核对成功，未发送。");
         }
+        void OpenMailbox(FishingMailSettings settings)
+        {
+            Destination();var r=settings.HoverRegion;
+            if(r==null||!r.Valid)throw new InvalidOperationException("请先框选邮箱实体的鼠标点击位置。");
+            var o=Read();var cal=map.Clone();cal.MapId=o.Farm.MapId;cal.MapMode=o.Farm.MapMode;cal.Zone=o.Farm.Zone;
+            var bounds=Native.ClientBounds(Window);var p=new Point(bounds.X+(int)((r.X+r.Width/2)*bounds.Width),bounds.Y+(int)((r.Y+r.Height/2)*bounds.Height));
+            Native.MoveMouse(p);Idle(300);Destination();int hold=Timing.Tap();Backend.Plan(1,hold);
+            Guard(x=>!x.Farm.Casting&&!x.Farm.Channeling,false,cal).Click(p,false,q=>Native.ClientBounds(Window)==bounds&&bounds.Contains(q),Native.MoveMouse,(right,up)=>Mouse(right,up),hold);
+            report("邮箱：已悬停保存位置并左键点击，等待邮箱窗口确认。");
+        }
         public void MailItems(FishingMailSettings settings,string directory)
         {
-            if(!MailRead().Open && settings.HoverRegion!=null && settings.HoverRegion.Valid){
-                Destination();var bounds=Native.ClientBounds(Window);var r=settings.HoverRegion;
-                Native.MoveMouse(new Point(bounds.X+(int)((r.X+r.Width/2)*bounds.Width),bounds.Y+(int)((r.Y+r.Height/2)*bounds.Height)));
-                Idle(300);Destination();report("邮箱：鼠标已移到保存的邮箱位置，准备按交互键并核对窗口。");
-            }
-            new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Reopen=()=>{Destination();var b=Native.ClientBounds(Window);var r=settings.HoverRegion;if(r==null||!r.Valid)throw new InvalidOperationException("重新打开邮箱需要保存邮箱悬停位置。");Native.MoveMouse(new Point(b.X+(int)((r.X+r.Width/2)*b.Width),b.Y+(int)((r.Y+r.Height/2)*b.Height)));Idle(300);MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));},Delay=Idle,Clock=clock}.Run(settings,directory);}
+            new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Reopen=()=>OpenMailbox(settings),Delay=Idle,Clock=clock}.Run(settings,directory);
+        }
     }
     public sealed class FishingMailDelivery
     {
@@ -107,6 +113,7 @@ namespace WoWProbe
         void MailClick(Rectangle r,bool right,FishingMailFrame item=null){Click(r,right,item);}
         void MailRecipient(string s){Recipient(s);}
         void MenuKey(ushort k){Key(k);}
+        void OpenMailbox(){if(Reopen==null)throw new InvalidOperationException("未配置邮箱鼠标点击操作。");Reopen();}
         void Idle(int ms){Delay(ms);}
         long clock(){return Clock();}
         void report(string s){Report(s);}
@@ -116,12 +123,12 @@ namespace WoWProbe
         {
             string pending=Path.Combine(directory,"fishing-mail-pending.json");bool reconcile=File.Exists(pending);
             var names=settings.Names();var first=MailRead();
-            if(!first.Open){MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));first=MailWait(m=>m.Open,5000,"到达邮箱但交互键未打开邮箱；请检查邮箱交互键与终点朝向。");}
+            if(!first.Open){OpenMailbox();first=MailWait(m=>m.Open,5000,"左键点击后未确认邮箱打开，请检查保存的邮箱位置和终点镜头。");}
             MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
             if(reconcile){
                 report("发现上次邮寄待核对记录：重新打开邮箱，将未发送附件退回背包后重新扫描，不按旧记录直接重发。");
                 if(current.Count>0){MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,5000,"等待邮箱关闭以撤回未发送附件。");
-                if(Reopen!=null)Reopen();else MenuKey(QuickCombatHotkeys.Key(settings.InteractKey,"邮箱交互键"));current=MailWait(m=>m.Open,5000,"邮箱重新打开尚未确认，保留待核对记录。");
+                OpenMailbox();current=MailWait(m=>m.Open,5000,"邮箱重新打开尚未确认，保留待核对记录。");
                 MailClick(current.Buttons[0],false);current=MailWait(m=>m.Open&&m.Send&&m.Count==0,5000,"发件箱尚未清空，保留记录，不重复添加。");}
                 File.Copy(pending,pending+".reconciled",true);File.Delete(pending);report("发件箱已确认清空；上次发送结果不计成功，按当前背包重新处理。");
             }

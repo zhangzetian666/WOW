@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.64";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.65";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -75,10 +75,10 @@ namespace WoWProbe
             Info(page,"录制开始后手动走到商人旁，客户端自动连续采样。结束录制只保存真实走过的路线。默认方向键↑前进、←/→转向。");
             page=Page(tabs,"自动邮寄");Check(page,"mailEnabled","游戏提示包满后自动邮寄（优先于摧毁及售卖）",settings.Mail.Enabled);
             row=Row();row.Controls.Add(Button("开始录制邮箱路线",()=>BeginRecording(false,true)));row.Controls.Add(Button("补记当前点（转弯处）",RecordMailCorner));row.Controls.Add(Button("结束并保存邮箱路线",EndRecording));cancelMailRecording=Button("取消本次录制",CancelRecording);row.Controls.Add(cancelMailRecording);row.Controls.Add(Button("继续上次邮箱录制",()=>ResumeRecording(false,true)));page.Controls.Add(row);page.Controls.Add(mailLabel);
-            row=Row();row.Controls.Add(new Label{AutoSize=true,Text="收件人完整名称（空格原样保留）"});mailRecipient.Text=settings.Mail.Recipient;row.Controls.Add(mailRecipient);row.Controls.Add(new Label{AutoSize=true,Text="邮箱交互键"});mailKey.Text=settings.Mail.InteractKey;row.Controls.Add(mailKey);row.Controls.Add(Button("框选邮箱悬停位置",SelectMailHover));page.Controls.Add(row);
+            row=Row();row.Controls.Add(new Label{AutoSize=true,Text="收件人完整名称（空格原样保留）"});mailRecipient.Text=settings.Mail.Recipient;row.Controls.Add(mailRecipient);mailKey.Text=settings.Mail.InteractKey;row.Controls.Add(new Label{AutoSize=true,Text="打开邮箱：悬停后左键点击"});row.Controls.Add(Button("框选邮箱悬停位置",SelectMailHover));page.Controls.Add(row);
             Info(page,"需要邮寄的物品完整名称，每行一个。仅寄送名单内非绑定、非任务物品；不寄金币、不使用付款取信。");mailItems.Text=settings.Mail.Items;page.Controls.Add(mailItems);
             BuildFlightUi(page);row=Row();row.Controls.Add(Button("保存邮寄设置",Save));row.Controls.Add(Button("核对后解除邮寄待确认",ResetMail));page.Controls.Add(row);
-            Info(page,"从钓鱼区录制可通行路线，抵达邮箱、面向邮箱并打开后结束。回到终点使用交互键打开邮箱，请先确认此键在当前角色能打开附近邮箱。更新配套WoWProbe后需/reload。邮箱、NPC及跑尸路线独立保存。每封最多12组，末批不足12组也发送；成功后收件箱点全部打开，等2秒关闭，原路返回钓点。仅收到游戏包满错误才触发，零空格仍可钓鱼。发送结果不明时暂停，人工核对后解除，不重复发信。");
+            Info(page,"从钓鱼区录制可通行路线，抵达邮箱、面向邮箱并打开后结束。回到终点悬停保存的邮箱位置并左键点击，请先框选邮箱实体并保持终点镜头一致。更新配套WoWProbe后需/reload。邮箱、NPC及跑尸路线独立保存。每封最多12组，末批不足12组也发送；成功后收件箱点全部打开，等2秒关闭，原路返回钓点。仅收到游戏包满错误才触发，零空格仍可钓鱼。发送结果不明时暂停，人工核对后解除，不重复发信。");
             page=Page(tabs,"包满摧毁");Check(page,"destroyEnabled","背包满后自动摧毁指定物品（优先于售卖）",settings.DestroyWhenFull);
             row=Row();row.Controls.Add(new Label{Text="物品完整名称",AutoSize=true});destroyName.Text=settings.DestroyItemName;row.Controls.Add(destroyName);row.Controls.Add(Button("保存摧毁设置",Save));page.Controls.Add(row);
             Number(page,"destroySlots","摧毁后确保空出的格子数",1,20,settings.DestroyFreeSlots,0);

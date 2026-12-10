@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Drawing;
 using System.Collections.Generic;
@@ -26,7 +26,7 @@ class FishingMailTests
         }
         public void Run()
         {
-            new FishingMailDelivery{Read=Read,Clock=()=>Time,Delay=ms=>Time+=ms,Key=k=>{if(k==70)Open=true;},Report=s=>{},Recipient=n=>Recipient=TargetCatalog.HashName(WrongRecipient?"别人":n),Click=(r,right,item)=>{
+            new FishingMailDelivery{Read=Read,Reopen=()=>{Open=true;},Clock=()=>Time,Delay=ms=>Time+=ms,Key=k=>{if(k==70)Open=true;},Report=s=>{},Recipient=n=>Recipient=TargetCatalog.HashName(WrongRecipient?"别人":n),Click=(r,right,item)=>{
                 if(right){Check(Recipient==TargetCatalog.HashName(Settings.Recipient));AttachClicks++;if(NoAttach)return;Check(item!=null&&item.Item==6289);if(RetainUntilSent){Check(staged.Add(item.Slot));}else{Left--;Revision++;}Count++;Sum+=(uint)(6289*Quantity);return;}
                 int button=(r.X-10)/20;
                 if(button==0)Send=true;else if(button==1)Send=false;
@@ -38,6 +38,7 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("closed mailbox opens via callback without interaction key",()=>{using(var f=new Fake(0)){f.Open=false;f.Run();Check(f.OpenAll==1);}});
         Test("final recheck finds delayed inventory before opening inbox",()=>{using(var f=new Fake(0)){f.LateStock=true;f.Run();Check(f.AttachClicks==1&&f.Batches.Count==1&&f.OpenAll==1&&f.ClosedAt-f.OpenAllAt>=3000);}});
         Test("recipient spaces preserved in validation serialization and delivery",()=>{var p=FishingFixtures.Plan(true);using(var f=new Fake(1)){f.Settings.Enabled=true;f.Settings.Route=p.VendorRoute;f.Settings.Recipient="道可道  非强盗";f.Settings.Validate(true,p.Calibration);var js=new System.Web.Script.Serialization.JavaScriptSerializer();var copy=js.Deserialize<FishingMailSettings>(js.Serialize(f.Settings));Check(copy.Recipient=="道可道  非强盗");f.Settings=copy;f.Run();Check(f.Batches.Count==1);f.Settings.Recipient=" ";Reject(()=>f.Settings.Validate(true,p.Calibration));f.Settings.Recipient="名字\n另一行";Reject(()=>f.Settings.Validate(true,p.Calibration));}});
         Test("confirmed unsent batch resumes automatically with matching envelope",()=>{using(var f=new Fake(0)){f.Count=2;f.Sum=6289*40;File.WriteAllText(Path.Combine(f.Dir,"fishing-mail-pending.json"),"本批附件尚未发送：收件人=收件测试 组数=2 校验="+f.Sum);f.Run();Check(f.Batches.Count==1&&f.Batches[0]==2&&f.AttachClicks==2);}});
