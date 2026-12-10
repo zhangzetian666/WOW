@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -7,7 +7,7 @@ namespace WoWProbe
 {
     public sealed partial class FishingClientRuntime:IDisposable
     {
-        readonly FishingClientSettings settings;readonly Action<string> log;readonly Stopwatch clock=Stopwatch.StartNew();readonly string directory;
+        readonly bool testFlight;readonly FishingClientSettings settings;readonly Action<string> log;readonly Stopwatch clock=Stopwatch.StartNew();readonly string directory;
         readonly object cacheGate=new object();FishingObservation cached;volatile bool stopping;Thread worker;
         readonly FishingFocusRecovery focusRecovery=new FishingFocusRecovery();long lastLootNotice=-10000;
         readonly FishingExitSchedule exitSchedule;bool exiting;
@@ -35,7 +35,7 @@ namespace WoWProbe
         readonly FishingBagFailure bagFailure=new FishingBagFailure();
         readonly FishingSocialGate socialGate=new FishingSocialGate();readonly FishingLapChatGate lapChat=new FishingLapChatGate();bool socialChecked;long nextSocialCheck,nextPopupCheck;
         public volatile bool Running;public string Status="未开始";public int Casts{get{return countedCasts;}}public int Reels{get{return countedReels;}}public int Catches{get{return countedCatches;}}public int VendorVisits{get;private set;}public int Laps{get{return picker==null?0:picker.CompletedLaps;}}
-        public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null,FishingExitSchedule exitSchedule=null){this.exitSchedule=exitSchedule;this.settings=settings.Clone();this.settings.AutoCorpse=settings.AutoCorpse&&settings.HasUsableCorpseRoute();if(this.settings.Points.Count==1)this.settings.RandomSpots=false;this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};if(settings.AutoCorpse&&!this.settings.AutoCorpse)log("本轮未启用自动跑尸：未配置有效的同地图跑尸路线；钓点与路线独立，正常开始钓鱼，死亡后等待手动复活。已保存路线不删除。");if(settings.RandomSpots&&settings.Points.Count==1)log("当前只有一个钓点，本轮按固定钓点钓鱼；录制跑尸路线不是启动条件。");journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);clamAction=new FishingClamAction(this.settings,(uint)Math.Ceiling((DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds));}
+        public FishingClientRuntime(FishingClientSettings settings,string directory,Action<string> log,FishingCatchMovement catchMovement=null,FishingExitSchedule exitSchedule=null,bool testFlight=false){this.testFlight=testFlight;this.exitSchedule=exitSchedule;this.settings=settings.Clone();this.settings.AutoCorpse=settings.AutoCorpse&&settings.HasUsableCorpseRoute();if(this.settings.Points.Count==1)this.settings.RandomSpots=false;this.directory=directory;this.log=text=>{var r=recording;if(r!=null)r.Mark(clock.ElapsedMilliseconds,text);log(text);};if(settings.AutoCorpse&&!this.settings.AutoCorpse)log("本轮未启用自动跑尸：未配置有效的同地图跑尸路线；钓点与路线独立，正常开始钓鱼，死亡后等待手动复活。已保存路线不删除。");if(settings.RandomSpots&&settings.Points.Count==1)log("当前只有一个钓点，本轮按固定钓点钓鱼；录制跑尸路线不是启动条件。");journal=new FishingDiagnosticJournal(log);this.catchMovement=catchMovement??new FishingCatchMovement(settings);clamAction=new FishingClamAction(this.settings,(uint)Math.Ceiling((DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds));}
         public bool WorkerAlive{get{return worker!=null&&worker.IsAlive;}}public volatile bool Retryable;public string RetryBlockReason{get;private set;}
         public void Start(bool focus=true){if(worker!=null)throw new InvalidOperationException("钓鱼已启动。");settings.Validate(true);focusOnStart=focus;worker=new Thread(Run){IsBackground=true,Name="Independent fishing client"};worker.SetApartmentState(ApartmentState.MTA);Running=true;worker.Start();}
         // Do not wait for the session lock on the UI thread. Worker finally releases keys.
@@ -59,7 +59,7 @@ namespace WoWProbe
                 host.Unavailable=reason=>journal.ReadFailed(reason,clock.ElapsedMilliseconds);host.LoginObserved=frame=>journal.Login(frame,activity==null?"启动":activity.Phase);
                 log("运行配置：自动跑尸="+settings.AutoCorpse+" 跑尸点数="+(settings.CorpseRoute==null?0:settings.CorpseRoute.Points.Count)+" 定时活动="+settings.CatchMovementEnabled+" 间隔="+settings.MoveMinutes.Min+"–"+settings.MoveMinutes.Max+"分钟，按键范围="+settings.KeyHoldRange.Min+"–"+settings.KeyHoldRange.Max+"秒"+"；每10秒状态摘要，位置变化及伤害/死亡事件另记，日志轮转上限约10MB，不保存截图。");
                 activity=new FishingActivityClock(settings,clock.ElapsedMilliseconds);
-                var first=FishingConnectionRecovery.ReadInitial(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();ValidateWorld(first);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
+                var first=FishingConnectionRecovery.ReadInitial(host,activity,()=>clock.ElapsedMilliseconds,()=>stopping,Report,settings.AutoRetry&&settings.ReturnFocusWhenIdle,settings.RetrySeconds);if(first.ConfirmationKnown&&first.ConfirmationVisible&&host.TryDismissAddonPopup())first=host.Read();if(settings.Flight.Enabled&&(testFlight||File.Exists(Path.Combine(directory,"fishing-flight-checkpoint.json")))){new FishingFlightRunner(host,settings,directory,Report,()=>clock.ElapsedMilliseconds).Run(settings.Points[0]);first=host.Read();}ValidateWorld(first);periodicKey=new FishingPeriodicKeyClock(settings,clock.ElapsedMilliseconds);picker=new FishingSpotPicker(settings);point=picker.Start(first.Farm);stay.Select(settings.StayInterval());
                 splash=new FishingSplashDetector(settings.SplashSensitivity,settings.QuadrantThresholds?new[]{settings.QuadrantSensitivity(0),settings.QuadrantSensitivity(1),settings.QuadrantSensitivity(2),settings.QuadrantSensitivity(3)}:null);if(settings.ChatAtLap)phrases=new FishingPhrases(Path.Combine(directory,"assets","fishing","chat-phrases.txt"));
                 if(settings.UseAudio){sound=new FishingSoundDetector(Path.Combine(directory,"assets","fishing"),settings.UseVisual?(double?)null:settings.AudioThreshold);audio=new WindowsFishingAudioCapture((samples,rate,end,broken)=>{var r=recording;if(r!=null)r.Push(samples,rate,end,broken);if(broken){sound.Reset();return;}double energy=0;foreach(float v in samples)energy+=v*v;if(samples.Length>0&&energy/samples.Length>1e-14)Interlocked.Exchange(ref lastAudible,end);sound.Push(samples,rate,end);},()=>clock.ElapsedMilliseconds,host.Window.ProcessId);audio.Start();FishingAudioStartup.Wait(()=>audio.Running,()=>audio.LastPacketMs,()=>audio.Error,()=>clock.ElapsedMilliseconds,ms=>host.Idle(ms),()=>host.CheckCancelled(),Report);Report("声音来源：仅魔兽世界进程 PID="+host.Window.ProcessId+"（含子进程），不采集其他应用，不使用麦克风。");Report(!settings.UseVisual?"纯声音模式：图像关闭，本轮触发阈值="+sound.BiteThreshold.ToString("F4")+"；不使用额外谱形门槛；修改阈值后重新开始生效。":settings.AudioPrimary?"声画主判：声音≥0.700配合0.8秒内浮标变化；≥0.800允许声音独立触发。关闭图像时声音阈值0.720。":"声音与视觉均可提供鱼讯候选。");}
                 if(settings.RequiresSocialFeedback())ObserveSocial(host.Social(first));
@@ -67,7 +67,7 @@ namespace WoWProbe
                 if(settings.TimedKeyEnabled)Report("定时键"+settings.TimedKey+"已启用，本轮约"+((periodicKey.NextDue-clock.ElapsedMilliseconds)/60000.0).ToString("F2")+"分钟后执行；当前杆结束后按键并留足10秒。");
                 var checkpoint=Path.Combine(directory,"fishing-vendor-checkpoint.json");
                 if(!first.Farm.PlayerDead&&!first.Farm.PlayerGhost){if(File.Exists(DeathPath))File.Delete(DeathPath);if(File.Exists(checkpoint)){var cp=QuickVendorCheckpoint.Load(checkpoint);if(cp.Plan.MapMatches(first.Farm)){vendor=new QuickVendorEngine(cp,host.Read());Report("继续未完成的钓鱼售卖路线。");}else{Report("保存的售卖断点属于其他地图，本轮保留断点并从当前钓点开始。");BeginTravel(first.Farm,-1);}}else BeginTravel(first.Farm,-1);}
-                ResumeMail();
+                if(!settings.Flight.Enabled)ResumeMail();
                 while(!stopping)
                 {
                     try{
@@ -95,7 +95,7 @@ namespace WoWProbe
                     if(vendor!=null){TickVendor(o,now,checkpoint);host.Idle(50);continue;}
                     if(!bagSuppressed&&bagFailure.Pending)
                     {
-                        if(settings.Mail.Enabled){if(o.Farm.Casting||o.Farm.Channeling||session!=null&&session.IsHolding){UpdateObservation(o,now);if(session!=null)session.Tick();host.Idle(60);continue;}StartMail();continue;}
+                        if(settings.Mail.Enabled||settings.Flight.Enabled){if(o.Farm.Casting||o.Farm.Channeling||session!=null&&session.IsHolding){UpdateObservation(o,now);if(session!=null)session.Tick();host.Idle(60);continue;}if(settings.Flight.Enabled){CancelSession("包满，开始飞行邮寄。");bagPeek.Clear();activity.BagClosed(now);point=new FishingFlightRunner(host,settings,directory,Report,()=>clock.ElapsedMilliseconds).Run(point);bagFailure.Handled();BeginTravel(host.Read().Farm,picker.Segment);}else StartMail();continue;}
                         if(settings.DestroyWhenFull){
                             if(o.Farm.Casting||o.Farm.Channeling||session!=null&&session.IsHolding){UpdateObservation(o,now);if(session!=null)session.Tick();host.Idle(60);continue;}
                             CancelSession("游戏已反馈背包已满、无法拾取，清理指定物品。");bagPeek.Clear();host.DestroyFishingItems(settings,directory);bagFailure.Handled();activity.BagClosed(clock.ElapsedMilliseconds);continue;
@@ -132,7 +132,7 @@ namespace WoWProbe
                     var command=session.LastCommand;if(command!=null&&command.Action==FishingAction.None)Report(command.Reason);
                     TickBagPeek(clock.ElapsedMilliseconds);
                     host.Idle(60);
-                    }catch(InvalidOperationException ex){if(stopping||host.InputFaulted||fishingSafety.Faulted||(File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))||false /* mailbox reconciles current inventory on restart */))throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
+                    }catch(InvalidOperationException ex){if(File.Exists(Path.Combine(directory,"fishing-flight-checkpoint.json")))throw;if(stopping||host.InputFaulted||fishingSafety.Faulted||(File.Exists(Path.Combine(directory,"fishing-destroy-pending.json"))||false /* mailbox reconciles current inventory on restart */))throw;if(!FishingFocusRecovery.Transient(ex.Message)){if(RecoverConnection())continue;if(recovery==null&&settings.AutoCorpse&&DeathObserved()){CancelSession("检测到死亡，切入跑尸。");continue;}throw;}SuspendInput(ex.Message.Contains("modifier")||ex.Message.Contains("修饰键")?"输入检查发现Alt/Ctrl/Shift按住":"输入检查发现游戏失去前台");host.Idle(100);}
                 }
             }
             catch(FishingScheduledExitException){exiting=true;Retryable=false;Report("已到指定退出时间，结束当前钓鱼任务。");}

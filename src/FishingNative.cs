@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
@@ -93,13 +93,13 @@ namespace WoWProbe
         public void Idle(int ms){for(int n=0;n<ms;n+=50){CheckCancelled();Thread.Sleep(Math.Min(50,ms-n));}}
         public void Destination()
         {CheckCancelled();if(!Foreground)throw new InvalidOperationException("游戏失去前台；切回游戏后继续。");foreach(ushort k in new ushort[]{16,17,18})if(Backend.IsKeyAlreadyDown(k))throw new InvalidOperationException("等待用户松开修饰键。");}
-        GrindInputGuard Guard(Func<OperationObservation,bool> context,bool chat=false)
+        GrindInputGuard Guard(Func<OperationObservation,bool> context,bool chat=false,NavigationCalibration routeMap=null)
         {
             return new GrindInputGuard(Backend,()=>{
                 CheckCancelled();var o=ReadForInput();var f=o.Farm;
                 if(f.PlayerDead||f.PlayerGhost||f.InCombat||!f.ChatOpenKnown||(!chat&&f.ChatOpen))throw new InvalidOperationException("角色死亡、战斗或聊天状态改变，停止当前钓鱼动作。");
                 if(context!=null&&!context(o))throw new InvalidOperationException("钓鱼输入条件已改变。");return f;
-            },clock,ms=>Thread.Sleep(ms),safety,map.MapId,map.MapMode,map.Zone);
+            },clock,ms=>Thread.Sleep(ms),safety,(routeMap??map).MapId,(routeMap??map).MapMode,(routeMap??map).Zone);
         }
         public int Pulse(ushort key,int hold=80,Func<OperationObservation,bool> context=null,Func<FarmObservation,bool> releaseWhen=null)
         {Destination();TimedPulse(Guard(context),key,Timing.ForKey(key,hold),null,releaseWhen);return Backend.LastHoldMilliseconds;}
