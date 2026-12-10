@@ -39,6 +39,27 @@ namespace WoWProbe
         public bool Eligible(HashSet<uint> names){return Item>0&&Quantity>0&&SafeItem&&names.Contains(Name);}
         public void CheckEnvelope(string recipient,int count,uint sum){if(!Open||!Send||Recipient!=TargetCatalog.HashName(recipient)||Money!=0||Cod!=0||Count!=count||Sum!=sum)throw new InvalidOperationException("邮寄收件人、附件或金额发生变化；未发送，请核对。");}
     }
+    public static class FishingMailReadiness
+    {
+        public static bool Temporary(OperationObservation o)
+        {
+            var f=o.Farm;
+            return (!o.Fresh||!f.Fresh||!f.KnownCore||!f.ChatOpenKnown||!o.CursorKnown||!o.ConfirmationKnown)&&!f.PlayerDead&&!f.PlayerGhost&&!f.InCombat&&!f.Casting&&!f.Channeling&&!f.ChatOpen&&!(o.CursorKnown&&!o.CursorEmpty)&&!o.ConfirmationVisible;
+        }
+        public static string Blocked(OperationObservation o)
+        {
+            var f=o.Farm;
+            if(f.PlayerDead||f.PlayerGhost)return "角色死亡或幽魂";
+            if(f.InCombat)return "角色进入战斗";
+            if(f.Casting||f.Channeling)return "角色正在施法";
+            if(f.ChatOpen)return "聊天框正在输入";
+            if(o.CursorKnown&&!o.CursorEmpty)return "鼠标正在携带物品";
+            if(o.ConfirmationVisible)return "存在确认弹窗";
+            if(!o.Fresh||!f.Fresh||!f.KnownCore)return "角色核心状态未知或过期";
+            if(!f.ChatOpenKnown||!o.CursorKnown||!o.ConfirmationKnown)return "聊天、光标或弹窗状态尚不可读";
+            return null;
+        }
+    }
     public sealed class FishingMailCheckpoint
     {
         public string Phase="Go";public int Index;public RouteDocument Route;public FishingPoint ReturnPoint;public FishingMailSettings Settings;public bool RouteReduced;public bool RecoveryNavigation;
@@ -60,11 +81,20 @@ namespace WoWProbe
     {
         FishingMailFrame MailRead()
         {
-            Destination();var o=Read();var f=o.Farm;
-            if(!o.Fresh||!f.Fresh||!f.KnownCore||f.PlayerDead||f.PlayerGhost||f.InCombat||f.Casting||f.Channeling||!f.ChatOpenKnown||f.ChatOpen||!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)throw new InvalidOperationException("邮箱操作等待存活、脱战、光标为空且没有弹窗。");
-            for(int i=0;i<4;i++){var m=GrindCli.FishingMail();if(((o.Sequence-m.Sequence+65536)%65536)<=2)return m;Idle(40);o=Read();}
-            throw new InvalidOperationException("邮箱反馈过期，未点击。");
+            long until=clock()+2500;bool reported=false;
+            while(true){
+                Destination();var o=Read();var f=o.Farm;
+                string blocked=FishingMailReadiness.Blocked(o);
+                if(blocked!=null){
+                    if(FishingMailReadiness.Temporary(o)&&clock()<until){if(!reported){report("邮箱反馈短暂不可读，保留本批已处理格子，最多等待2.5秒；恢复后继续。");reported=true;}Idle(80);continue;}
+                    throw new InvalidOperationException("邮箱操作暂停："+blocked);
+                }
+                var m=GrindCli.FishingMail();
+                if(((o.Sequence-m.Sequence+65536)%65536)<=2)return m;
+                if(clock()>=until)throw new InvalidOperationException("邮箱反馈过期，未点击；本批记录保留。");Idle(40);
+            }
         }
+
         void MailClick(Rectangle rect,bool right,FishingMailFrame item=null)
         {
             Destination();var bounds=Native.ClientBounds(Window);if(rect.Width<2||rect.Height<2||!new Rectangle(Point.Empty,bounds.Size).Contains(rect))throw new InvalidOperationException("未定位邮箱按钮或背包物品格；请保持窗口可见。");
