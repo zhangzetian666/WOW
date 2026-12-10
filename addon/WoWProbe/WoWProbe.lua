@@ -879,7 +879,25 @@ function P.RenderPacket(packet, cells)
         end
     end
 end
+-- Keep read-only telemetry above long item and comparison tooltips.
+function P.RaiseTelemetryPanels()
+    local level=1000
+    for _,name in ipairs({"GameTooltip","ItemRefTooltip","ShoppingTooltip1","ShoppingTooltip2","ItemRefShoppingTooltip1","ItemRefShoppingTooltip2"}) do
+        local tooltip=_G[name]
+        if tooltip and type(tooltip.GetFrameLevel)=="function" then
+            local ok,n=pcall(tooltip.GetFrameLevel,tooltip)
+            if ok and type(n)=="number" and n>=0 and n<9000 then level=math.max(level,n+20) end
+        end
+    end
+    for _,name in ipairs({"panel","combatPanel","operationsPanel","fishingPanel","portraitPanel"}) do
+        local panel=P[name]
+        if panel and type(panel.SetFrameLevel)=="function" then
+            pcall(function()panel:SetFrameStrata("TOOLTIP");panel:SetFrameLevel(level);panel:EnableMouse(false)end)
+        end
+    end
+end
 local function update()
+    P.RaiseTelemetryPanels()
     if not P.rendererReady and not P.ScalePanel() then return false end
     if P.vitalBars then
         for i,bar in pairs(P.vitalBars) do

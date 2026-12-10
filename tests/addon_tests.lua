@@ -372,6 +372,16 @@ test("bag-full validity requires working error observation and follows time-base
     p=wp.BuildPacket(); eq(has(p[126],128),false,"recent error requires a usable clock")
 end)
 
+test("telemetry stays above long item tooltips without capturing mouse", function()
+    local env=environment();local wp=load(env)
+    env.GameTooltip=object();env.GameTooltip.GetFrameLevel=function()return 1400 end
+    wp.fishingPanel=object();wp.RaiseTelemetryPanels()
+    eq(wp.panel.level,1420);eq(wp.combatPanel.level,1420);eq(wp.fishingPanel.level,1420)
+    eq(wp.panel.strata,"TOOLTIP");eq(wp.fishingPanel.mouse,false)
+    env.GameTooltip.GetFrameLevel=function()error("restricted")end
+    wp.RaiseTelemetryPanels();eq(wp.panel.level,1000)
+end)
+
 test("renderer accounts for physical height at 1080p and 1440p across UI scales", function()
     for _,height in ipairs({1080,1440}) do
         for _,uiScale in ipairs({1,0.75}) do
