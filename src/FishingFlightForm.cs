@@ -27,7 +27,7 @@ namespace WoWProbe
         void TestFlight()
         {
             IdleRequired();if(recorder!=null)throw new InvalidOperationException("请先结束录制。");Apply();if(!settings.Flight.Enabled)throw new InvalidOperationException("请勾选启用跨地图飞行邮寄。");settings.Flight.Validate(settings.Mail);settings.Mail.Validate(true,settings.Flight.MailCalibration);settings.Validate(true);
-            settings.CaptureSpotOnStart=false;settings.Save(Path.Combine(directory,"fishing-settings.json"));startGeneration++;restart.Cancel();testFlight=true;cumulative.Start();restart.RequestStart();Write("手动测试飞行邮寄：不要求背包满，真实邮寄指定物品；已有任务则从断点继续。");
+            settings.CaptureSpotOnStart=false;settings.Save(Path.Combine(directory,"fishing-settings.json"));startGeneration++;restart.Cancel();testFlight=true;cumulative.Start();restart.RequestStart();Write("手动测试飞行邮寄：不要求背包满，真实邮寄指定物品；按最新路线开始新测试，旧路线进度归档；未发送附件仍核对处理。");
         }
         void SaveHomeFlight(FishingClientSettings candidate,RouteDocument route,FarmObservation f)
         {

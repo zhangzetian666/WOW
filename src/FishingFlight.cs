@@ -92,9 +92,18 @@ namespace WoWProbe
         public FishingFlightRunner(IFishingFlightHost host,FishingClientSettings settings,string directory,Action<string> report,Func<long> clock){this.host=host;this.settings=settings;this.directory=directory;this.report=report;this.clock=clock;path=Path.Combine(directory,"fishing-flight-checkpoint.json");}
         public static string Fingerprint(FishingClientSettings s){return s.Flight.HomeRoute.Fingerprint()+"|"+s.Mail.Route.Fingerprint()+"|"+s.Flight.Outbound+"|"+s.Flight.Inbound;}
         void Advance(string phase){cp.Phase=phase;cp.Index=0;cp.Clicked=cp.SeenFlying=false;cp.Save(path);nav=null;landedAt=clickAt=-1;report("飞行邮寄阶段："+phase);}
-        public FishingPoint Run(FishingPoint returnPoint)
+        public FishingPoint Run(FishingPoint returnPoint,bool freshTest=false)
         {
-            settings.Flight.Validate(settings.Mail);bool resume=File.Exists(path);cp=resume?FishingFlightCheckpoint.Load(path):new FishingFlightCheckpoint{ReturnPoint=returnPoint,Fingerprint=Fingerprint(settings)};
+            settings.Flight.Validate(settings.Mail);
+            if(freshTest){
+                var state=host.FlightRead();var o=host.Read();var f=o.Farm;
+                if(state.State!=1||!o.Fresh||!f.Fresh||!f.KnownCore||f.PlayerDead||f.PlayerGhost||f.InCombat)throw new InvalidOperationException("重新测试需确认角色已落地、存活且脱战；旧断点保留。");
+                var h=settings.Flight.HomeCalibration;var m=settings.Flight.MailCalibration;
+                if(!MapIdentity.Matches(f.MapId,f.MapMode,f.Zone,h.MapId,h.MapMode,h.Zone)&&!MapIdentity.Matches(f.MapId,f.MapMode,f.Zone,m.MapId,m.MapMode,m.Zone))throw new InvalidOperationException("当前不在飞行邮寄两端地图，旧断点保留。");
+                if(File.Exists(path))File.Copy(path,path+".before-manual-test",true);
+                report("立即测试：按最新保存路线建立新任务；旧路线进度归档，邮箱未发送附件仍核对处理。");
+            }
+            bool resume=!freshTest&&File.Exists(path);cp=resume?FishingFlightCheckpoint.Load(path):new FishingFlightCheckpoint{ReturnPoint=returnPoint,Fingerprint=Fingerprint(settings)};
             if(!resume){var f=host.Read().Farm;var c=settings.Flight.MailCalibration;if(MapIdentity.Matches(f.MapId,f.MapMode,f.Zone,c.MapId,c.MapMode,c.Zone)){cp.Phase="GoMail";report("当前已在邮寄地图，本轮先去邮箱，再飞回钓鱼地图。");}}
             if(cp.Fingerprint!=Fingerprint(settings))throw new InvalidOperationException("飞行邮寄任务路线已改变，请先恢复原路线完成任务；旧断点保留。");cp.Save(path);
             while(cp.Phase!="Done"){

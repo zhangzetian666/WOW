@@ -28,7 +28,8 @@ class FishingFlightTests
         public void FlightNpc(FishingRegion r,NavigationCalibration c){Check(State==1&&Map==c.MapId);Open=true;}
         public void FlightClick(Rectangle r,NavigationCalibration c,uint hash){Check(Open&&Map==c.MapId&&State==1);Clicks++;Open=false;State=2;landAt=Time+3000;}
         public void MailItems(FishingMailSettings s,string dir){Check(State==1&&Map==43);Mail++;}
-        public void Run(){new FishingFlightRunner(this,Settings,Dir,s=>{},()=>Time).Run(new FishingPoint{X=.5,Y=.5});}
+        public void Run(){RunFresh(false);}
+        public void RunFresh(bool fresh){new FishingFlightRunner(this,Settings,Dir,s=>{},()=>Time).Run(new FishingPoint{X=.5,Y=.5},fresh);}
         public void ResumeAir(){new FishingFlightCheckpoint{Phase="Outbound",Clicked=true,SeenFlying=true,Fingerprint=FishingFlightRunner.Fingerprint(Settings),ReturnPoint=new FishingPoint{X=.5,Y=.5}}.Save(PathName);State=2;landAt=3000;}
         public void Dispose(){foreach(var f in Directory.GetFiles(Dir))File.Delete(f);Directory.Delete(Dir);}
     }
@@ -43,6 +44,8 @@ class FishingFlightTests
         Test("stale feedback retains current flight",()=>{using(var f=new Fake()){f.ResumeAir();f.Stale=true;Reject(f.Run);Check(f.Clicks==0&&File.Exists(f.PathName));}});
         Test("wrong landing map never starts mailbox route",()=>{using(var f=new Fake()){f.WrongLanding=true;Reject(f.Run);Check(f.Clicks==1&&f.Mail==0&&File.Exists(f.PathName));}});
         Test("combat does not send ground movement or mail",()=>{using(var f=new Fake()){f.InCombat=true;Reject(f.Run);Check(f.Clicks==0&&f.Mail==0);}});
+        Test("manual test uses latest route and preserves unsent mail record",()=>{using(var f=new Fake()){f.ResumeAir();f.State=1;f.Map=43;f.Settings.Mail.Route.Points[0].X+=.001;string pending=Path.Combine(f.Dir,"fishing-mail-pending.json");File.WriteAllText(pending,"pending");f.RunFresh(true);Check(f.Clicks==1&&f.Mail==1&&File.Exists(f.PathName+".before-manual-test")&&File.ReadAllText(pending)=="pending");}});
+        Test("manual restart refuses to discard midair progress",()=>{using(var f=new Fake()){f.ResumeAir();Reject(()=>f.RunFresh(true));Check(FishingFlightCheckpoint.Load(f.PathName).SeenFlying&&f.Clicks==0);}});
         Test("changed route preserves pending checkpoint",()=>{using(var f=new Fake()){f.ResumeAir();f.Settings.Mail.Route.Points[0].X+=.001;Reject(f.Run);Check(File.Exists(f.PathName)&&f.Clicks==0);}});
         Test("mail recipient required even when ordinary mail checkbox off",()=>{using(var f=new Fake()){f.Settings.Mail.Recipient="";Reject(f.Run);}});
         Console.WriteLine("Flight tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;
