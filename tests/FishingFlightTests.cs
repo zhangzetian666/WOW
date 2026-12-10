@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Drawing;
 using WoWProbe;
@@ -48,4 +48,3 @@ class FishingFlightTests
         Console.WriteLine("Flight tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;
     }
 }
-
