@@ -60,6 +60,19 @@ function P.BuildFishingMailPacket(core)
     local function rectangle(i,f)local r=rect(f);if r then for j=1,4 do u16(i+(j-1)*2,r[j])end end end
     put(0,87);put(1,77);put(2,49);put(3,1);put(4,core[5]);put(5,core[6])
     local shown=visible(MailFrame);put(6,shown and (visible(SendMailFrame) and 3 or 1) or 0)
+    -- World mailbox tooltip, paired with cursor coordinates to reject stale hovers.
+    put(111,1)
+    local tip=GameTooltipTextLeft1
+    local text=visible(GameTooltip) and tip and tip.GetText and tip:GetText()
+    if type(text)=="string" then text=text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    if (text=="邮箱" or text=="郵箱" or text=="Mailbox") and not (UnitExists and UnitExists("mouseover")) then put(112,1) end
+    if GetCursorPosition then
+        local x,y=GetCursorPosition();local scale=UIParent:GetEffectiveScale()
+        if x and y and scale>0 then
+            u16(113,math.max(0,math.min(65535,math.floor(x/scale/UIParent:GetWidth()*65535))))
+            u16(115,math.max(0,math.min(65535,math.floor((1-y/scale/UIParent:GetHeight())*65535))))
+        end
+    end
     u32(8,success);u32(12,failed)
     if shown then
         local attachments,sum=0,0

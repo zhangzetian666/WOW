@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
@@ -40,10 +40,10 @@ namespace WoWProbe
     }
     public sealed partial class FishingNativeHost:IFishingWorldHost
     {
-        readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
+        readonly RouteKeyBindings mailMovement;readonly Func<bool> cancel;readonly Func<long> clock;readonly InputFailureLatch safety=new InputFailureLatch();readonly NavigationCalibration map;
         readonly Action<string> report;public readonly WindowInfo Window;public readonly FishingAuditedInput Backend;public readonly FishingKeyTiming Timing;
         public FishingNativeHost(NavigationCalibration map,Func<bool> cancel,Func<long> clock,Action<string> report,FishingClientSettings settings=null)
-        {this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new FishingAuditedInput(new WindowsInputBackend(Window,null,false),clock,report);Timing=new FishingKeyTiming(settings??new FishingClientSettings());}
+        {mailMovement=settings==null?new RouteKeyBindings():settings.Fishing.Movement.Clone();this.map=map;this.cancel=cancel;this.clock=clock;this.report=report;Window=GrindCli.AttachFishingWindow();Backend=new FishingAuditedInput(new WindowsInputBackend(Window,null,false),clock,report);Timing=new FishingKeyTiming(settings??new FishingClientSettings());}
         public Action<OperationObservation> Observed;
         public Action<string> Unavailable;public Action<FishingLoginFrame> LoginObserved;
         public bool ReadingForInput{get;private set;}

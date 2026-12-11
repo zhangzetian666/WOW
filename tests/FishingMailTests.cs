@@ -38,6 +38,9 @@ class FishingMailTests
     }
     static int Main()
     {
+        Test("mailbox hover requires identity and matching cursor",()=>{var m=new FishingMailFrame{MailboxHoverKnown=true,MailboxHovered=true,HoverPoint=new Point(500,400)};Check(FishingMailboxSearch.Matches(m,new Point(502,401)));Check(!FishingMailboxSearch.Matches(m,new Point(550,400)));m.MailboxHovered=false;Check(!FishingMailboxSearch.Matches(m,new Point(500,400)));m.MailboxHovered=true;m.MailboxHoverKnown=false;Check(!FishingMailboxSearch.Matches(m,new Point(500,400)));});
+        Test("mailbox search starts at saved point and remains within client",()=>{var points=new HashSet<Point>();bool first=true;foreach(var p in FishingMailboxSearch.Points(new Size(1920,1080),new FishingRegion{X=.45,Y=.45,Width=.1,Height=.1})){if(first){Check(p==new Point(960,540));first=false;}Check(p.X>0&&p.Y>0&&p.X<1920&&p.Y<1080&&points.Add(p));}Check(points.Count>100);});
+
         Test("temporary unreadable mail state waits but combat cursor and popup do not",()=>{var o=FishingFixtures.Observation().Game;o.Farm.ChatOpenKnown=true;Check(FishingMailReadiness.Blocked(o)==null);o.Farm.KnownCore=false;Check(FishingMailReadiness.Temporary(o));o.Farm.InCombat=true;Check(!FishingMailReadiness.Temporary(o));o.Farm.InCombat=false;o.CursorEmpty=false;Check(!FishingMailReadiness.Temporary(o));o.CursorEmpty=true;o.ConfirmationVisible=true;Check(!FishingMailReadiness.Temporary(o));});
         Test("nonempty bag with no whitelist match skips send and opens inbox",()=>{using(var f=new Fake(3)){f.Settings.Items="电鳗";f.Run();Check(f.AttachClicks==0&&f.Batches.Count==0&&f.OpenAll==1&&!f.Open&&f.ClosedAt-f.OpenAllAt>=3000);}});
         Test("closed mailbox opens via callback without interaction key",()=>{using(var f=new Fake(0)){f.Open=false;f.Run();Check(f.OpenAll==1);}});

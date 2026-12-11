@@ -23,8 +23,20 @@ namespace WoWProbe
             if(!NavigationMath.InRange(Facing,0,Math.PI*2))throw new FormatException("邮箱终点朝向无效。");
         }
     }
+    public static class FishingMailboxSearch
+    {
+        public static bool Matches(FishingMailFrame m,Point p){return m.MailboxHoverKnown&&m.MailboxHovered&&Math.Abs(m.HoverPoint.X-p.X)<=4&&Math.Abs(m.HoverPoint.Y-p.Y)<=4;}
+        public static IEnumerable<Point> Points(Size size,FishingRegion r){
+            var seen=new HashSet<Point>();var center=new Point((int)((r.X+r.Width/2)*size.Width),(int)((r.Y+r.Height/2)*size.Height));
+            for(int ring=0;ring<=2;ring++)for(int y=-ring;y<=ring;y++)for(int x=-ring;x<=ring;x++){
+                var p=new Point(center.X+x*24,center.Y+y*24);if(p.X>0&&p.Y>0&&p.X<size.Width&&p.Y<size.Height&&seen.Add(p))yield return p;
+            }
+            for(double y=.28;y<=.80;y+=.065)for(double x=.22;x<=.82;x+=.045){var p=new Point((int)(x*size.Width),(int)(y*size.Height));if(seen.Add(p))yield return p;}
+        }
+    }
     public sealed class FishingMailFrame
     {
+        public bool MailboxHoverKnown,MailboxHovered;public Point HoverPoint;
         public int Sequence,Count,Total,Page,Bag,Slot,Quantity;public uint Success,Failed,Recipient,Money,Name,Item,Revision,Sum;
         public bool Open,Send,UnsafeInbox,SafeItem,RecipientFocused,SendStateKnown,SendEnabled;public uint HoveredItem;public int Cod,ItemStatus;public Rectangle ItemRect;public Rectangle[] Buttons=new Rectangle[6];
         static int U16(byte[] b,int i){return b[i]+256*b[i+1];}static uint U32(byte[] b,int i){return (uint)U16(b,i)|((uint)U16(b,i+2)<<16);}
@@ -34,7 +46,7 @@ namespace WoWProbe
             if(b==null||b.Length!=128||b[0]!=87||b[1]!=77||b[2]!=49||b[3]!=1)throw new FormatException("WM1邮箱反馈未加载。");
             int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}if(a!=b[126]||c!=b[127]||b[7]>12||U16(b,26)>200||U16(b,28)>U16(b,26))throw new FormatException("WM1邮箱反馈校验失败。");
             var f=new FishingMailFrame{Sequence=U16(b,4),Open=(b[6]&1)!=0,Send=(b[6]&2)!=0,Count=b[7],Success=U32(b,8),Failed=U32(b,12),Recipient=U32(b,16),Money=U32(b,20),Cod=b[24],UnsafeInbox=b[25]!=0,Total=U16(b,26),Page=U16(b,28),Name=U32(b,30),Item=U32(b,34),Quantity=U16(b,38),Bag=b[40],Slot=b[41],SafeItem=b[42]==1,ItemRect=b[43]==1?Rect(b,44,size):Rectangle.Empty,Revision=U32(b,52),Sum=U32(b,120)};
-            f.SendStateKnown=b[109]==1;f.SendEnabled=b[110]==1;f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
+            f.MailboxHoverKnown=b[111]==1;f.MailboxHovered=b[112]==1;f.HoverPoint=new Point((int)(U16(b,113)*size.Width/65535.0),(int)(U16(b,115)*size.Height/65535.0));f.SendStateKnown=b[109]==1;f.SendEnabled=b[110]==1;f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
         }
         public bool Eligible(HashSet<uint> names){return Item>0&&Quantity>0&&SafeItem&&names.Contains(Name);}
         public void CheckEnvelope(string recipient,int count,uint sum){if(!Open||!Send||Recipient!=TargetCatalog.HashName(recipient)||Money!=0||Cod!=0||Count!=count||Sum!=sum)throw new InvalidOperationException("邮寄收件人、附件或金额发生变化；未发送，请核对。");}
@@ -119,12 +131,30 @@ namespace WoWProbe
         {
             Destination();var r=settings.HoverRegion;
             if(r==null||!r.Valid)throw new InvalidOperationException("请先框选邮箱实体的鼠标点击位置。");
+            if(MailRead().Open)return;
+            if(!MailRead().MailboxHoverKnown)throw new InvalidOperationException("邮箱定位需要更新配套WoWProbe并/reload；未盲点旧屏幕位置。");
             var o=Read();var cal=map.Clone();cal.MapId=o.Farm.MapId;cal.MapMode=o.Farm.MapMode;cal.Zone=o.Farm.Zone;
-            var bounds=Native.ClientBounds(Window);var p=new Point(bounds.X+(int)((r.X+r.Width/2)*bounds.Width),bounds.Y+(int)((r.Y+r.Height/2)*bounds.Height));
-            Native.MoveMouse(p);Idle(300);Destination();int hold=Timing.Tap();Backend.Plan(1,hold);
-            Guard(x=>!x.Farm.Casting&&!x.Farm.Channeling,false,cal).Click(p,false,q=>Native.ClientBounds(Window)==bounds&&bounds.Contains(q),Native.MoveMouse,(right,up)=>Mouse(right,up),hold);
-            report("邮箱：已悬停保存位置并左键点击，等待邮箱窗口确认。");
+            var bounds=Native.ClientBounds(Window);
+            Native.MoveMouse(new Point(bounds.X+bounds.Width/2,bounds.Y+bounds.Height/2));
+            MouseLookInput.Run(1,0,()=>{Destination();if(FishingMailReadiness.Blocked(Read())!=null)throw new InvalidOperationException("邮箱视角调整条件改变。");},()=>Backend.IsKeyAlreadyDown(1)||Backend.IsKeyAlreadyDown(2)||!ModifiersReleased,()=>Mouse(true,false),()=>Mouse(true,true),Native.MoveMouseRelative,Idle);
+            foreach(double offset in new double[]{0,.45,-.45,.9,-.9}){
+                double facing=(settings.Facing+offset+Math.PI*2)%(Math.PI*2);long until=clock()+6000;
+                while(true){var cmd=FishingArrivalFacing.Next(Read().Farm,new FishingPoint{Facing=facing},cal,mailMovement);if(cmd.Action==FishingAction.None)break;if(clock()>=until)throw new InvalidOperationException("邮箱朝向校正未完成，保留任务。");TimedPulse(Guard(x=>!x.Farm.Casting&&!x.Farm.Channeling,false,cal),cmd.Key,cmd.HoldMilliseconds);Idle(100);}
+                report("邮箱：校正视角后悬停寻找邮箱，偏转="+offset.ToString("F2")+"弧度；核对名称后才点击。");
+                foreach(Point local in FishingMailboxSearch.Points(bounds.Size,r)){
+                    Destination();if(bounds!=Native.ClientBounds(Window))throw new InvalidOperationException("寻找邮箱时窗口变化。");
+                    var point=new Point(bounds.X+local.X,bounds.Y+local.Y);Native.MoveMouse(point);Idle(160);
+                    var m=MailRead();if(m.Open)return;if(!FishingMailboxSearch.Matches(m,local))continue;
+                    Idle(160);var next=MailRead();if(next.Sequence==m.Sequence||!FishingMailboxSearch.Matches(next,local))continue;
+                    int hold=Timing.Tap();Backend.Plan(1,hold);
+                    Guard(x=>!x.Farm.Casting&&!x.Farm.Channeling,false,cal).Click(point,false,q=>Native.ClientBounds(Window)==bounds&&FishingMailboxSearch.Matches(MailRead(),local),Native.MoveMouse,(right,up)=>Mouse(right,up),hold);
+                    long opened=clock()+2500;do{Idle(100);if(MailRead().Open){report("邮箱：悬停名称核对并左键打开成功。");return;}}while(clock()<opened);
+                    report("邮箱：点击后尚未打开，继续定位。");
+                }
+            }
+            throw new InvalidOperationException("本轮视角搜索未找到可打开的邮箱，保留任务；请检查终点距离、镜头俯仰和缩放。");
         }
+
         public void MailItems(FishingMailSettings settings,string directory)
         {
             new FishingMailDelivery{Read=MailRead,Click=MailClick,Recipient=MailRecipient,Report=report,Key=MenuKey,Reopen=()=>OpenMailbox(settings),Delay=Idle,Clock=clock}.Run(settings,directory);

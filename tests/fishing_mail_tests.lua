@@ -71,3 +71,13 @@ check(after==before%2+1,"long frame gap advances one page without skipping")
 second=false;quantity=14;now=1001;p=packet();check(word(p,26)==1 and word(p,38)==14,"stack of fourteen occupies one inventory page");local oldRevision=dw(p,52);quantity=13;p=packet();check(dw(p,52)~=oldRevision,"quantity changes invalidate scan even before BAG_UPDATE");empty=true;p=packet();check(word(p,26)==1 and dw(p,34)==0 and dw(p,52)~=oldRevision,"last stack removal produces fresh empty sentinel");
 print("Mail Lua tests: "..passed.."/"..passed.." passed")
 empty=false;p=packet();local beforeLock=dw(p,52);e.WoWProbe.operationsState.revision=999;check(dw(packet(),52)==beforeLock,"attachment lock events preserve occupied page coverage");
+
+e.GameTooltipTextLeft1={GetText=function()return "邮箱"end}
+e.GetCursorPosition=function()return 960,540 end
+e.UnitExists=function()return false end
+p=packet();check(p[112]==1 and p[113]==1 and math.abs(word(p,113)-32767)<=1,"mailbox tooltip and cursor coordinates exported")
+e.UnitExists=function()return true end
+check(packet()[113]==0,"unit tooltip cannot identify a world mailbox")
+e.UnitExists=function()return false end
+e.GameTooltipTextLeft1.GetText=function()return "电鳗"end
+check(packet()[113]==0,"item tooltip cannot identify a mailbox")
