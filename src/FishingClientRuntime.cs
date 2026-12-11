@@ -105,6 +105,12 @@ namespace WoWProbe
                         bagFailure.Handled();vendor=new QuickVendorEngine(settings.Service,o,false,true,false,false,true);QuickVendorCheckpoint.Save(checkpoint,vendor.Checkpoint);Report("背包满，沿录制路线前往NPC。");continue;
                     }
                     if(travel!=null){if(o.Farm.Casting||o.Farm.Channeling)Report("等待当前读条结束再移动到钓点。");else TickTravel(o,now);host.Idle(50);continue;}
+                    if(File.Exists(ReturnBaitPath)&&session==null){
+                        if(o.Farm.Casting||o.Farm.Channeling){host.Idle(100);continue;}
+                        if(!AlignToWater(o)){host.Idle(50);continue;}
+                        returnBaitActive=true;auxiliary.Start(FishingAuxiliaryKind.TimedKey,56);
+                        Report("邮寄返程已抵达钓点：先按8上鱼饵，等待至少10秒及读条结束后抛竿。");continue;
+                    }
                     bool idle=FishingCycleBoundary.IsIdle(session==null?null:session.EngineStatus,session!=null&&session.IsHolding);
                     if(idle&&!o.Farm.Casting&&!o.Farm.Channeling)
                     {
@@ -212,12 +218,15 @@ namespace WoWProbe
             });
             if(bagPeek.Finished(clock.ElapsedMilliseconds,false)){bagPeek.Clear();activity.BagClosed(clock.ElapsedMilliseconds);}
         }
+        bool returnBaitActive;
+        string ReturnBaitPath{get{return Path.Combine(directory,"fishing-mail-return-bait.pending");}}
         void TickAuxiliary(OperationObservation o,long now)
         {
             bool casting=o.Farm.Casting||o.Farm.Channeling;ushort key=auxiliary.KeyDue(now,casting);
             if(key!=0){host.AuxiliaryPulse(key,()=>{auxiliary.InputSent(clock.ElapsedMilliseconds);Report("定时动作已按"+(key==66?"B":((char)key).ToString())+(auxiliary.Kind==FishingAuxiliaryKind.TimedKey?"，等待至少10秒且读条结束。":"。"));});return;}
             if(!auxiliary.Finished(now,casting))return;
             if(auxiliary.Kind==FishingAuxiliaryKind.Bag){activity.BagClosed(now);Report("B两次切换完成，重新计算下一次背包间隔。");}
+            else if(returnBaitActive){File.Delete(ReturnBaitPath);returnBaitActive=false;if(settings.TimedKeyEnabled&&settings.TimedKey==8)periodicKey.Completed(now);Report("邮寄返程上饵：按8后已等待至少10秒且读条结束，开始恢复抛竿。");}
             else{periodicKey.Completed(now);Report("定时技能等待完成；下一次约"+((periodicKey.NextDue-now)/60000.0).ToString("F2")+"分钟后执行。");}
             auxiliary.Clear();
         }

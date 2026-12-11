@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 namespace WoWProbe
 {
@@ -24,7 +24,7 @@ namespace WoWProbe
             var c=mailNavigation.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,Sequence=f.Sequence,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,X=f.X,Y=f.Y,Facing=f.Facing,Dead=f.PlayerDead,Ghost=f.PlayerGhost,Combat=f.InCombat},now);
             if(mail.Index!=mailNavigation.TargetIndex){mail.Index=mailNavigation.TargetIndex;mail.Save(MailPath);}
             if(c.Action==NavigationAction.Stop)throw new InvalidOperationException("邮箱路线："+c.Reason);
-            if(c.Action==NavigationAction.Completed){if(mail.Phase=="Go"){mail.Phase="Mail";mail.Index=0;mail.Save(MailPath);mailNavigation=null;}else{point=mail.ReturnPoint;mail=null;mailNavigation=null;File.Delete(MailPath);BeginTravel(f,picker.Segment);}return;}
+            if(c.Action==NavigationAction.Completed){if(mail.Phase=="Go"){mail.Phase="Mail";mail.Index=0;mail.Save(MailPath);mailNavigation=null;}else{RouteFiles.Save(ReturnBaitPath,"8");point=mail.ReturnPoint;mail=null;mailNavigation=null;File.Delete(MailPath);BeginTravel(f,picker.Segment);}return;}
             if(c.Action==NavigationAction.Jump||c.Action==NavigationAction.StrafeLeft){mailDetourPhase=1;Report("邮箱受阻：按跑尸规则后退、转向后试走。");MailMove(settings.Fishing.Movement.Backward,250);return;}
             if(c.Action!=NavigationAction.None){Report("邮箱"+(mail.Phase=="Go"?"去程":"返程")+"：路点"+(c.TargetIndex+1)+"，"+c.Reason);MailMove(settings.Fishing.Movement.For(c.Action),c.HoldMilliseconds);}
         }

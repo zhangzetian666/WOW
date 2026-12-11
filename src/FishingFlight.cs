@@ -128,7 +128,7 @@ namespace WoWProbe
                 if(c.Action==NavigationAction.Jump||c.Action==NavigationAction.StrafeLeft){Move(settings.Fishing.Movement.Backward,250,cal);detour=1;continue;}
                 if(c.Action!=NavigationAction.None){report("飞行邮寄 "+cp.Phase+" 路点"+(c.TargetIndex+1)+"："+c.Reason);Move(settings.Fishing.Movement.For(c.Action),c.HoldMilliseconds,cal);}else host.Idle(40+QuickRandom.Next(41));
             }
-            File.Delete(path);report("飞行邮寄往返完成，返回保存的钓点继续钓鱼。");return cp.ReturnPoint;
+            RouteFiles.Save(Path.Combine(directory,"fishing-mail-return-bait.pending"),"8");File.Delete(path);report("飞行邮寄往返完成，返回保存的钓点继续钓鱼。");return cp.ReturnPoint;
         }
         void Move(ushort key,int hold,NavigationCalibration cal){int low=Math.Max(1,(int)(hold*.9));int varied=low+QuickRandom.Next(Math.Max(1,hold-low+1));host.FlightMove(key,varied,cal);host.Idle(40+QuickRandom.Next(61));}
         bool Align(FarmObservation f,double facing,NavigationCalibration cal){var c=FishingArrivalFacing.Next(f,new FishingPoint{Facing=facing},cal,settings.Fishing.Movement);if(c.Action==FishingAction.None)return false;Move(c.Key,c.HoldMilliseconds,cal);return true;}

@@ -37,10 +37,10 @@ class FishingFlightTests
     {
         Test("real Lua packet decodes normalized node geometry and hover identity",()=>{var f=FishingFlightFrame.Decode(File.ReadAllBytes("test-output/lua-fishing-flight.bin"),new Size(1920,1080));Check(f.State==1&&f.Open&&f.Reachable&&f.Name==FishingFlightFrame.NameHash("奥伯丁，黑海岸")&&f.Hover==f.Name&&f.Node.Width>15&&f.NpcRegion().Valid);});
         Test("packet corruption rejected",()=>{var b=File.ReadAllBytes("test-output/lua-fishing-flight.bin");b[12]++;Reject(()=>FishingFlightFrame.Decode(b,new Size(1920,1080)));});
-        Test("full round trip without full bags mails and returns",()=>{using(var f=new Fake()){f.Run();Check(f.Clicks==2&&f.Mail==1&&f.Map==42&&!File.Exists(f.PathName));}});
+        Test("full round trip without full bags mails and returns",()=>{using(var f=new Fake()){f.Run();Check(f.Clicks==2&&f.Mail==1&&f.Map==42&&!File.Exists(f.PathName)&&File.ReadAllText(Path.Combine(f.Dir,"fishing-mail-return-bait.pending"))=="8");}});
         Test("restart during flight never repeats outbound click",()=>{using(var f=new Fake()){f.ResumeAir();f.Run();Check(f.Clicks==1&&f.Mail==1&&f.Map==42);}});
         Test("manual test from destination starts with mailbox",()=>{using(var f=new Fake()){f.Map=43;f.Run();Check(f.Clicks==1&&f.Mail==1&&f.Map==42);}});
-        Test("unknown flight state retains checkpoint without movement or click",()=>{using(var f=new Fake()){f.Unknown=true;Reject(f.Run);Check(f.Clicks==0&&f.Mail==0&&File.Exists(f.PathName));}});
+        Test("unknown flight state retains checkpoint without movement or click",()=>{using(var f=new Fake()){f.Unknown=true;Reject(f.Run);Check(f.Clicks==0&&f.Mail==0&&File.Exists(f.PathName)&&!File.Exists(Path.Combine(f.Dir,"fishing-mail-return-bait.pending")));}});
         Test("stale feedback retains current flight",()=>{using(var f=new Fake()){f.ResumeAir();f.Stale=true;Reject(f.Run);Check(f.Clicks==0&&File.Exists(f.PathName));}});
         Test("wrong landing map never starts mailbox route",()=>{using(var f=new Fake()){f.WrongLanding=true;Reject(f.Run);Check(f.Clicks==1&&f.Mail==0&&File.Exists(f.PathName));}});
         Test("combat does not send ground movement or mail",()=>{using(var f=new Fake()){f.InCombat=true;Reject(f.Run);Check(f.Clicks==0&&f.Mail==0);}});
