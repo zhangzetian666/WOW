@@ -69,7 +69,7 @@ check(visited[1] and visited[2],"five hertz render visits odd and even pages")
 now=100;local before=word(packet(),28);now=1000;local after=word(packet(),28)
 check(after==before%2+1,"long frame gap advances one page without skipping")
 second=false;quantity=14;now=1001;p=packet();check(word(p,26)==1 and word(p,38)==14,"stack of fourteen occupies one inventory page");local oldRevision=dw(p,52);quantity=13;p=packet();check(dw(p,52)~=oldRevision,"quantity changes invalidate scan even before BAG_UPDATE");empty=true;p=packet();check(word(p,26)==1 and dw(p,34)==0 and dw(p,52)~=oldRevision,"last stack removal produces fresh empty sentinel");
-print("Mail Lua tests: "..passed.."/"..passed.." passed")
+
 empty=false;p=packet();local beforeLock=dw(p,52);e.WoWProbe.operationsState.revision=999;check(dw(packet(),52)==beforeLock,"attachment lock events preserve occupied page coverage");
 
 e.GameTooltipTextLeft1={GetText=function()return "邮箱"end}
@@ -81,3 +81,17 @@ check(packet()[113]==0,"unit tooltip cannot identify a world mailbox")
 e.UnitExists=function()return false end
 e.GameTooltipTextLeft1.GetText=function()return "电鳗"end
 check(packet()[113]==0,"item tooltip cannot identify a mailbox")
+
+e.SendMailSubjectEditBox={}
+e.GetCurrentKeyBoardFocus=function()return e.SendMailSubjectEditBox end
+check(packet()[118]==2,"subject focused")
+e.GetCurrentKeyBoardFocus=function()return nil end
+check(packet()[118]==1,"keyboard clear")
+e.Enum={BagIndex={ReagentBag=5}}
+e.C_Container.GetContainerNumSlots=function(b) return (b==0 or b==5) and 1 or 0 end
+function bag:GetBagID()return 5 end
+p=packet();check(word(p,26)==2 and p[41]==0,"both bags scanned")
+now=now+1;p=packet();check(p[41]==5 and p[44]==1 and dw(p,34)==6289,"material bag geometry")
+e.NUM_TOTAL_EQUIPPED_BAG_SLOTS=5
+check(word(packet(),26)==2,"no duplicate material bag")
+print("Mail Lua tests: "..passed.."/"..passed.." passed")

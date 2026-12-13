@@ -37,7 +37,7 @@ namespace WoWProbe
     public sealed class FishingMailFrame
     {
         public bool MailboxHoverKnown,MailboxHovered;public Point HoverPoint;
-        public int Sequence,Count,Total,Page,Bag,Slot,Quantity;public uint Success,Failed,Recipient,Money,Name,Item,Revision,Sum;
+        public int Focus,Sequence,Count,Total,Page,Bag,Slot,Quantity;public uint Success,Failed,Recipient,Money,Name,Item,Revision,Sum;
         public bool Open,Send,UnsafeInbox,SafeItem,RecipientFocused,SendStateKnown,SendEnabled;public uint HoveredItem;public int Cod,ItemStatus;public Rectangle ItemRect;public Rectangle[] Buttons=new Rectangle[6];
         static int U16(byte[] b,int i){return b[i]+256*b[i+1];}static uint U32(byte[] b,int i){return (uint)U16(b,i)|((uint)U16(b,i+2)<<16);}
         static Rectangle Rect(byte[] b,int i,Size size){return new Rectangle((int)(U16(b,i)*size.Width/65535.0),(int)(U16(b,i+2)*size.Height/65535.0),(int)(U16(b,i+4)*size.Width/65535.0),(int)(U16(b,i+6)*size.Height/65535.0));}
@@ -46,7 +46,7 @@ namespace WoWProbe
             if(b==null||b.Length!=128||b[0]!=87||b[1]!=77||b[2]!=49||b[3]!=1)throw new FormatException("WM1邮箱反馈未加载。");
             int a=0,c=0;for(int i=0;i<126;i++){a=(a+b[i])%255;c=(c+a)%255;}if(a!=b[126]||c!=b[127]||b[7]>12||U16(b,26)>200||U16(b,28)>U16(b,26))throw new FormatException("WM1邮箱反馈校验失败。");
             var f=new FishingMailFrame{Sequence=U16(b,4),Open=(b[6]&1)!=0,Send=(b[6]&2)!=0,Count=b[7],Success=U32(b,8),Failed=U32(b,12),Recipient=U32(b,16),Money=U32(b,20),Cod=b[24],UnsafeInbox=b[25]!=0,Total=U16(b,26),Page=U16(b,28),Name=U32(b,30),Item=U32(b,34),Quantity=U16(b,38),Bag=b[40],Slot=b[41],SafeItem=b[42]==1,ItemRect=b[43]==1?Rect(b,44,size):Rectangle.Empty,Revision=U32(b,52),Sum=U32(b,120)};
-            f.MailboxHoverKnown=b[111]==1;f.MailboxHovered=b[112]==1;f.HoverPoint=new Point((int)(U16(b,113)*size.Width/65535.0),(int)(U16(b,115)*size.Height/65535.0));f.SendStateKnown=b[109]==1;f.SendEnabled=b[110]==1;f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
+            f.Focus=b[117];f.MailboxHoverKnown=b[111]==1;f.MailboxHovered=b[112]==1;f.HoverPoint=new Point((int)(U16(b,113)*size.Width/65535.0),(int)(U16(b,115)*size.Height/65535.0));f.SendStateKnown=b[109]==1;f.SendEnabled=b[110]==1;f.ItemStatus=b[42];f.HoveredItem=U32(b,104);f.RecipientFocused=b[108]==1;for(int i=0;i<6;i++)f.Buttons[i]=Rect(b,56+i*8,size);return f;
         }
         public bool Eligible(HashSet<uint> names){return Item>0&&Quantity>0&&SafeItem&&names.Contains(Name);}
         public void CheckEnvelope(string recipient,int count,uint sum){if(!Open||!Send||Recipient!=TargetCatalog.HashName(recipient)||Money!=0||Cod!=0||Count!=count||Sum!=sum)throw new InvalidOperationException("邮寄收件人、附件或金额发生变化；未发送，请核对。");}
@@ -185,6 +185,7 @@ namespace WoWProbe
             var names=settings.Names();var first=MailRead();
             if(!first.Open){OpenMailbox();first=MailWait(m=>m.Open,5000,"左键点击后未确认邮箱打开，请检查保存的邮箱位置和终点镜头。");}
             MailClick(first.Buttons[0],false);var current=MailWait(m=>m.Open&&m.Send,3000,"未进入发件箱。");
+            if(current.Focus==0)throw new InvalidOperationException("请更新 WoWProbe 并 /reload 后再邮寄，旧插件无法核对材料包及输入焦点。");
             if(reconcile){
                 report("发现上次邮寄待核对记录：重新打开邮箱，将未发送附件退回背包后重新扫描，不按旧记录直接重发。");
                 if(current.Count>0){MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,5000,"等待邮箱关闭以撤回未发送附件。");
@@ -193,7 +194,7 @@ namespace WoWProbe
                 File.Copy(pending,pending+".reconciled",true);File.Delete(pending);report("发件箱已确认清空；上次发送结果不计成功，按当前背包重新处理。");
             }
             if(current.Count!=0)throw new InvalidOperationException("发件箱已有未经脚本确认的附件，未发送。");
-            MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0,emptyPasses=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+60000;bool openedBags=false;
+            MailRecipient(settings.Recipient);current=MailRead();current.CheckEnvelope(settings.Recipient,0,0);report("收件人已填写并核对："+settings.Recipient+"；开始扫描指定物品。");long nextProgress=clock()+5000;int count=0,sent=0,emptyPasses=0;uint sum=0;var seen=new HashSet<int>();var skipped=new HashSet<string>();var attached=new HashSet<string>();var waiting=new Dictionary<string,long>();uint revision=0;long deadline=clock()+Math.Max(60000,current.Total*1200);bool openedBags=false;
             while(true)
             {
                 current=MailRead();if(!current.Open||!current.Send)throw new InvalidOperationException("邮箱已关闭或切换页面。");
@@ -214,12 +215,22 @@ namespace WoWProbe
                 if(current.SafeItem)waiting.Remove(itemKey);
                 if(current.Eligible(names)&&!alreadyAttached)
                 {
-                    if(current.ItemRect.IsEmpty){if(!openedBags){MenuKey(66);openedBags=true;Idle(300);}var wanted=current;current=MailWait(m=>m.Bag==wanted.Bag&&m.Slot==wanted.Slot&&m.Item==wanted.Item&&m.Quantity==wanted.Quantity&&!m.ItemRect.IsEmpty&&m.Eligible(names),30000,"指定物品已找到，但背包插件未提供可核对的格子坐标；未盲点。");}
+                    if(current.ItemRect.IsEmpty){if(!openedBags){
+                        var focus=MailRead();
+                        focus.CheckEnvelope(settings.Recipient,count,sum);
+                        if(focus.Focus==2){
+                            MenuKey(27);
+                            MailWait(m=>m.Open&&m.Send&&m.Focus==1,2000,"邮件输入框未退出，未按 B。");
+                        }
+                        focus=MailRead();
+                        focus.CheckEnvelope(settings.Recipient,count,sum);
+                        if(focus.Focus!=1)throw new InvalidOperationException("输入焦点未释放，未按 B。");
+                        MenuKey(66);openedBags=true;Idle(300);}var wanted=current;current=MailWait(m=>m.Bag==wanted.Bag&&m.Slot==wanted.Slot&&m.Item==wanted.Item&&m.Quantity==wanted.Quantity&&!m.ItemRect.IsEmpty&&m.Eligible(names),Math.Max(30000,wanted.Total*1200),"指定物品已找到，但背包插件未提供可核对的格子坐标；未盲点。");}
                     uint nextSum=unchecked(sum+current.Item*(uint)current.Quantity);int nextCount=count+1;var item=current;
                     RouteFiles.Save(pending,"装入附件待核对：袋="+item.Bag+" 格="+item.Slot+" 物品="+item.Item+" 数量="+item.Quantity);
                     MailClick(item.ItemRect,true,item);
                     current=MailWait(m=>m.Count==nextCount&&m.Sum==nextSum,5000,"右键附件未确认；保留待核对记录，不重复点击。");
-                    emptyPasses=0;attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);if(current.Revision!=revision)seen.Clear();revision=current.Revision;deadline=clock()+60000;report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12；已标记本批处理过的背包格，继续未检查格子。");
+                    emptyPasses=0;attached.Add(itemKey);count=nextCount;sum=nextSum;RouteFiles.Save(pending,"本批附件尚未发送：收件人="+settings.Recipient+" 组数="+count+" 校验="+sum);if(current.Revision!=revision)seen.Clear();revision=current.Revision;deadline=clock()+Math.Max(60000,current.Total*1200);report("邮寄装入：物品ID="+item.Item+" 数量="+item.Quantity+" 附件="+count+"/12；已标记本批处理过的背包格，继续未检查格子。");
                 }
                 bool exhausted=seen.Count>=current.Total;
                 if(count==12||exhausted&&count>0)
@@ -229,14 +240,17 @@ namespace WoWProbe
                     report("发送前检查：附件="+count+"/12；背包扫描完成="+exhausted+"；按钮状态已知="+current.SendStateKnown+"；可点击="+current.SendEnabled);if(current.SendStateKnown&&!current.SendEnabled)throw new InvalidOperationException("发送按钮仍不可用，保留附件并等待下次重新核对收件人与邮件主题。");MailClick(current.Buttons[3],false);
                     current=MailWait(m=>m.Success!=success&&m.Count==0||m.Failed!=failed,15000,"发送结果未确认；保留待核对记录，不自动重发。");
                     if(current.Failed!=failed)throw new InvalidOperationException("游戏反馈邮件发送失败，请核对收件人、邮资与物品。");
-                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+60000;MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);emptyPasses=0;nextProgress=clock();report("第"+(sent+1)+"批：重新扫描整个背包，仍有指定物品就继续装入；收件人已核对："+settings.Recipient);continue;
+                    File.Delete(pending);sent++;report("邮寄成功：第"+sent+"封，收件人="+settings.Recipient+"，附件="+count+"组。");count=0;sum=0;seen.Clear();attached.Clear();waiting.Clear();revision=current.Revision;deadline=clock()+Math.Max(60000,current.Total*1200);MailRecipient(settings.Recipient);MailRead().CheckEnvelope(settings.Recipient,0,0);emptyPasses=0;nextProgress=clock();report("第"+(sent+1)+"批：重新扫描整个背包，仍有指定物品就继续装入；收件人已核对："+settings.Recipient);continue;
                 }
-                if(exhausted){emptyPasses++;if(emptyPasses>=2)break;seen.Clear();deadline=clock()+Math.Max(60000,current.Total*1200);report("本轮未发现剩余可邮寄指定物品，再完整复查一轮后进入收件箱。");}
+                if(exhausted){emptyPasses++;if(emptyPasses>=2)break;seen.Clear();deadline=clock()+Math.Max(60000,current.Total*1200);report("本轮未发现剩余可邮寄指定物品，再完整复查普通包和材料包后返程。");}
                 if(clock()>deadline)throw new InvalidOperationException("背包分页扫描未完成，请检查插件反馈。");Idle(50);
             }
-            report("邮寄指定物品扫描完成，共发送"+sent+"封；开始收件。");MailClick(MailRead().Buttons[1],false);current=MailWait(m=>m.Open&&!m.Send,3000,"未进入收件箱。");
-            if(current.UnsafeInbox)throw new InvalidOperationException("收件箱存在付款取信或状态未知，未点击全部打开。");
-            MailClick(current.Buttons[4],false);Idle(3000);current=MailRead();MailClick(current.Buttons[5],false);MailWait(m=>!m.Open,3000,"邮箱窗口尚未关闭。");report("已点击全部打开并等待3秒，邮箱已关闭，原路返回钓点。");
+            current=MailRead();
+            current.CheckEnvelope(settings.Recipient,0,0);
+            if(current.Revision!=revision)throw new InvalidOperationException("返程前背包发生变化，需要重新核对。");
+            MailClick(current.Buttons[5],false);
+            MailWait(m=>!m.Open,3000,"邮箱窗口尚未关闭。");
+            report("邮寄完成，共发送"+sent+"封，已关闭邮箱，开始返程。");
         }
     }
 }

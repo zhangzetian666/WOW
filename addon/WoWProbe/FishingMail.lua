@@ -91,13 +91,26 @@ function P.BuildFishingMailPacket(core)
         local enabledOk,enabled=pcall(function()return SendMailMailButton:IsEnabled()end);put(109,enabledOk and 1 or 0);put(110,enabledOk and (enabled==true or enabled==1) and 1 or 0)
         local link;if visible(GameTooltip) and GameTooltip.GetItem then local _,value=GameTooltip:GetItem();link=value end
         local hovered=link and tonumber(link:match("item:(%d+)"));u32(104,hovered or 0)
-        put(108,GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()==SendMailNameEditBox and 1 or 0)
+        if GetCurrentKeyBoardFocus then
+            local focus=GetCurrentKeyBoardFocus()
+            put(108,focus and focus==SendMailNameEditBox and 1 or 0)
+            -- 0 unknown, 1 clear, 2 mail edit box, 3 unrelated input
+            local mailEdit=focus==SendMailNameEditBox or focus==SendMailSubjectEditBox or focus==SendMailBodyEditBox
+            put(117,not focus and 1 or mailEdit and 2 or 3)
+        end
     end
     local c=C_Container or {};local slots=c.GetContainerNumSlots or GetContainerNumSlots;local info=c.GetContainerItemInfo or GetContainerItemInfo
     -- Scan occupied slots only. Keep unknown non-nil data: it must not be
     -- mistaken for an empty bag. A sentinel represents a verified empty bag.
     local all,signature={},{}
-    if shown then for bag=0,4 do for slot=1,slots(bag) do
+    if shown then
+        local last=NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+        if type(last)~="number" or last<4 or last>10 then last=4 end
+        local reagent=Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+        local bags={}
+        for i=0,last do bags[#bags+1]=i end
+        if type(reagent)=="number" and reagent>last and reagent<=10 then bags[#bags+1]=reagent end
+        for _,bag in ipairs(bags) do for slot=1,slots(bag) do
         local item=info(bag,slot)
         if item~=nil then
             all[#all+1]={bag,slot,item}
