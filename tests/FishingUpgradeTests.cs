@@ -15,6 +15,16 @@ class FishingUpgradeTests
         Test("invalid elapsed file is rejected without overwriting saved evidence",()=>{string path=Path.GetTempFileName();try{File.WriteAllText(path,"{\"Version\":1,\"ElapsedMilliseconds\":-10}");bool bad=false;try{new FishingRunTime(path,()=>0);}catch(FormatException){bad=true;}Check(bad&&File.ReadAllText(path).Contains("-10"));}finally{File.Delete(path);}});
         Test("timer movement ignores catches and draws a new deadline after the two jumps",()=>{long now=0;var s=new FishingClientSettings{CatchMovementEnabled=true};var c=new FishingCatchMovement(s,n=>0,()=>now);c.ConfirmCatches(10000);Check(!c.Due&&c.NextDue==600000);now=600000;Check(c.Due);c.Start(now);Check(c.JumpCount==2);Check(c.Key(now)==65);c.Sent(now+1000);Check(c.Key(now+1250)==68);c.Sent(now+2250);Check(c.Key(now+2500)==32);c.Sent(now+2600);Check(c.Key(now+4000)==32);c.Sent(now+4100);Check(c.Finished(now+5500));now+=5500;c.Complete();Check(c.NextDue==now+600000&&!c.Due);});
         Test("A D and both space presses draw separate durations in configured ranges",()=>{int i=0;var s=new FishingClientSettings();var c=new FishingCatchMovement(s,n=>(i++%2==0?0:n-1));int a=c.Hold(65),d=c.Hold(68),j1=c.Hold(32),j2=c.Hold(32);Check(a>=1000&&a<=2000&&d>=1000&&d<=2000&&a!=d&&j1>=80&&j2<=220&&j1!=j2);});
+        Test("only digit one casting uses 120 to 350 ms",()=>{
+            int i=0;
+            var timing=new FishingKeyTiming(new FishingClientSettings(),n=>i++%2==0?0:n-1);
+            var c=new FishingCommand{Purpose=FishingPurpose.Cast,Key=49};
+            Check(timing.ForFishing(c)==120&&timing.ForFishing(c)==350);
+            c.Key=56;
+            Check(timing.ForFishing(c)==80&&timing.ForFishing(c)==220);
+            c.Purpose=FishingPurpose.Reel;c.Key=70;
+            Check(timing.ForFishing(c)==80&&timing.ForFishing(c)==220);
+        });
         Test("tap timing varies within bounds and calibrated navigation stays close to its target",()=>{int i=0;var t=new FishingKeyTiming(new FishingClientSettings(),n=>i++%2==0?0:n-1);int a=t.Tap(),b=t.Tap();Check(a==80&&b==220);for(int n=0;n<20;n++){int v=t.Navigation(100);Check(v>=90&&v<=110);Check(t.Navigation(5000)<=5000);}});
         Test("duration audit reports actual interrupted hold instead of planned time",()=>{long now=0;var logs=new List<string>();var raw=new Fake();var b=new FishingAuditedInput(raw,()=>now,logs.Add);b.Plan(70,200);b.KeyDown(70);now=75;b.KeyUp(70);Check(logs.Count==2&&logs[0].Contains("0.200")&&logs[1].Contains("0.075")&&raw.Ups==1);raw.Fail=true;try{b.KeyDown(49);}catch(InvalidOperationException){}Check(logs.Count==2);});
         Test("fishing session uses selected hold and still releases immediately on focus loss",()=>{long now=0;var raw=new Fake();var p=FishingFixtures.Plan();p.Settings.BindingsConfirmed=p.Settings.AudioConfirmed=p.Settings.AutoLootConfirmed=p.Calibration.Confirmed=true;var o=FishingFixtures.Observation(p);var session=new FishingSession(raw,()=>now,()=>{FishingFixtures.Frame(o,now);return o;},null,new InputFailureLatch(),c=>560);session.Start(p);now=5000;session.Tick();Check(session.IsHolding&&raw.Downs==1);now=5300;session.Tick();Check(session.IsHolding);raw.Focus=false;session.Tick();Check(!session.IsActive&&raw.Ups==1);});

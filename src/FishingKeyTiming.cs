@@ -13,7 +13,10 @@ namespace WoWProbe
         public int Navigation(int milliseconds,int cap=5000){int low=Math.Max(20,(int)Math.Floor(milliseconds*.9)),high=Math.Min(cap,Math.Max(low+1,(int)Math.Ceiling(milliseconds*1.1)));low=Math.Min(low,high);return low+random(high-low+1);}
         public int ForKey(ushort key,int suggested){return MovementKey(key)?Navigation(suggested):Tap();}
         public int PreciseNavigation(int milliseconds){int low=Math.Max(5,(int)Math.Floor(milliseconds*.9)),high=Math.Min(250,Math.Max(low,(int)Math.Ceiling(milliseconds*1.1)));return low+random(high-low+1);}
-        public int ForFishing(FishingCommand command){return command.Purpose==FishingPurpose.RestoreFacing?Navigation(command.HoldMilliseconds,250):command.Purpose==FishingPurpose.Travel?Math.Max(60,Navigation(command.HoldMilliseconds,250)):Tap();}
+        public int ForFishing(FishingCommand command){
+            if(command.Purpose==FishingPurpose.Cast && command.Key==0x31)
+                return Draw(new FishingRange(.12,.35));
+            return command.Purpose==FishingPurpose.RestoreFacing?Navigation(command.HoldMilliseconds,250):command.Purpose==FishingPurpose.Travel?Math.Max(60,Navigation(command.HoldMilliseconds,250)):Tap();}
         public static string Name(ushort key){return key==32?"Space":key==13?"Enter":key==27?"Esc":key==9?"Tab":key>=48&&key<=90?((char)key).ToString():"VK"+key;}
     }
     // Records successful down/up and elapsed hold separately from the randomized plan.
