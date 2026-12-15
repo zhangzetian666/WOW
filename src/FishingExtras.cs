@@ -47,7 +47,7 @@ namespace WoWProbe
         public double BagOpenSeconds=3;
         public bool AutoCorpse;public RouteDocument CorpseRoute;
         public bool CatchMovementEnabled;public int MoveCatchMin=10,MoveCatchMax=20,MoveJumpMin=1,MoveJumpMax=3;public double MoveHoldSeconds=.2;
-        public bool MoveOnTimer=true;public FishingRange MoveMinutes=new FishingRange(10,15),MoveHoldRange=new FishingRange(1,2),JumpHoldRange=new FishingRange(.08,.22),KeyHoldRange=new FishingRange(.08,.22);
+        public int TimerJumpMin=2,TimerJumpMax=2;public bool MoveOnTimer=true;public FishingRange MoveMinutes=new FishingRange(10,15),MoveHoldRange=new FishingRange(1,2),JumpHoldRange=new FishingRange(.08,.22),KeyHoldRange=new FishingRange(.08,.22);
         public FishingRange StayInterval(){return StayRange??new FishingRange(StayMinutes,StayMinutes);}
         public bool RequiresSocialFeedback(){return WhisperReply;}
         public void Validate(bool ready)
@@ -63,7 +63,7 @@ namespace WoWProbe
             QuickCombatHotkeys.Key(ClamKey,"蚌壳快捷键");if(ClamDelay==null||ClamHold==null)throw new FormatException("蚌壳随机时间不能为空。");ClamDelay.Validate(0,60,"识别蚌壳后等待（秒）");ClamHold.Validate(.06,.6,"蚌壳按键时长（秒）");if(ClamDelay.Min>=ClamDelay.Max||ClamHold.Min>=ClamHold.Max)throw new FormatException("蚌壳随机时间最大值须大于最小值。");
             StayInterval().Validate(.1,1440,"随机钓点驻留（分）");if(RetrySeconds<1||RetrySeconds>3600)throw new FormatException("自动重试间隔请填写1至3600秒。");
             if(!NavigationMath.InRange(BagOpenSeconds,.1,3600))throw new FormatException("背包保持打开时间请填写0.1至3600秒。");
-            if(MoveCatchMin<1||MoveCatchMax<MoveCatchMin||MoveCatchMax>10000||MoveJumpMin<1||MoveJumpMax<MoveJumpMin||MoveJumpMax>5||!NavigationMath.InRange(MoveHoldSeconds,.05,1))throw new FormatException("收获活动：次数范围1–10000，跳跃1–5次，A/D每键0.05–1秒，最小值不得大于最大值。");
+            if(MoveCatchMin<1||MoveCatchMax<MoveCatchMin||MoveCatchMax>10000||TimerJumpMin<1||TimerJumpMax<TimerJumpMin||TimerJumpMax>5||MoveJumpMin<1||MoveJumpMax<MoveJumpMin||MoveJumpMax>5||!NavigationMath.InRange(MoveHoldSeconds,.05,1))throw new FormatException("收获活动：次数范围1–10000，跳跃1–5次，A/D每键0.05–1秒，最小值不得大于最大值。");
             if(MoveMinutes==null||MoveHoldRange==null||JumpHoldRange==null||KeyHoldRange==null)throw new FormatException("随机按键时间范围不能为空。");
             MoveMinutes.Validate(.1,1440,"左右移动间隔（分）");MoveHoldRange.Validate(.05,3,"A/D按住时长（秒）");JumpHoldRange.Validate(.06,.6,"空格按住时长（秒）");KeyHoldRange.Validate(.06,.6,"通用按键时长（秒）");
             if(MoveMinutes.Min==MoveMinutes.Max||MoveHoldRange.Min==MoveHoldRange.Max||JumpHoldRange.Min==JumpHoldRange.Max||KeyHoldRange.Min==KeyHoldRange.Max)throw new FormatException("随机时间范围的最大值须大于最小值。");

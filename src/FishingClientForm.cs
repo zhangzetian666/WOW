@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             workJournal=new FishingReportJournal(directory);
             diskWrites=new FishingBackgroundWrites(e=>uiLines.Enqueue(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" 文件保存失败："+e.Message));
-            Text="独立钓鱼客户端 · FISHING 1.0.72";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
+            Text="独立钓鱼客户端 · FISHING 1.0.73";Font=new Font("Microsoft YaHei UI",10);Size=new Size(1050,820);MinimumSize=new Size(950,730);StartPosition=FormStartPosition.CenterScreen;
             settings=LoadSettings();var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};root.RowStyles.Add(new RowStyle(SizeType.Absolute,90));root.RowStyles.Add(new RowStyle(SizeType.Percent,70));root.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(root);
             var top=Row();top.Controls.Add(Button("开始钓鱼",StartFishing));top.Controls.Add(Button("停止 / F12",StopFishing));top.Controls.Add(Button("保存设置",Save));top.Controls.Add(Button("导入方案",Import));top.Controls.Add(Button("导出方案",Export));top.Controls.Add(Button("累计时长清零",ClearRunTime));top.Controls.Add(elapsedLabel);top.Controls.Add(status);root.Controls.Add(top,0,0);
             var tabs=new TabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,1);root.Controls.Add(log,0,2);
@@ -54,12 +54,13 @@ namespace WoWProbe
             var clamRow=Row();clamRow.Controls.Add(new Label{Text="快捷键（字母、数字或F1–F11）",AutoSize=true});clamKey.Text=settings.ClamKey;clamRow.Controls.Add(clamKey);page.Controls.Add(clamRow);
             Pair(page,"clamDelayMin","clamDelayMax","识别后随机等待（秒）",settings.ClamDelay,0,60,2);Pair(page,"clamHoldMin","clamHoldMax","按键随机按住（秒）",settings.ClamHold,.06m,.6m,2);
             Info(page,"等待时间和按住时长每次独立抽取。当前杆、拾取窗口或施法未结束时顺延；按后至少等待2秒且读条/拾取结束再续钓。日志记录计划时间和实际时间，停止后不重放旧记录。");
-            page=Page(tabs,"随机活动与按键");Check(page,"catchMove","启用随机间隔A/D左右平移，再按空格跳两次",settings.CatchMovementEnabled);
+            page=Page(tabs,"随机活动与按键");Check(page,"catchMove","启用随机间隔A/D左右平移，再按空格跳跃",settings.CatchMovementEnabled);
             Pair(page,"moveMin","moveMax","每轮活动间隔（分钟）",settings.MoveMinutes,.1m,1440,1);
             Pair(page,"moveHoldMin","moveHoldMax","A、D每次按住时长（秒，各自抽取）",settings.MoveHoldRange,.05m,3,2);
-            Pair(page,"jumpHoldMin","jumpHoldMax","空格每次按住时长（秒，跳两次）",settings.JumpHoldRange,.06m,.6m,2);
+            Pair(page,"jumpCountMin","jumpCountMax","每轮跳跃次数（1–5次，含两端）",new FishingRange(settings.TimerJumpMin,settings.TimerJumpMax),1,5,0);
+            Pair(page,"jumpHoldMin","jumpHoldMax","空格每次按住时长（秒）",settings.JumpHoldRange,.06m,.6m,2);
             Pair(page,"tapMin","tapMax","1/F/8/B/菜单/聊天等按住时长（秒）",settings.KeyHoldRange,.06m,.6m,2);
-            Info(page,"例如间隔10–15分钟、A/D按住1–2秒：每轮重新抽取间隔，到期等当前杆及拾取结束，先A后D，再跳两次；A、D及两次空格分别随机抽取按住时长。按键松开日志记录实测时长，提前中断可能短于设定。移动、转向及跑尸按键围绕导航计算值作小幅随机调整，保持到点反馈校正。");
+            Info(page,"例如间隔10–15分钟、A/D按住1–2秒：每轮重新抽取间隔，到期等当前杆及拾取结束，先A后D，按所设范围随机跳跃；A、D及每次空格分别随机抽取按住时长。按键松开日志记录实测时长，提前中断可能短于设定。移动、转向及跑尸按键围绕导航计算值作小幅随机调整，保持到点反馈校正。");
             Info(page,"默认关闭随机活动。A/D必须绑定左右平移；请在宽阔岸边测试，1–2秒会明显移动，左右独立抽时长不保证回到原位。完成后核对原钓点和面水方向。水中、下落、战斗、死亡、施法或状态未知时不发活动键，失焦释放并取消余下动作。插件0.5.20-fishing更新后需/reload。");
             page=Page(tabs,"恢复与重启");Check(page,"retry","异常暂停后自动重新开始钓鱼",settings.AutoRetry);Number(page,"retrySeconds","暂停后的重试间隔（秒）",1,3600,settings.RetrySeconds,0);
             Check(page,"returnFocus","失焦后无人操作达到上述秒数，自动切回游戏（需启用自动重试）",settings.ReturnFocusWhenIdle);
@@ -128,7 +129,7 @@ namespace WoWProbe
             settings.ClockExitEnabled=C("clockExit");settings.ClockExitFrom=exitFrom.Text.Trim();settings.ClockExitTo=exitTo.Text.Trim();
             settings.BagOpenSeconds=V("bagOpenSeconds");settings.DestroyWhenFull=C("destroyEnabled");settings.DestroyRightDrag=C("destroyRight");settings.DestroyItemName=destroyName.Text.Trim();settings.DestroyFreeSlots=(int)V("destroySlots");
             ApplyFlight();settings.AutoCorpse=C("corpse");settings.Mail.Enabled=C("mailEnabled");settings.Mail.Recipient=mailRecipient.Text;settings.Mail.Items=mailItems.Text;settings.Mail.InteractKey=mailKey.Text.Trim().ToUpperInvariant();
-            settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
+            settings.CatchMovementEnabled=C("catchMove");settings.MoveOnTimer=true;settings.TimerJumpMin=(int)V("jumpCountMin");settings.TimerJumpMax=(int)V("jumpCountMax");if(settings.TimerJumpMin>settings.TimerJumpMax)throw new FormatException("最少跳跃次数不能超过最多次数。");settings.MoveMinutes=Range("moveMin","moveMax");settings.MoveHoldRange=Range("moveHoldMin","moveHoldMax");settings.JumpHoldRange=Range("jumpHoldMin","jumpHoldMax");settings.KeyHoldRange=Range("tapMin","tapMax");
             settings.ClamKeyEnabled=C("clamEnabled");settings.ClamKey=clamKey.Text.Trim().ToUpperInvariant();settings.ClamDelay=Range("clamDelayMin","clamDelayMax");settings.ClamHold=Range("clamHoldMin","clamHoldMax");
             settings.TimedKeyEnabled=C("periodicKey");settings.TimedKey=(int)V("periodicKeyValue");settings.KeyMinutes=Range("keyMin","keyMax");
             var cal=settings.Fishing.Calibration;cal.AxisScale=V("axis");cal.TurnRadiansPerSecond=V("turn");cal.ForwardUnitsPerSecond=V("speed");cal.Confirmed=true;if(settings.Service.Vendor.Points.Count==0)settings.Service.Calibration=cal.Clone();settings.Service.Vendor.Enabled=C("vendor");settings.Service.Repair.Enabled=C("repair");settings.Service.Vendor.Name=npc.Text.Trim();settings.Service.Repair.Name=npc.Text.Trim();
@@ -213,7 +214,7 @@ namespace WoWProbe
             checks["clockExit"].Checked=settings.ClockExitEnabled;exitFrom.Text=settings.ClockExitFrom;exitTo.Text=settings.ClockExitTo;
             SetNumber("bagOpenSeconds",settings.BagOpenSeconds);checks["destroyEnabled"].Checked=settings.DestroyWhenFull;checks["destroyRight"].Checked=settings.DestroyRightDrag;destroyName.Text=settings.DestroyItemName;SetNumber("destroySlots",settings.DestroyFreeSlots);
             PopulateFlight();checks["corpse"].Checked=settings.AutoCorpse;checks["mailEnabled"].Checked=settings.Mail.Enabled;mailRecipient.Text=settings.Mail.Recipient;mailItems.Text=settings.Mail.Items;mailKey.Text=settings.Mail.InteractKey;
-            checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
+            checks["catchMove"].Checked=settings.CatchMovementEnabled;SetRange("move",settings.MoveMinutes);SetRange("moveHold",settings.MoveHoldRange);SetRange("jumpCount",new FishingRange(settings.TimerJumpMin,settings.TimerJumpMax));SetRange("jumpHold",settings.JumpHoldRange);SetRange("tap",settings.KeyHoldRange);
             checks["clamEnabled"].Checked=settings.ClamKeyEnabled;clamKey.Text=settings.ClamKey;SetRange("clamDelay",settings.ClamDelay);SetRange("clamHold",settings.ClamHold);
             checks["periodicKey"].Checked=settings.TimedKeyEnabled;SetNumber("periodicKeyValue",settings.TimedKey);SetRange("key",settings.KeyMinutes);
             checks["audio"].Checked=settings.UseAudio;checks["visual"].Checked=settings.UseVisual;checks["random"].Checked=settings.RandomSpots;checks["bags"].Checked=settings.PeekBags;checks["timed"].Checked=settings.TimedSessions;checks["chat"].Checked=settings.ChatAtLap;checks["whisper"].Checked=settings.WhisperReply;checks["vendor"].Checked=settings.Service.Vendor.Enabled;checks["repair"].Checked=settings.Service.Repair.Enabled;npc.Text=settings.Service.Vendor.Name;RefreshSummary();

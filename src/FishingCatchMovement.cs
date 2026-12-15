@@ -12,7 +12,11 @@ namespace WoWProbe
         public FishingCatchMovement(FishingClientSettings settings,Func<int,int> random=null,Func<long> clock=null){this.settings=settings.Clone();this.random=random??QuickRandom.Next;var timer=System.Diagnostics.Stopwatch.StartNew();this.clock=clock??(()=>timer.ElapsedMilliseconds);Draw();}
         void Draw(){Threshold=settings.MoveCatchMin+random(settings.MoveCatchMax-settings.MoveCatchMin+1);NextDue=checked(clock()+settings.MoveMinutes.DrawMilliseconds(60000,random));}
         public void ConfirmCatches(int count){if(count<0)throw new ArgumentOutOfRangeException("count");if(settings.CatchMovementEnabled)Progress=checked(Progress+count);}
-        public void Start(long now){if(!Due)throw new InvalidOperationException("尚未达到活动触发条件。");Active=true;phase=0;nextAt=now;LandingDeadline=now+5000;jumps=settings.MoveOnTimer?2:settings.MoveJumpMin+random(settings.MoveJumpMax-settings.MoveJumpMin+1);}
+        public void Start(long now){if(!Due)throw new InvalidOperationException("尚未达到活动触发条件。");Active=true;phase=0;nextAt=now;LandingDeadline=now+5000;
+            int min=settings.MoveOnTimer?settings.TimerJumpMin:settings.MoveJumpMin;
+            int max=settings.MoveOnTimer?settings.TimerJumpMax:settings.MoveJumpMax;
+            jumps=min==max?min:min+random(max-min+1);
+        }
         public ushort Key(long now){return !Active||now<nextAt?(ushort)0:phase==0?(ushort)65:phase==1?(ushort)68:phase<2+jumps?(ushort)32:(ushort)0;}
         public int Hold(ushort key){return checked((int)(key==32?settings.JumpHoldRange:settings.MoveHoldRange).DrawMilliseconds(1000,random));}
         public void Sent(long now){phase++;nextAt=now+(phase<=2?250:1400);LandingDeadline=now+5000;}

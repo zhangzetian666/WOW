@@ -13,6 +13,16 @@ class FishingUpgradeTests
         Test("elapsed time resumes across stop and saved reload without counting downtime",()=>{long now=0;string path=Path.GetTempFileName();File.Delete(path);try{var t=new FishingRunTime(path,()=>now);t.Start();now=1000;t.Save();now=2000;t.Stop();now=9000;Check(t.Milliseconds==2000);t.Start();now=10000;t.Stop();var loaded=new FishingRunTime(path,()=>now);Check(loaded.Milliseconds==3000&&!loaded.Counting&&loaded.Display=="00:00:03");}finally{File.Delete(path);}});
         Test("repeated start and checkpoints do not double count; clear waits for next start",()=>{long now=0;var t=new FishingRunTime(null,()=>now);t.Start();now=1000;t.Start();t.Save();now=3000;Check(t.Milliseconds==3000);t.Clear();now=4000;Check(t.Milliseconds==0&&!t.Counting);t.Start();now=5000;Check(t.Milliseconds==1000);});
         Test("invalid elapsed file is rejected without overwriting saved evidence",()=>{string path=Path.GetTempFileName();try{File.WriteAllText(path,"{\"Version\":1,\"ElapsedMilliseconds\":-10}");bool bad=false;try{new FishingRunTime(path,()=>0);}catch(FormatException){bad=true;}Check(bad&&File.ReadAllText(path).Contains("-10"));}finally{File.Delete(path);}});
+        Test("timer jumps draw inclusive counts once per activity",()=>{
+            long now=0;int choice=0;
+            var s=new FishingClientSettings{CatchMovementEnabled=true,TimerJumpMin=1,TimerJumpMax=3};
+            var c=new FishingCatchMovement(s,n=>n==3?choice:0,()=>now);
+            for(choice=0;choice<3;choice++){
+                now=c.NextDue;c.Start(now);Check(c.JumpCount==choice+1);
+                for(int i=0;i<choice+3;i++){Check(c.Key(now)==(i==0?65:i==1?68:32));c.Sent(now);now+=1500;}
+                Check(c.Finished(now)&&c.Key(now)==0);c.Complete();
+            }
+        });
         Test("timer movement ignores catches and draws a new deadline after the two jumps",()=>{long now=0;var s=new FishingClientSettings{CatchMovementEnabled=true};var c=new FishingCatchMovement(s,n=>0,()=>now);c.ConfirmCatches(10000);Check(!c.Due&&c.NextDue==600000);now=600000;Check(c.Due);c.Start(now);Check(c.JumpCount==2);Check(c.Key(now)==65);c.Sent(now+1000);Check(c.Key(now+1250)==68);c.Sent(now+2250);Check(c.Key(now+2500)==32);c.Sent(now+2600);Check(c.Key(now+4000)==32);c.Sent(now+4100);Check(c.Finished(now+5500));now+=5500;c.Complete();Check(c.NextDue==now+600000&&!c.Due);});
         Test("A D and both space presses draw separate durations in configured ranges",()=>{int i=0;var s=new FishingClientSettings();var c=new FishingCatchMovement(s,n=>(i++%2==0?0:n-1));int a=c.Hold(65),d=c.Hold(68),j1=c.Hold(32),j2=c.Hold(32);Check(a>=1000&&a<=2000&&d>=1000&&d<=2000&&a!=d&&j1>=80&&j2<=220&&j1!=j2);});
         Test("only digit one casting uses 120 to 350 ms",()=>{

@@ -119,7 +119,7 @@ namespace WoWProbe
                         if(catchMovement.Due&&!o.LootWindowOpen&&o.LootWindowKnown){
                             string blocked=FishingCatchMovement.BlockReason(o,environment,now-environmentAt);
                             if(blocked!=null){Report("本轮定时活动跳过："+blocked+"；继续钓鱼，重新抽取活动间隔。");catchMovement.Complete();}
-                            else{CancelSession("随机活动间隔已到，准备左右移动及两次跳跃。");catchMovement.Start(now);moveHadInput=false;log("活动开始：随机时间间隔已到，累计成功收获="+catchMovement.Progress+" 空格次数="+catchMovement.JumpCount+"；"+FishingDiagnosticJournal.Position(o.Farm));continue;}
+                            else{CancelSession("随机活动间隔已到，准备左右移动及跳跃。");catchMovement.Start(now);moveHadInput=false;log("活动开始：随机时间间隔已到，累计成功收获="+catchMovement.Progress+" 空格次数="+catchMovement.JumpCount+"；"+FishingDiagnosticJournal.Position(o.Farm));continue;}
                         }
                         if(settings.RandomSpots&&arrived>=0&&(stay.Due(now)||settings.ChangeAfterCatch&&seenSessionCatches>0))
                         {CancelSession("本钓点驻留结束，沿连线换点。");int previous=picker.Segment;point=picker.Next();stay.Select(settings.StayInterval());BeginTravel(o.Farm,previous);continue;}
