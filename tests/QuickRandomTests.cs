@@ -44,8 +44,24 @@ class QuickRandomTests
             }
             Check(p.Route.Fingerprint()==before);
         });
+        Test("shuffle bag issues every waypoint once per bag with no boundary repeat",()=>{
+            var bag=new QuickShuffleBag(1,4);var first=new List<int>();for(int i=0;i<4;i++)first.Add(bag.Next());
+            Check(first.OrderBy(x=>x).SequenceEqual(new[]{1,2,3,4}));
+            int refills=bag.Refills;var second=new List<int>();for(int i=0;i<4;i++)second.Add(bag.Next());
+            Check(bag.Refills==refills+1);Check(second.OrderBy(x=>x).SequenceEqual(new[]{1,2,3,4}));
+            Check(second[0]!=first[3]);
+            var permutations=new HashSet<string>();for(int b=0;b<40;b++){var s="";for(int i=0;i<4;i++)s+=bag.Next();permutations.Add(s);}
+            Check(permutations.Count>1);
+        });
+        Test("shuffle bag patrol targets are jittered inside the corridor and cover every waypoint per bag",()=>{
+            var p=Plan();var o=Observation();o.TargetExists=false;var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,3000,true);
+            o.Sequence++;f.Step(o,3000);var seen=new HashSet<int>();int refills=0;
+            for(int i=0;i<40&&refills<2;i++){Check(p.DistanceToRoute(f.TargetX,f.TargetY)<=p.CorridorWidth+1e-10);seen.Add(f.TargetIndex);o.X=f.TargetX;o.Y=f.TargetY;o.Sequence++;f.Step(o,3100+i*100);if(f.Laps>refills)refills=f.Laps;}
+            Check(refills>=2);
+            var bag=new QuickShuffleBag(1,3);var visited=new HashSet<int>();for(int i=0;i<3;i++)visited.Add(bag.Next());Check(visited.Count==3);
+        });
         Test("corpse variants retain recorded route identity and exact endpoints",()=>{var p=Plan();var r=QuickRouteVariants.Service(p,p.Vendor);r.RouteType="corpse_run";r.RouteId="recorded-ghost";foreach(var v in QuickRouteVariants.For(p,r,5))Check(v.RouteId=="recorded-ghost"&&!v.Loop&&v.Points[0].X==.5&&v.Points.Last().X==.55);});
-        Test("patrol switches only after completion and advances revision each lap",()=>{var p=Plan();var o=Observation();o.TargetExists=false;var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,3000,true);o.Sequence++;f.Step(o,3000);int previous=f.RouteRevision;for(int i=0;i<100;i++){var w=f.Plan.Route.Points[f.TargetIndex];o.X=w.X;o.Y=w.Y;o.Sequence++;var command=f.Step(o,3100+i*100);Check(command.Action!=QuickAction.Stop);Check(f.RouteRevision==previous+f.Laps);if(f.Laps>=4)break;}Check(f.Laps>=4);});
+        Test("patrol switches only after completion and advances revision each lap",()=>{var p=Plan();var o=Observation();o.TargetExists=false;var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,3000,true);o.Sequence++;f.Step(o,3000);int previous=f.RouteRevision;for(int i=0;i<100;i++){o.X=f.TargetX;o.Y=f.TargetY;o.Sequence++;var command=f.Step(o,3100+i*100);Check(command.Action!=QuickAction.Stop);Check(f.RouteRevision==previous+f.Laps);if(f.Laps>=4)break;}Check(f.Laps>=4);});
         Test("NPC outbound and return differ and checkpoints preserve both choices and next waypoint",()=>{var p=Plan();var o=new OperationObservation{Fresh=true,Farm=Observation()};var e=new QuickVendorEngine(p,o);Check(e.OutboundChoice!=e.ReturnChoice);Files(path=>{var cp=e.Checkpoint;Check(cp.ReturnVariant!=null);QuickVendorCheckpoint.Save(path,cp);var saved=QuickVendorCheckpoint.Load(path);var restored=new QuickVendorEngine(saved,o).Checkpoint;Check(restored.OutboundChoice==cp.OutboundChoice&&restored.ReturnChoice==cp.ReturnChoice&&restored.ReturnVariant.Fingerprint()==cp.ReturnVariant.Fingerprint()&&restored.Path.Fingerprint()==cp.Path.Fingerprint()&&restored.Next==cp.Next);});});
         Test("old NPC checkpoints do not rerandomize a pending path",()=>{var p=Plan();p.RandomRoutes=false;var o=new OperationObservation{Fresh=true,Farm=Observation()};var cp=new QuickVendorEngine(p,o).Checkpoint;cp.Plan.RandomRoutes=true;var restored=new QuickVendorEngine(cp,o).Checkpoint;Check(restored.ReturnVariant==null&&restored.Outbound.Fingerprint()==cp.Outbound.Fingerprint());});
         Test("new settings survive save clone and import without sharing arrays",()=>{Files(path=>{var p=Plan();QuickRoutePlan.Save(path,p);var q=QuickRoutePlan.Load(path);Check(q.RandomRoutes&&q.TimedBreaks&&q.SkillRows[2]=="32");q.SkillRows[0]="8";Check(p.SkillRows[0]=="23");});});

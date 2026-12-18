@@ -7,6 +7,7 @@ class QuickCorpseTests
     static void Test(string name,Action body){try{body();passed++;Console.WriteLine("PASS "+name);}catch(Exception ex){failed++;Console.WriteLine("FAIL "+name+": "+ex.Message);}}
     static int Main()
     {
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
         Test("remaining attackers interrupt even a new corpse immediately and no skin retry occurs in combat",()=>{var o=O();o.InCombat=true;var c=new QuickCorpse(7,true,o,0);for(int t=0;t<3000;t+=100){Check(c.Step(o,t,true).Action==QuickAction.None&&c.Interrupted&&!c.Done);}o.InCombat=false;c.Resume(o,3000);Check(c.Step(o,3499).Action==QuickAction.None);Check(c.Step(o,3500).Action==QuickAction.Loot);});
         Test("selected looted corpse skins with key seven without chat command",()=>{var o=O();var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==QuickAction.Loot);o.LootOpened=o.LootClosed=1;o.Lootable=false;var skin=c.Step(o,1200);Check(skin.Action==QuickAction.Skin&&skin.Key==55&&skin.SelectName==null&&QuickCombat.Matches(skin,o)&&!QuickCombat.MatchesChatCommand(skin,o));o.InCombat=true;Check(!QuickCombat.Matches(skin,o));});
         Test("combat immediately interrupts active looting or skinning even before attacker selection or health loss",()=>{for(int phase=0;phase<2;phase++){var o=O();if(phase==1)o.Lootable=false;var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));o.InCombat=true;Check(c.Step(o,501).Action==QuickAction.None&&c.Interrupted&&!c.Done);o.InCombat=false;c.Resume(o,600);Check(c.Step(o,1099).Action==QuickAction.None);Check(c.Step(o,1100).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));}});
@@ -28,6 +29,22 @@ class QuickCorpseTests
         Test("hotkey resume carries no name fallback and diagnoses the configured reselect key",()=>{var o=O();o.TargetExists=false;var c=new QuickCorpse(7,true,o,0,false,"wolf",true,true,"F6");c.Resume(o,100);var first=c.Step(o,600);Check(first.Action==QuickAction.CorpseSelect&&first.SelectName==null);var done=c.Step(o,3700);Check(c.Done&&done.Report&&done.Reason.Contains("F6")&&c.Loots==0&&c.Skins==0);});
         Test("missed corpse interaction retries at intervals and completes from real window counters",()=>{var o=O();var c=new QuickCorpse(7,false,o,0,false,"wolf",false,true);Check(c.Step(o,500).Action==QuickAction.Loot);Check(c.Step(o,1900).Action==QuickAction.None);Check(c.Step(o,2000).Action==QuickAction.Loot);o.LootOpened++;Check(c.Step(o,3500).Action==QuickAction.None);o.LootClosed++;c.Step(o,3700);Check(c.Done&&c.Loots==1);});
         Test("loot retries stay bounded and never act on a changed target open window or combat",()=>{for(int i=0;i<6;i++){var o=O();var c=new QuickCorpse(7,false,o,0);c.Step(o,500);if(i==0)o.TargetToken++;if(i==1)o.InCombat=true;if(i==2)o.LootOpened++;if(i==3)o.Casting=true;if(i==4)o.Lootable=false;if(i==5)o.LootEventsKnown=false;Check(c.Step(o,2000).Action!=QuickAction.Loot&&c.Loots==0);}var x=O();var retry=new QuickCorpse(7,false,x,0);Check(retry.Step(x,500).Action==QuickAction.Loot);Check(retry.Step(x,2000).Action==QuickAction.Loot);Check(retry.Step(x,3500).Action==QuickAction.Loot);Check(retry.Step(x,5000).Action==QuickAction.None);retry.Step(x,5500);Check(retry.Done&&retry.Loots==0);});
+        Test("loot settle delay and hold are randomized per corpse within bounded ranges",()=>{
+            QuickCorpse.SettleDelayOverride=-1;QuickCorpse.LootHoldOverride=-1;
+            try{
+                int minDelay=Int32.MaxValue,maxDelay=0,minHold=Int32.MaxValue,maxHold=0;bool sawVariation=false;int prior=-1;
+                for(int n=0;n<40;n++){
+                    var o=O();var c=new QuickCorpse(7,false,o,0);
+                    var loot=c.Step(o,1000);Check(loot.Action==QuickAction.Loot);
+                    Check(loot.Hold>=60&&loot.Hold<=120);minHold=Math.Min(minHold,loot.Hold);maxHold=Math.Max(maxHold,loot.Hold);
+                    var probe=O();var d=new QuickCorpse(7,false,probe,0);int at=-1;
+                    for(int t=500;t<=800;t+=5){var cmd=d.Step(probe,t);if(cmd.Action==QuickAction.Loot){at=t;break;}}
+                    Check(at>=500&&at<=780);minDelay=Math.Min(minDelay,at);maxDelay=Math.Max(maxDelay,at);
+                    if(prior>=0&&at!=prior)sawVariation=true;prior=at;
+                }
+                Check(sawVariation&&maxHold>minHold&&maxDelay>=minDelay);
+            }finally{QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;}
+        });
         Console.WriteLine("Quick corpse tests: "+passed+" passed, "+failed+" failed. Simulated observations only.");return failed==0?0:1;
     }
 }

@@ -13,6 +13,7 @@ class QuickCombatTests
     {return new QuickCombat(o,750,false,null,"4563","4563",80,0,false,null,ranged,true,state);}
     static int Main()
     {
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
         Test("ranged opening does not retarget merely because player combat flag precedes target aggro",()=>{
             var o=Observation();o.TargetVictimKnown=o.TargetCombatKnown=true;
             o.RangedActionsMask=8;o.ActionRangeKnownMask=o.ActionsInRangeMask=127;

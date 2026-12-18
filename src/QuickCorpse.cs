@@ -9,6 +9,10 @@ namespace WoWProbe
         readonly bool approach,interactSkin,hotkeysOnly;readonly string lastTargetKey;bool approached;
         long selectionAt;int selectionAttempts;
         long combatSince=-1,settledSince=-1;bool settled;int lastHealth;
+        readonly int settleDelayMs,lootHoldMs;
+        // Production picks a fresh bounded jitter per corpse. Tests can pin these to
+        // keep exact timing assertions deterministic.
+        internal static int SettleDelayOverride=-1,LootHoldOverride=-1;
         public bool Interrupted {get;private set;}
         public bool Done {get;private set;}
         public int Loots {get;private set;}public int Skins {get;private set;}
@@ -17,8 +21,10 @@ namespace WoWProbe
         public QuickCorpse(uint token,bool skinning,FarmObservation initial,long now,bool approach)
             :this(token,skinning,initial,now,approach,initial==null?"":initial.TargetName){}
         public QuickCorpse(uint token,bool skinning,FarmObservation initial,long now,bool approach,string targetName,bool interactSkin=false,bool hotkeysOnly=false,string lastTargetKey="F8")
-        {if(token==0||initial==null)throw new ArgumentException("A verified corpse identity is required.");this.token=token;this.skinning=skinning;this.approach=approach;this.targetName=targetName;this.interactSkin=interactSkin;this.hotkeysOnly=hotkeysOnly;this.lastTargetKey=lastTargetKey;started=now;settledSince=initial.InCombat?-1:now;lastHealth=initial.Health;opened=initial.LootOpened;closed=initial.LootClosed;}
+        {if(token==0||initial==null)throw new ArgumentException("A verified corpse identity is required.");this.token=token;this.skinning=skinning;this.approach=approach;this.targetName=targetName;this.interactSkin=interactSkin;this.hotkeysOnly=hotkeysOnly;this.lastTargetKey=lastTargetKey;started=now;settledSince=initial.InCombat?-1:now;lastHealth=initial.Health;opened=initial.LootOpened;closed=initial.LootClosed;
+         settleDelayMs=SettleDelayOverride>=0?SettleDelayOverride:QuickRandom.Between(500,780);lootHoldMs=LootHoldOverride>=0?LootHoldOverride:QuickRandom.Between(60,120);}
         QuickCommand C(QuickAction action,string reason,ushort key){return new QuickCommand{Action=action,Token=token,Reason=reason,Key=key,SelectName=action==QuickAction.CorpseSelect&&resumed&&!hotkeysOnly?targetName:null};}
+        QuickCommand LootCmd(string reason){var c=C(QuickAction.Loot,reason,70);c.Hold=lootHoldMs;return c;}
         bool resumed;
         public void Resume(FarmObservation o,long now)
         {Interrupted=false;resumed=true;started=now;combatSince=-1;settled=false;settledSince=o.InCombat?-1:now;lastHealth=o.Health;opened=o.LootOpened;closed=o.LootClosed;selected=lootIssued=skinIssued=skinSelected=approached=false;selectionAttempts=0;}
@@ -43,7 +49,7 @@ namespace WoWProbe
                 Interrupted=true;return C(QuickAction.None,"确认新攻击或持续战斗，暂存尸体，先处理攻击者。",0);
             }
             combatSince=-1;lastHealth=o.Health;
-            if(!settled){if(settledSince<0)settledSince=now;if(now-settledSince<500)return C(QuickAction.None,"已确认尸体，等待脱战稳定0.5秒后拾取。",0);settled=true;}
+            if(!settled){if(settledSince<0)settledSince=now;if(now-settledSince<settleDelayMs)return C(QuickAction.None,"已确认尸体，等待脱战稳定后拾取。",0);settled=true;}
             if(now<started||now-started>20000)return Finish("尸体处理超时，继续巡航；不计未确认的拾取/剥皮。");
             bool same=o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken==token&&!o.TargetIsPlayer&&o.TargetDeadKnown&&o.TargetDead;
             if(approach&&same&&!approached){approached=true;return C(QuickAction.CorpseApproach,"发现路边可拾取或剥皮尸体，先按F接近，不计为本轮击杀。",70);}
@@ -61,7 +67,7 @@ namespace WoWProbe
             {
                 if(now-lootAt>=5000)return Finish("拾取未确认，不执行剥皮；继续下一只。");
                 if(same&&o.LootEventsKnown&&o.LootOpened==opened&&!(o.LootKnown&&!o.Lootable)&&!o.Casting&&!o.Channeling&&lootAttempts<3&&now-lastLootInput>=1500)
-                {lootAttempts++;lastLootInput=now;return C(QuickAction.Loot,"尚未出现拾取窗口，对同一尸体再次按F（第"+lootAttempts+"次，最多3次）；仍以窗口事件确认。",70);}
+                {lootAttempts++;lastLootInput=now;return LootCmd("尚未出现拾取窗口，对同一尸体再次按F（第"+lootAttempts+"次，最多3次）；仍以窗口事件确认。");}
                 return C(QuickAction.None,"等待拾取窗口开启和关闭后再剥皮。",0);
             }
             if(!same)
@@ -86,7 +92,7 @@ namespace WoWProbe
                 skinIssued=true;skinAt=now;skinBase=o.SkinSuccess;failedBase=o.CastFailed;
                 return C(QuickAction.Skin,interactSkin?"同一尸体已拾取完且可剥皮，按F交互剥皮，等待成功事件。":"同一尸体已拾取完且可剥皮，直接按快捷键7剥皮，不输入聊天命令。",(ushort)(interactSkin?70:55));
             }
-            if(!lootIssued){lootIssued=true;lootAt=lastLootInput=now;lootAttempts=1;return C(QuickAction.Loot,"对同一已死亡怪物按F拾取，等待窗口事件确认。",70);}
+            if(!lootIssued){lootIssued=true;lootAt=lastLootInput=now;lootAttempts=1;return LootCmd("对同一已死亡怪物按F拾取，等待窗口事件确认。");}
             if(now-lootAt>=5000)return Finish("拾取未确认，不执行剥皮；继续下一只。");
             return C(QuickAction.None,"等待拾取窗口开启和关闭。",0);
         }

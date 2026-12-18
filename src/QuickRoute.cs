@@ -110,6 +110,24 @@ namespace WoWProbe
         public int ChosenRoute {get;private set;}public int RouteRevision {get;private set;}
         void ChooseRoute(){ChosenRoute=QuickRandom.Next(variants.Count);Plan.Route=variants[ChosenRoute].Clone();RouteRevision++;}
         public int TargetIndex {get;private set;}public int Laps {get;private set;}
+        // Shuffle-bag patrol: each recorded waypoint is visited exactly once per bag in a
+        // random permutation, and the navigation point is a bounded jitter around it.
+        readonly QuickShuffleBag waypointBag;
+        public double TargetX {get;private set;}
+        public double TargetY {get;private set;}
+        void SetTarget(int index)
+        {
+            TargetIndex=index;var w=Plan.Route.Points[index];
+            double radius=Plan.CorridorWidth*(.2+.5*QuickRandom.Fraction());
+            double angle=QuickRandom.Fraction()*Math.PI*2;
+            TargetX=Math.Max(0,Math.Min(1,w.X+Math.Cos(angle)*radius/Plan.Calibration.AxisScale));
+            TargetY=Math.Max(0,Math.Min(1,w.Y+Math.Sin(angle)*radius));
+        }
+        void AdvanceTarget()
+        {
+            int refills=waypointBag.Refills;int next=waypointBag.Next();SetTarget(next);
+            if(waypointBag.Refills>refills){Laps++;ChooseRoute();}
+        }
         public bool Returning {get;private set;}
         public bool Joining {get;private set;}
         public bool SearchingNearby {get;private set;}
@@ -121,6 +139,8 @@ namespace WoWProbe
         public QuickRouteFollower(QuickRoutePlan plan,FarmObservation start)
         {
             plan.Validate(true);Plan=plan.Clone();variants=QuickRouteVariants.For(plan,plan.Route,20);ChooseRoute();
+            // Interior waypoints are indices 1..Count-1 (the last equals the closed start).
+            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1);
             if(start==null||!start.Fresh||!start.KnownCore||start.ReadFailures!=0||!Plan.MapMatches(start))throw new InvalidOperationException("角色地图状态与路线不匹配。");
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
             if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;TargetIndex=1;Returning=true;return;}
@@ -135,6 +155,7 @@ namespace WoWProbe
             }
             int end;Plan.Project(start.X,start.Y,out returnX,out returnY,out end);
             TargetIndex=end;Returning=NavigationMath.Distance(start.X-returnX,start.Y-returnY,Plan.Calibration.AxisScale)>Tolerance;
+            SetTarget(TargetIndex);
         }
         double Tolerance {get{return Math.Min(.001,Plan.CorridorWidth/3);}}
         public bool OnRoute(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.Contains(o.X,o.Y);}
@@ -189,8 +210,8 @@ namespace WoWProbe
             if(escapePhase==1){escapePhase=2;escapeFacing=o.Facing;escapeDeadline=now+3000;var mouse=C(QuickAction.DetourTurn,"巡航脱困：按住鼠标右键换视角及角色方向。",(ushort)(escapeAttempts%2==1?39:37),0);mouse.MouseTurn=true;return mouse;}
             if(escapePhase==2){if(!MouseLookInput.TurnObserved(escapeFacing,o.Facing))return now<escapeDeadline?C(QuickAction.None,"等待确认实际转向后再试走。",0,0):C(QuickAction.Stop,"脱困没有观察到角色转向，停止检查右键控制。",0,0);escapePhase=0;progressAt=now;return C(QuickAction.DetourForward,"巡航脱困：已确认换方向，短距离试走后继续原路线。",QuickMovement.Forward,650);}
             if(now-progressAt>2500){if(++escapeAttempts>3)return C(QuickAction.Stop,"三次换向仍受阻，停止检查障碍或增加绕行路点。",0,0);escapePhase=1;progressAt=now;return C(QuickAction.BackOff,"前进无实际位移：先后退，再右键换方向绕开障碍。",83,250);}
-            double tx=Returning?returnX:Plan.Route.Points[TargetIndex].X,ty=Returning?returnY:Plan.Route.Points[TargetIndex].Y;
-            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Plan.Route.Points[TargetIndex].Tolerance;
+            double tx=Returning?returnX:TargetX,ty=Returning?returnY:TargetY;
+            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Math.Max(Plan.Route.Points[TargetIndex].Tolerance,.0004);
             if(NavigationMath.Distance(tx-o.X,ty-o.Y,Plan.Calibration.AxisScale)<=tolerance)
             {
                 progressAt=targetAt=now;escapeAttempts=0;
@@ -201,9 +222,9 @@ namespace WoWProbe
                     serviceReturn=null;JoinNearest(o);
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
-                if(Returning){Returning=Joining=false;defenseRadius=0;}
-                else {TargetIndex++;if(TargetIndex>=Plan.Route.Points.Count){TargetIndex=1;Laps++;ChooseRoute();}}
-                tx=Plan.Route.Points[TargetIndex].X;ty=Plan.Route.Points[TargetIndex].Y;
+                if(Returning){Returning=Joining=false;defenseRadius=0;SetTarget(TargetIndex);}
+                else AdvanceTarget();
+                tx=TargetX;ty=TargetY;
             }
             var calibration=Plan.Calibration;
             double bearing=Math.Atan2((tx-o.X)*calibration.AxisScale,-(ty-o.Y));

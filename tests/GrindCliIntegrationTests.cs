@@ -16,6 +16,7 @@ class GrindCliIntegrationTests
     {long now=0;var o=new FarmObservation{Fresh=true,KnownCore=true,MapId=42,MapMode=2,Zone="TEST"};var g=new GrindInputGuard(backend,()=>o,()=>now,ms=>{now+=ms;if(wait!=null)wait(ms);},new InputFailureLatch(),42,2,"TEST");typeof(GrindCli).GetField("input",Flags).SetValue(null,g);}
     static int Main()
     {
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
         Test("actual pet keyboard dispatch sends only E Q eight and never a movement tap",delegate{
             long now=0;var o=new FarmObservation{Fresh=true,KnownCore=true,MapId=42,MapMode=2,Zone="TEST",Health=100,CastingKnown=true,ChatOpenKnown=true,X=.3,Y=.4};
             var state=new QuickHunterState(()=>now);state.Pet.Configure(true,"Q");state.Pet.PlayerDied();var engine=new QuickCombat(o,750,false,null,"4","4",80,0,false,null,true,false,state);var b=new Backend();

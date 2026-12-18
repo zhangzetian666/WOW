@@ -7,8 +7,39 @@ namespace WoWProbe
     {
         static readonly Random random=new Random();
         public static int Next(int count){lock(random)return random.Next(count);}
+        public static int Between(int minInclusive,int maxInclusive){if(maxInclusive<minInclusive)throw new ArgumentException("Invalid random range.");if(maxInclusive==minInclusive)return minInclusive;lock(random)return random.Next(minInclusive,maxInclusive+1);}
+        public static double Fraction(){lock(random)return random.NextDouble();}
         public static int Except(int count,int previous){if(count<2)return 0;int n=Next(count-1);return n>=previous?n+1:n;}
         public static string Label(int index){return index==0?"原录制路线":"随机路线"+index;}
+    }
+
+    // Shuffle bag: every value in [first,last] is issued exactly once per bag in a
+    // random full permutation; the bag is reshuffled when exhausted. This guarantees
+    // no value repeats before all waypoints are visited, unlike a repeating A→B→C loop.
+    public sealed class QuickShuffleBag
+    {
+        readonly int first,last,size;
+        readonly List<int> bag=new List<int>();
+        int lastIssued=Int32.MinValue;
+        public int Refills{get;private set;}
+        public QuickShuffleBag(int firstInclusive,int lastInclusive)
+        {
+            if(lastInclusive<firstInclusive)throw new ArgumentException("洗牌袋区间无效。");
+            first=firstInclusive;last=lastInclusive;size=last-first+1;Refill();
+        }
+        void Refill()
+        {
+            Refills++;bag.Clear();
+            for(int i=first;i<=last;i++)bag.Add(i);
+            for(int i=bag.Count-1;i>0;i--){int j=QuickRandom.Next(i+1);int swap=bag[i];bag[i]=bag[j];bag[j]=swap;}
+            // Avoid issuing the same waypoint twice across a bag boundary.
+            if(bag.Count>1&&bag[bag.Count-1]==lastIssued){int j=QuickRandom.Next(bag.Count-1);int swap=bag[bag.Count-1];bag[bag.Count-1]=bag[j];bag[j]=swap;}
+        }
+        public int Next()
+        {
+            if(bag.Count==0)Refill();
+            int value=bag[bag.Count-1];bag.RemoveAt(bag.Count-1);lastIssued=value;return value;
+        }
     }
     public sealed class QuickSkillRows
     {
