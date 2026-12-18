@@ -25,29 +25,28 @@ namespace WoWProbe
     }
     public static class QuickRouteVariants
     {
-        // Keep every recorded corner and both endpoints. Only insert bounded nearby
-        // midpoints; this is geometric variation, not a map collision/pathfinding proof.
+        // Keep the recorded start and closing point. Each generated variant shuffles
+        // the interior waypoints and applies a small bounded offset around them.
         public static List<RouteDocument> Create(RouteDocument source,int count,double width,double scale,int seed)
         {
             source.Validate();if(count<0||count>20||!NavigationMath.InRange(width,.0001,.002)||scale<=0)throw new ArgumentException("Invalid route variation.");
             var result=new List<RouteDocument>{source.Clone()};
             for(int variant=1;variant<=count;variant++)
             {
-                var r=source.Clone();r.Name="随机路线"+variant;r.Points.Clear();r.Points.Add(source.Points[0].Clone());
-                var rng=new Random(unchecked(seed+variant*104729));int inserted=0,budget=5000-source.Points.Count;
-                for(int i=1;i<source.Points.Count;i++)
+                var r=source.Clone();r.Name="随机路线"+variant;
+                var rng=new Random(unchecked(seed+variant*104729));
+                var interior=new List<Waypoint>();
+                for(int i=1;i<source.Points.Count-1;i++)interior.Add(source.Points[i].Clone());
+                for(int i=interior.Count-1;i>0;i--){int j=rng.Next(i+1);var swap=interior[i];interior[i]=interior[j];interior[j]=swap;}
+                r.Points.Clear();r.Points.Add(source.Points[0].Clone());
+                for(int i=0;i<interior.Count;i++)
                 {
-                    var a=source.Points[i-1];var b=source.Points[i];double dx=(b.X-a.X)*scale,dy=b.Y-a.Y,length=Math.Sqrt(dx*dx+dy*dy);
-                    if(length>.0004&&inserted<budget)
-                    {
-                        double side=rng.Next(2)==0?-1:1,offset=Math.Min(width,length*.12)*(.35+.65*rng.NextDouble())*side;
-                        double t=.4+.2*rng.NextDouble(),x=a.X+(b.X-a.X)*t-dy/length*offset/scale,y=a.Y+(b.Y-a.Y)*t+dx/length*offset;
-                        x=Math.Max(0,Math.Min(1,x));y=Math.Max(0,Math.Min(1,y));
-                        r.Points.Add(new Waypoint{X=x,Y=y,Tolerance=Math.Min(.0002,Math.Min(a.Tolerance,b.Tolerance)),Action="wait"});inserted++;
-                    }
-                    r.Points.Add(b.Clone());
+                    var w=interior[i];double angle=rng.NextDouble()*Math.PI*2, distance=width*(.25+.75*rng.NextDouble());
+                    w.X=Math.Max(0,Math.Min(1,w.X+Math.Cos(angle)*distance/scale));
+                    w.Y=Math.Max(0,Math.Min(1,w.Y+Math.Sin(angle)*distance));
+                    w.Tolerance=Math.Min(.0002,w.Tolerance);w.Action="wait";r.Points.Add(w);
                 }
-                if(inserted==0)throw new InvalidOperationException("路线点过密或数量已满，无法生成不同路线；请先精简录点或关闭随机路线。");
+                r.Points.Add(source.Points[source.Points.Count-1].Clone());
                 r.Validate();result.Add(r);
             }
             return result;

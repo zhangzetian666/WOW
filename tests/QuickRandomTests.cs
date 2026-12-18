@@ -21,7 +21,29 @@ class QuickRandomTests
     {
         Test("five rows select nonempty entries and reject invalid configuration",()=>{var r=new QuickSkillRows(new[]{"23","","32"," ",null});for(int i=0;i<100;i++)Check(r.Choose()==0||r.Selected==2);bool bad=false;try{new QuickSkillRows(new string[5]);}catch(FormatException){bad=true;}Check(bad);});
         Test("each fight holds its chosen skill sequence and reports its row",()=>{for(int n=0;n<20;n++){var o=Observation();var e=new QuickCombat(o,100,false,null,"9","9",80,0,false,new[]{"23","","32","",""});string row=null;var keys=new List<ushort>();for(int t=0;t<5000&&keys.Count<6;t+=100){o.Sequence++;var c=e.Step(o,t);if(c.Reason.Contains("随机技能行")){Check(c.Report&&row==null);row=c.Reason.EndsWith("=23")?"23":"32";}if(c.Action==QuickAction.Skill){keys.Add(c.Key);o.CastSuccess++;}}Check(row!=null&&keys.Count==6);for(int i=0;i<keys.Count;i++)Check(keys[i]==row[i%2]);}});
-        Test("route families have exact counts, deterministic distinct paths, fixed corners and bounded deviations",()=>{var p=Plan();string before=p.Route.Fingerprint();foreach(int count in new[]{20,10,5}){var variants=QuickRouteVariants.For(p,p.Route,count);Check(variants.Count==count+1);var hashes=new HashSet<string>();for(int v=0;v<variants.Count;v++){var r=variants[v];Check(hashes.Add(r.Fingerprint()));Check(r.MapId==42&&r.Loop&&r.Points[0].X==r.Points.Last().X&&r.Points[0].Y==r.Points.Last().Y);foreach(var w in p.Route.Points)Check(r.Points.Any(a=>a.X==w.X&&a.Y==w.Y));foreach(var w in r.Points)Check(p.DistanceToRoute(w.X,w.Y)<=p.RouteVariation+1e-10);Check(r.Fingerprint()==QuickRouteVariants.For(p,p.Route,count)[v].Fingerprint());}}Check(p.Route.Fingerprint()==before);});
+        Test("route families have exact counts, shuffled interior targets, bounded nearby offsets and deterministic output",()=>
+        {
+            var p=Plan();string before=p.Route.Fingerprint();
+            foreach(int count in new[]{20,10,5})
+            {
+                var variants=QuickRouteVariants.For(p,p.Route,count);Check(variants.Count==count+1);var hashes=new HashSet<string>();
+                for(int v=0;v<variants.Count;v++)
+                {
+                    var r=variants[v];Check(hashes.Add(r.Fingerprint()));
+                    Check(r.MapId==42&&r.Loop&&r.Points[0].X==r.Points.Last().X&&r.Points[0].Y==r.Points.Last().Y);
+                    Check(r.Points.Count==p.Route.Points.Count);
+                    foreach(var w in r.Points.Skip(1).Take(r.Points.Count-2))Check(p.DistanceToRoute(w.X,w.Y)<=p.RouteVariation+1e-10);
+                    Check(r.Fingerprint()==QuickRouteVariants.For(p,p.Route,count)[v].Fingerprint());
+                }
+                if(variants.Count>2)
+                {
+                    var a=variants[1].Points.Skip(1).Take(variants[1].Points.Count-2).Select(w=>w.X+","+w.Y);
+                    var b=variants[2].Points.Skip(1).Take(variants[2].Points.Count-2).Select(w=>w.X+","+w.Y);
+                    Check(!a.SequenceEqual(b));
+                }
+            }
+            Check(p.Route.Fingerprint()==before);
+        });
         Test("corpse variants retain recorded route identity and exact endpoints",()=>{var p=Plan();var r=QuickRouteVariants.Service(p,p.Vendor);r.RouteType="corpse_run";r.RouteId="recorded-ghost";foreach(var v in QuickRouteVariants.For(p,r,5))Check(v.RouteId=="recorded-ghost"&&!v.Loop&&v.Points[0].X==.5&&v.Points.Last().X==.55);});
         Test("patrol switches only after completion and advances revision each lap",()=>{var p=Plan();var o=Observation();o.TargetExists=false;var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,3000,true);o.Sequence++;f.Step(o,3000);int previous=f.RouteRevision;for(int i=0;i<100;i++){var w=f.Plan.Route.Points[f.TargetIndex];o.X=w.X;o.Y=w.Y;o.Sequence++;var command=f.Step(o,3100+i*100);Check(command.Action!=QuickAction.Stop);Check(f.RouteRevision==previous+f.Laps);if(f.Laps>=4)break;}Check(f.Laps>=4);});
         Test("NPC outbound and return differ and checkpoints preserve both choices and next waypoint",()=>{var p=Plan();var o=new OperationObservation{Fresh=true,Farm=Observation()};var e=new QuickVendorEngine(p,o);Check(e.OutboundChoice!=e.ReturnChoice);Files(path=>{var cp=e.Checkpoint;Check(cp.ReturnVariant!=null);QuickVendorCheckpoint.Save(path,cp);var saved=QuickVendorCheckpoint.Load(path);var restored=new QuickVendorEngine(saved,o).Checkpoint;Check(restored.OutboundChoice==cp.OutboundChoice&&restored.ReturnChoice==cp.ReturnChoice&&restored.ReturnVariant.Fingerprint()==cp.ReturnVariant.Fingerprint()&&restored.Path.Fingerprint()==cp.Path.Fingerprint()&&restored.Next==cp.Next);});});
