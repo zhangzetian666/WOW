@@ -7,7 +7,7 @@ namespace WoWProbe
     public sealed class QuickCommand
     {
         public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
-        public bool HunterSkill,HunterDefense,HunterPetMelee;public int HealthAtIssue;
+        public bool HunterSkill,HunterDefense,HunterPetMelee,Riposte;public int HealthAtIssue;
         public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
         public QuickAction Action; public ushort Key; public uint Token;public HashSet<uint> IgnoredTargets; public string Reason,SelectName;public int Hold;public bool Report,MouseTurn,RouteMovement,PauseForward,CombatRecovery;public QuickRouteFollower RouteContext;
     }
@@ -33,6 +33,11 @@ namespace WoWProbe
         bool rangedMoving;long nextRangedReport;uint rangedTarget;
         int contactHealth=255;
         long lastDefenseScan=-10000;
+        bool riposteLatched,ripostePending;long riposteAt;uint riposteSuccess,riposteFailure;
+        public void RiposteInputCompleted(FarmObservation o,long now)
+        {riposteLatched=ripostePending=true;riposteAt=now;riposteSuccess=o.CastSuccess;riposteFailure=o.CastFailed;}
+        static bool RiposteReady(FarmObservation o)
+        {const int bit=128;return o!=null&&o.InCombat&&o.PowerType==3&&GrindRecoveryPolicy.CanAttack(o)&&o.CastingKnown&&!o.Casting&&!o.Channeling&&(o.KnownActionsMask&o.ReadyActionsMask&o.UsableActionsMask&bit)!=0&&(o.ActionRangeKnownMask&o.ActionsInRangeMask&bit)!=0;}
         readonly int restBelow;readonly ushort drinkKey;
         readonly bool permitFullBags;readonly bool attackHostile;
         readonly bool hunterMode;readonly QuickHunterState hunterState;
@@ -142,6 +147,13 @@ namespace WoWProbe
                 {hunterDefending=true;hunterRangeBlocked=false;hunterIndex=0;openingPending=false;sliceRecovery=0;nextSkill=now;nextFace=now+1500;escapePhase=0;escapeCombat=false;}
             }
             lastHealth=o.Health;
+            if(!RiposteReady(o))riposteLatched=false;
+            if(ripostePending)
+            {
+                // A priority cast must not count as completion of a pending opening/finisher.
+                if(o.CastEventsKnown&&(o.CastSuccess!=riposteSuccess||o.CastFailed!=riposteFailure)||now-riposteAt>=1500||!o.InCombat)
+                {if(openingPending)openingCast=o.CastSuccess;if(sliceRecovery!=0)sliceCast=o.CastSuccess;ripostePending=false;}
+            }
             bool petMelee=(hunterMode||rangedCombat)&&PetMeleeNeeded(o);
             if(petMelee!=hunterPetMelee)
             {hunterPetMelee=petMelee;hunterAnnounced=hunterIssued=hunterRangeBlocked=false;hunterIndex=0;nextSkill=nextFace=now;}
@@ -243,6 +255,12 @@ namespace WoWProbe
                 }
                 deadFrames=0;
                 if(!o.TargetCanAttack)return Stop("目标不再可攻击。");
+                if(sliceRecovery==2&&o.CastEventsKnown&&o.CastSuccess!=sliceCast){sliceRecovery=3;}
+                if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
+                if(openingPending&&o.CastEventsKnown&&o.CastSuccess!=openingCast){opening++;openingPending=false;}
+                if(!hunterMode&&!rangedCombat&&!ripostePending&&!riposteLatched&&RiposteReady(o))
+                {var riposte=Cmd(QuickAction.Defensive,"还击可用：优先按0，随后继续原技能循环。",48);riposte.Riposte=true;return riposte;}
+                if(ripostePending)return Cmd(QuickAction.None,"等待还击施放反馈，保留原技能循环位置。",0);
                 if(hunterMode||hunterPetMelee)return HunterCombat(o,now);
                 if(!rangedCombat&&o.InCombat&&o.PowerType==3&&o.Health<45&&now>=nextDefensive)
                 {nextDefensive=now+120000;return Cmd(QuickAction.Defensive,"血量低于45%，尝试9闪避；继续当前战斗。",57);}
@@ -294,9 +312,6 @@ namespace WoWProbe
                 {nextFace=rangedCombat&&!approach?long.MaxValue:now+1500;var face=Cmd(QuickAction.Face,rangedCombat?(approach?"远程目标尚未进入有效射程，尝试F交互并核对实际位移。":"远程：F校正朝向，停稳后执行可用技能。"):meleeConfirmed?"已接触目标，F校正近战朝向。":"F：与当前目标交互，核对实际朝向和接近情况。",0x46);face.MeleeConfirmed=meleeConfirmed;face.AllowApproach=approach;rangedMoving=approach;return face;}
                 if(approach&&(o.ActionRangeKnownMask&rangedBit)!=0)return Cmd(QuickAction.None,"继续接近远程目标，等待进入有效射程。",0);
                 if(o.MeleeEventsKnown&&o.MeleeHitToken==token&&o.MeleeHits!=meleeBaseline)meleeConfirmed=true;
-                if(sliceRecovery==2&&o.CastEventsKnown&&o.CastSuccess!=sliceCast){sliceRecovery=3;}
-                if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
-                if(openingPending&&o.CastEventsKnown&&o.CastSuccess!=openingCast){opening++;openingPending=false;}
                 if(!rangedCombat&&!meleeConfirmed&&(o.MeleeEventsKnown||!o.RangeKnown||!o.TargetInRange))return Cmd(QuickAction.None,"保持普通攻击并接近，等待本角色首次普攻击中当前怪物后开始技能。",0);
                 if(now>=nextSkill)
                 {
@@ -505,6 +520,7 @@ namespace WoWProbe
             if(c.Action==QuickAction.Turn)return !o.InCombat&&!CanAcquire(o,c.AttackHostile);
             if(c.Action==QuickAction.Food||c.Action==QuickAction.Drink)return !o.InCombat;
             if(!o.TargetExists||!o.TargetIdentityKnown||c.Token==0||o.TargetToken!=c.Token||o.TargetIsPlayer||!o.AttackabilityKnown||!o.TargetDeadKnown)return false;
+            if(c.Riposte)return c.InputStarted?o.InCombat&&!o.TargetDead&&o.TargetCanAttack:RiposteReady(o);
             if(c.Action==QuickAction.CorpseApproach)return o.TargetDead&&!o.InCombat&&(o.LootKnown&&o.Lootable||o.SkinKnown&&o.Skinnable);
             if(c.Action==QuickAction.BackOff||c.Action==QuickAction.DetourTurn||c.Action==QuickAction.DetourForward)return (c.CombatRecovery?o.InCombat:!o.InCombat)&&!o.TargetDead&&o.TargetCanAttack;
             if(c.Action==QuickAction.Skin)return o.TargetDead&&!o.InCombat&&o.SkinKnown&&o.Skinnable&&(c.Key==70?o.InteractBindingKnown&&o.InteractBindingCorrect:o.SkinBindingKnown&&o.SkinBindingCorrect);

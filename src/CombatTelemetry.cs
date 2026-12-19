@@ -62,7 +62,7 @@ namespace WoWProbe
         {
             if (bytes == null || bytes.Length != 128) throw Invalid("WC3 packet must contain exactly 128 bytes.");
             byte[] b=(byte[])bytes.Clone();
-            if(b[0]!=87 || b[1]!=67 || b[2]!=51 || b[3]<1||b[3]>7) throw Invalid("Unsupported WC3 signature or version.");
+            if(b[0]!=87 || b[1]!=67 || b[2]!=51 || b[3]<1||b[3]>8) throw Invalid("Unsupported WC3 signature or version.");
             int a=0,s=0;for(int i=0;i<126;i++){a=(a+b[i])%255;s=(s+a)%255;}
             if(b[126]!=a || b[127]!=s)throw Invalid("WC3 Fletcher16 checksum mismatch.");
             if(b[118]!=0&&b[118]!=1&&b[118]!=3)throw Invalid("Invalid stealth flags.");
@@ -71,7 +71,7 @@ namespace WoWProbe
             int hover=b[125]&3;
             if(hover==2||(b[125]&~(b[3]>=5?63:b[3]>=3?7:3))!=0||(b[125]&7)!=0&&(b[6]&1)==0)throw Invalid("WC3 target hover/range error needs readable target identity.");
             int pet=b[125]&56;if(pet!=0&&pet!=8&&pet!=24&&pet!=56&&!(b[3]>=6&&pet==40))throw Invalid("WC3 pet state flags disagree.");
-            int extraRangeMask=b[3]>=4?112:b[3]>=2?48:0;
+            int extraRangeMask=b[3]>=8?240:b[3]>=4?112:b[3]>=2?48:0;
             int rangeKnown=(b[121]&15)|(b[123]&extraRangeMask),inRange=(b[121]>>4)|(b[124]&extraRangeMask);
             if((inRange&~rangeKnown)!=0||((b[122]>>4)&~(b[122]&15))!=0||b[123]>(15|extraRangeMask)||b[124]>(15|extraRangeMask)||(b[123]&b[124]&15)!=0)throw Invalid("WC3 per-action range or repeat masks disagree.");
             if(b[109]>1||b[109]==0&&(U32(b,110)!=0||U32(b,114)!=0)||(U32(b,110)==0)!=(U32(b,114)==0))throw Invalid("WC3 melee evidence is inconsistent.");
@@ -96,7 +96,7 @@ namespace WoWProbe
             if((c&8)!=0 ? x==65535 || y==65535 : x!=65535 || y!=65535)throw Invalid("WC3 position capability disagrees with coordinates.");
             if((f&96)==96 || ((f&96)!=0)!=(end!=0))throw Invalid("WC3 cast end disagrees with cast/channel state.");
             int known=b[17],ready=b[18],usable=b[19];
-            if((known&~(b[3]>=4?127:15))!=0 || (ready&~known)!=0 || (usable&~known)!=0)throw Invalid("WC3 action masks disagree.");
+            if((known&~(b[3]>=8?255:b[3]>=4?127:15))!=0 || (ready&~known)!=0 || (usable&~known)!=0)throw Invalid("WC3 action masks disagree.");
             Match(c,128,known!=0,"action knowledge");
             uint opened=U32(b,24),closed=U32(b,28),success=U32(b,32),failed=U32(b,36),skin=U32(b,40);
             if((k&8)==0 && (opened!=0 || closed!=0))throw Invalid("Unknown WC3 loot counters must be zero.");

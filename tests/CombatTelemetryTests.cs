@@ -23,6 +23,11 @@ class CombatTelemetryTests
     static void Reject(Action<byte[]> change) { var b=Extra();change(b);Checksum(b);try{Decode(b);}catch(TargetInvocationException e){if(e.InnerException is FormatException)return;throw;}throw new Exception("Invalid WC3 packet accepted"); }
     static int Main(string[] args)
     {
+        Test("WC3 v8 riposte masks preserve readiness and reject old schema",delegate{
+            var b=Extra();b[3]=8;b[6]=128;b[17]=b[18]=b[19]=128;b[123]=b[124]=128;Checksum(b);
+            var p=Decode(b);Equal(Get(p,"KnownActionsMask"),128,"riposte known");Equal(Get(p,"ActionsInRangeMask"),128,"riposte range");
+            b[3]=7;Checksum(b);bool rejected=false;try{Decode(b);}catch(TargetInvocationException){rejected=true;}Assert(rejected,"old version must reject reserved bit");
+        });
         Test("WC3 v7 own pet victim survives decoding and legacy or contradictory flags are rejected",delegate{
             var b=Extra();b[3]=7;b[6]=1;U32(b,8,123);b[79]=208;Checksum(b);var o=Observe(ProbePacket.Decode(Core()),Decode(b),true);
             Equal(Get(o,"PetVictimSupported"),true,"new schema");Equal(Get(o,"TargetPetVictimKnown"),true,"pet identity known");Equal(Get(o,"TargetTargetsPet"),true,"own pet");Equal(Get(o,"TargetTargetsPlayer"),false,"not player");

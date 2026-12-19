@@ -921,6 +921,23 @@ test("only player swing damage against selected target becomes melee evidence",f
     eq(wp.meleeHits,1);eq(wp.meleeHitToken,wp.HashUTF8("Creature-1"))
     local p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[110],1);eq(dword(p,114),1)
 end)
+test("riposte key zero requires correct spell binding readiness and range",function()
+    local env=combatEnvironment();env.ActionButton10={action=10}
+    env.GetActionInfo=function(slot)if slot==10 then return "spell",999 end end
+    env.GetSpellInfo=function(id)return id==999 and "还击" or "其他" end
+    env.GetBindingKey=function(action)if action=="ACTIONBUTTON10" then return "0" end end
+    env.HasAction=function()return true end;env.GetActionCooldown=function()return 0,0,1 end
+    env.IsUsableAction=function()return true end;env.IsActionInRange=function()return 1 end
+    local wp=load(env);local p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[4],7);eq(has(p[18],128),false)
+    wp.Command("riposte on");p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[4],8)
+    eq(has(p[18],128),true);eq(has(p[19],128),true);eq(has(p[20],128),true);eq(has(p[125],128),true)
+    env.IsUsableAction=function()return false end;p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[20],128),false)
+    env.IsActionInRange=function()return 0 end;p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[125],128),false)
+    env.GetBindingKey=function()return "9" end;p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[18],128),false)
+    env.GetBindingKey=function()return "0" end;env.GetSpellInfo=function()return "其他技能" end
+    p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[18],128),false)
+    wp.Command("riposte off");p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[4],7)
+end)
 for _, t in ipairs(tests) do
     local ok, message = pcall(t[2])
     if ok then passed = passed + 1; print("PASS " .. t[1])

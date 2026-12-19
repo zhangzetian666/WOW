@@ -386,6 +386,27 @@ class QuickCombatTests
             var legacy=validPlan();legacy.SkillIntervalMs=750;legacy.SkillIntervalMaxMs=0;Check(legacy.SkillIntervalMaxEffective==750);
             legacy.SkillIntervalMaxMs=500;bool rejected=false;try{legacy.Validate(false);}catch(FormatException){rejected=true;}Check(rejected);
         });
+        Test("riposte preempts loop without advancing a pending opening and rechecks input",()=>{
+            var o=Observation();o.PowerType=3;o.InCombat=o.RangeKnown=o.TargetInRange=o.CastEventsKnown=true;
+            var e=new QuickCombat(o,750,false,null,"23","2");Step(e,o,0);Step(e,o,40);
+            Check(Step(e,o,100).Key==50);
+            o.KnownActionsMask=o.ReadyActionsMask=o.UsableActionsMask=o.ActionRangeKnownMask=o.ActionsInRangeMask=128;
+            var c=Step(e,o,150);Check(c.Riposte&&c.Key==48&&QuickCombat.Matches(c,o));
+            o.ReadyActionsMask=0;Check(!QuickCombat.Matches(c,o));o.ReadyActionsMask=128;
+            e.RiposteInputCompleted(o,150);Check(Step(e,o,200).Action==QuickAction.None);
+            o.CastSuccess++;Step(e,o,300);o.ReadyActionsMask=0;
+            Check(Step(e,o,850).Key==50); // Riposte success must not skip the pending 2.
+            o.CastSuccess++;Step(e,o,900);Step(e,o,1600);Check(Step(e,o,1700).Key==51);
+        });
+        Test("riposte requires readable usable in range rogue combat and excludes players",()=>{
+            for(int failure=0;failure<7;failure++){
+                var o=Observation();o.InCombat=true;o.PowerType=3;
+                o.KnownActionsMask=o.ReadyActionsMask=o.UsableActionsMask=o.ActionRangeKnownMask=o.ActionsInRangeMask=128;
+                if(failure==0)o.KnownActionsMask=0;if(failure==1)o.ReadyActionsMask=0;if(failure==2)o.UsableActionsMask=0;
+                if(failure==3)o.ActionsInRangeMask=0;if(failure==4)o.InCombat=false;if(failure==5)o.PowerType=0;if(failure==6)o.TargetIsPlayer=true;
+                var e=new QuickCombat(o,750);for(int t=0;t<500;t+=100)Check(!Step(e,o,t).Riposte);
+            }
+        });
         Console.WriteLine("Quick combat tests: "+passed+" passed, "+failed+" failed. Fake observations only.");return failed==0?0:1;
     }
 }

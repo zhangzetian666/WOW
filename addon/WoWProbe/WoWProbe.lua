@@ -520,8 +520,8 @@ function P.BuildCombatPacket(core)
     local function u32(offset,value) value=value or 0;u16(offset,value%65536);u16(offset+2,floor(value/65536)) end
     local function norm(offset,value) u16(offset,value and floor(value*65534+0.5)) end
     local function section(name,fn)
-        local ok,a,b,c=pcall(fn)
-        if ok then return a,b,c end
+        local ok,a,b,c,d=pcall(fn)
+        if ok then return a,b,c,d end
         invalid("combat."..name,a);return nil
     end
     core=core or P.BuildPacket()
@@ -529,7 +529,7 @@ function P.BuildCombatPacket(core)
     local caps,flags,extra=0,0,0
     local exists=has(core[126],8) and has(core[7],8)
     if not exists and P.portraitPanel then P.portraitPanel:Hide() end
-    put(0,87);put(1,67);put(2,51);put(3,7);u16(4,core[5]+core[6]*256)
+    put(0,87);put(1,67);put(2,51);put(3,P.riposteEnabled and 8 or 7);u16(4,core[5]+core[6]*256)
     put(16,P.rangeSlot);norm(12,nil);norm(14,nil)
     if exists then
         local guid,token=section("identity",function()
@@ -668,6 +668,26 @@ function P.BuildCombatPacket(core)
             if value~=nil then extraKnown=extraKnown+bit;if value then extraRange=extraRange+bit end end
         end
     end
+    -- WC3 v8: bit 128 is reserved for verified Riposte on main button 10/key 0.
+    -- Wrong spell, macro, binding or unknown API state must never enable priority input.
+    local rr,ru,rk,ri=section("riposte",function()
+        if not P.riposteEnabled then return nil end
+        local slot=actionSlot(10)
+        if not slot then return nil end
+        local ok,kind,id=call("GetActionInfo(10)",GetActionInfo,slot)
+        local keyOK,k1,k2=call("GetBindingKey(ACTIONBUTTON10)",GetBindingKey,"ACTIONBUTTON10")
+        if not ok or kind~="spell" or not keyOK or (k1~="0" and k2~="0") then return nil end
+        local nameFn=type(C_Spell)=="table" and C_Spell.GetSpellName or GetSpellInfo
+        local nameOK,name=call("Riposte name",nameFn,id)
+        if not nameOK or (name~="还击" and name~="Riposte" and name~="還擊") then return nil end
+        local r,u=actionState(slot)
+        if r==nil then return nil end
+        local rangeOK,value=call("IsActionInRange(10)",IsActionInRange,slot,"target")
+        local inRange,rangeKnown=strictBool(value,false)
+        return r,u,exists and rangeOK and rangeKnown,exists and rangeOK and rangeKnown and inRange
+    end)
+    if rr~=nil then known=known+128;if rr then ready=ready+128 end;if ru then usable=usable+128 end end
+    if rk then extraKnown=extraKnown+128;if ri then extraRange=extraRange+128 end end
     if known~=0 then caps=caps+128 end
     put(17,known);put(18,ready);put(19,usable)
     put(123,ranged+extraKnown);put(124,melee+extraRange)
@@ -936,13 +956,17 @@ local function printLine(text)
 end
 function P.ResetDiagnostics()
     local visible = type(WoWProbeDB) == "table" and WoWProbeDB.visible ~= false
-    WoWProbeDB = { schema = 1, addonVersion = "0.5.17", visible = visible, rangeSlot=P.rangeSlot, errors = {}, bindings = {}, capabilities = {} }
+    WoWProbeDB = { schema = 1, addonVersion = "0.5.18", visible = visible, rangeSlot=P.rangeSlot, errors = {}, bindings = {}, capabilities = {} }
     readClient(); captureBindings(); captureAPIs(); if P.panel then P.ScalePanel() end
 end
 function P.Command(command)
     local argument=string.match(command or "","^%s*%S+%s+(%S+)%s*$")
     command = string.lower(string.match(command or "", "^%s*(%S*)") or "")
-    if command == "hide" then
+    if command == "riposte" then
+        if argument~="on" and argument~="off" then printLine("Usage: /wowprobe riposte on|off");return end
+        P.riposteEnabled=argument=="on"
+        update();printLine(P.riposteEnabled and "Riposte telemetry enabled (WC3 v8)." or "Riposte telemetry disabled (WC3 v7 compatibility).")
+    elseif command == "hide" then
         WoWProbeDB.visible = false;if P.panel then P.panel:Hide() end;if P.combatPanel then P.combatPanel:Hide() end
         if P.portraitPanel then P.portraitPanel:Hide() end
         if P.operationsPanel then P.operationsPanel:Hide() end
@@ -1074,7 +1098,7 @@ function P.Initialize()
     WoWProbeDB = old; WoWProbeDB.visible = visible
     if integer(old.rangeSlot,4) and old.rangeSlot>=1 then P.rangeSlot=old.rangeSlot end
     WoWProbeDB.previousSession = previous
-    WoWProbeDB.schema, WoWProbeDB.addonVersion = 1, "0.5.17"
+    WoWProbeDB.schema, WoWProbeDB.addonVersion = 1, "0.5.18"
     WoWProbeDB.errors, WoWProbeDB.bindings, WoWProbeDB.capabilities = {}, {}, {}
     readClient(); captureBindings(); captureAPIs()
     local ok, reason = pcall(createPanel)
