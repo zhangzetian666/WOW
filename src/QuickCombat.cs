@@ -65,8 +65,8 @@ namespace WoWProbe
         readonly Stack<DeferredCorpse> deferredCorpses=new Stack<DeferredCorpse>();
         long last=-1, nextSkill, nextFace, nextScan, started, lootUntil;
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
-        long corpseBlockedUntil;bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
-        bool urgentDefenseScan;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
+        bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
+        bool urgentDefenseScan;long nextCorpseCancel;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
         long restStarted,nextRestReport,missingCombatTarget=-1,missingTarget=-1,nextDefensive;bool naturalRecovery;
         long foodProgressAt,drinkProgressAt;int restHealth,restPower,foodRetries,drinkRetries;
         double progressX,progressY; uint progressCasts; long progressAt;
@@ -163,7 +163,17 @@ namespace WoWProbe
             }
             if(!hunterMode&&!rangedCombat&&!vanishLatched&&o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3&&(route==null||route.Plan.UseRogueVanish))
             {vanishLatched=true;vanishFailedBase=o.CastFailed;vanishAt=now;vanishSafeAt=-1;return Cmd(QuickAction.Vanish,"血量低于15%，优先按6尝试消失。",54);}
-            if(urgentDefenseScan){urgentDefenseScan=false;if(o.InCombat)return Cmd(QuickAction.Scan,"剥皮中断后立即选择附近攻击者。",9);}
+            if(urgentDefenseScan)
+            {
+                if(o.InCombat&&(o.Casting||o.Channeling))
+                {
+                    if(now<nextCorpseCancel)return Cmd(QuickAction.None,"等待剥皮取消反馈，暂不切换目标。",0);
+                    nextCorpseCancel=now+300;
+                    return Cmd(QuickAction.InterruptSkin,"仍在剥皮读条，重试取消后再反击。",27);
+                }
+                urgentDefenseScan=false;
+                if(o.InCombat&&!CanAcquire(o,attackHostile))return Cmd(QuickAction.Scan,"剥皮已中断，选择附近攻击者。",9);
+            }
             bool lockedDead=token!=0&&(HasDeathEvidence(o,token)||o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken==token&&o.TargetDeadKnown&&o.TargetDead);
             if(o.InCombat&&token!=0&&!looted&&!lockedDead&&!o.TargetExists){if(route!=null)route.Interrupt(o);token=0;nextScan=Math.Min(nextScan,now);}
             if(o.InCombat&&(!hunterMode||hunterDefending)&&(!rangedCombat||rangedDefenseNeeded)&&!looted&&!lockedDead&&o.TargetExists&&o.TargetDeadKnown&&!o.TargetDead&&o.TargetVictimKnown&&!o.TargetTargetsPlayer&&!AttackingOwnPet(o))
@@ -201,7 +211,7 @@ namespace WoWProbe
                 return Cmd(QuickAction.HunterAspect,"猎人复活恢复满血：按8尝试雄鹰守护。",56);
             if(token==0&&!o.InCombat&&deferredCorpses.Count>0)
             {var pending=deferredCorpses.Pop();token=pending.Token;corpse=pending.Corpse;creditedLoots=pending.Loots;creditedSkins=pending.Skins;looted=true;corpse.Resume(o,now);return AdvanceCorpse(o,now);}
-            if(now>=corpseBlockedUntil&&token==0&&CanInspectCorpse(o)&&o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken!=0&&!o.TargetIsPlayer&&o.TargetDeadKnown&&o.TargetDead&&(o.LootKnown&&o.Lootable||skinning&&o.SkinKnown&&o.Skinnable)&&!inspectedCorpses.Contains(o.TargetToken)&&(route==null||route.TargetAllowed(o)))
+            if(token==0&&CanInspectCorpse(o)&&o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken!=0&&!o.TargetIsPlayer&&o.TargetDeadKnown&&o.TargetDead&&(o.LootKnown&&o.Lootable||skinning&&o.SkinKnown&&o.Skinnable)&&!inspectedCorpses.Contains(o.TargetToken)&&(route==null||route.TargetAllowed(o)))
             {if(route!=null)route.Interrupt(o);token=o.TargetToken;inspectedCorpses.Add(token);looted=true;started=now;corpse=new QuickCorpse(token,skinning,o,now,true,o.TargetName,route!=null&&route.Plan.SkinWithInteract,route!=null&&route.Plan.NoChatCombat,route==null?"F8":route.Plan.LastTargetKey);creditedLoots=creditedSkins=0;return AdvanceCorpse(o,now);}
             if(token!=0)
             {
@@ -444,13 +454,13 @@ namespace WoWProbe
         }
         QuickCommand AdvanceCorpse(FarmObservation o,long now)
         {
-            if(now<corpseBlockedUntil){inspectedCorpses.Add(token);token=0;corpse=null;looted=false;nextScan=now;return Cmd(QuickAction.None,"等待恢复条件满足，暂不执行尸体动作。",0);}
             var c=corpse.Step(o,now,deferredCorpses.Count>0);Loots+=corpse.Loots-creditedLoots;Skins+=corpse.Skins-creditedSkins;creditedLoots=corpse.Loots;creditedSkins=corpse.Skins;
             if(corpse.Interrupted)
             {
                 if(deferredCorpses.Count>=8)return Stop("待处理尸体超过8具，停止检查持续攻击来源。");
-                corpseBlockedUntil=now+60000;inspectedCorpses.Add(token);deferredCorpses.Clear();token=0;corpse=null;looted=false;nextScan=now;urgentDefenseScan=true;c.Report=true;
-                if(!(o.Casting||o.Channeling)){urgentDefenseScan=false;c.Action=QuickAction.Scan;c.Key=9;c.Reason="拾取剥皮受攻击，立即选择附近攻击者，脱战后恢复尸体处理。";}
+                deferredCorpses.Push(new DeferredCorpse{Token=token,Corpse=corpse,Loots=creditedLoots,Skins=creditedSkins});
+                token=0;corpse=null;looted=false;nextScan=now;urgentDefenseScan=true;nextCorpseCancel=now+300;c.Report=true;
+                if(!(o.Casting||o.Channeling)){urgentDefenseScan=false;c.Action=CanAcquire(o,attackHostile)?QuickAction.None:QuickAction.Scan;c.Key=(ushort)(c.Action==QuickAction.Scan?9:0);c.Reason="放弃本次拾取剥皮，优先处理攻击者；脱战后重新核验未完成尸体。";}
                 if(o.Casting||o.Channeling){c.Action=QuickAction.InterruptSkin;c.Key=27;c.Reason="剥皮期间受到攻击：取消本次施法，先处理攻击者。";}
             }
             else if(corpse.Done){inspectedCorpses.Add(token);token=0;corpse=null;nextScan=now;if(route!=null)route.BeginNearbySearch(o,now);}
