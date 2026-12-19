@@ -70,6 +70,19 @@ class QuickRandomTests
         Test("deadline defers for combat death and casts then records actual menu confirmation",()=>{var s=new QuickBreakSchedule();s.Activate(0);s.Tick(s.OnlineLimit);Check(s.Due&&!s.RequestLogout(true,false,false)&&!s.RequestLogout(false,true,false)&&!s.RequestLogout(false,false,true));Check(s.RequestLogout(false,false,false)&&s.OfflineUntil==0);s.ConfirmOffline(1000);Check(new[]{13,15,18}.Contains(s.OfflineMinutes)&&s.OfflineUntil==1000+s.OfflineMinutes*60000L);long elapsed=s.OnlineMilliseconds;s.Tick(99999999);Check(s.OnlineMilliseconds==elapsed);});
         Test("offline deadline and chosen duration survive restart",()=>Files(path=>{var s=new QuickBreakSchedule();s.OnlineMilliseconds=s.OnlineLimit;s.RequestLogout(false,false,false);s.ConfirmOffline(1000);s.Save(path,true);var q=QuickBreakSchedule.Load(path);Check(q.Phase=="Offline"&&q.OfflineUntil==s.OfflineUntil&&q.ExtraSeconds==s.ExtraSeconds&&q.OnlineMilliseconds==s.OnlineMilliseconds);}));
         Test("menu labels require exact unambiguous matches and independent screen context",()=>{var enter=new QuickScreenText{Text="进 入 魔 兽 世 界"};Check(QuickMenuText.Find(new[]{enter},true)==enter&&!QuickMenuText.HasContext(new[]{enter},true));Check(QuickMenuText.Find(new[]{enter,enter},true)==null);Check(QuickMenuText.Find(new[]{new QuickScreenText{Text="请点击进入游戏"}},true)==null);Check(QuickMenuText.HasContext(new[]{new QuickScreenText{Text="删除角色"}},true));Check(QuickMenuText.Find(new[]{new QuickScreenText{Text="返回角色选择"}},false)!=null);Check(!QuickMenuText.HasContext(new[]{new QuickScreenText{Text="登录"}},true));});
+        Test("interaction presses and loot-to-skin pause are bounded and randomized",()=>{
+            QuickTimings.PressOverride=-1;QuickTimings.LootToSkinOverride=-1;
+            try{
+                bool pressVar=false,skinVar=false;int p0=-1,s0=-1;
+                for(int i=0;i<200;i++){
+                    int press=QuickTimings.Press();Check(press>=60&&press<=120);if(p0>=0&&press!=p0)pressVar=true;p0=press;
+                    int skin=QuickTimings.LootToSkin();Check(skin>=500&&skin<=800);if(s0>=0&&skin!=s0)skinVar=true;s0=skin;
+                }
+                Check(pressVar&&skinVar);
+                QuickTimings.PressOverride=77;QuickTimings.LootToSkinOverride=650;
+                Check(QuickTimings.Press()==77&&QuickTimings.LootToSkin()==650);
+            }finally{QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;}
+        });
         Console.WriteLine("Random runtime tests: "+passed+" passed, "+failed+" failed. No game input.");return failed==0?0:1;
     }
 }

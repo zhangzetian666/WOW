@@ -13,7 +13,7 @@ class QuickCombatTests
     {return new QuickCombat(o,750,false,null,"4563","4563",80,0,false,null,ranged,true,state);}
     static int Main()
     {
-        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
         Test("ranged opening does not retarget merely because player combat flag precedes target aggro",()=>{
             var o=Observation();o.TargetVictimKnown=o.TargetCombatKnown=true;
             o.RangedActionsMask=8;o.ActionRangeKnownMask=o.ActionsInRangeMask=127;
@@ -357,6 +357,24 @@ class QuickCombatTests
         Test("successful combat casts prevent false obstruction detours",()=>{var o=Observation();o.InCombat=o.CastEventsKnown=true;var e=new QuickCombat(o,750);Step(e,o,0);for(long t=500;t<50000;t+=500){o.CastSuccess++;var c=Step(e,o,t);Check(c.Action!=QuickAction.BackOff&&c.Action!=QuickAction.DetourTurn&&c.Action!=QuickAction.Stop);}});
         Test("low rogue energy waits for skills instead of repeatedly turning around",()=>{var o=Observation();o.InCombat=o.CastEventsKnown=true;o.PowerType=3;o.Power=20;var e=new QuickCombat(o,750);Step(e,o,0);for(long t=500;t<=10000;t+=500){var c=Step(e,o,t);Check(c.Action!=QuickAction.BackOff&&c.Action!=QuickAction.DetourTurn&&c.Action!=QuickAction.Stop);}o.Power=60;Check(Step(e,o,10500).Action==QuickAction.BackOff);});
         Test("confirmed melee contact does not turn away while auto attacks wait between skills",()=>{foreach(bool readableSwings in new[]{true,false}){var o=Observation();o.CastEventsKnown=true;var e=new QuickCombat(o,750,false,null,"","2");Step(e,o,0);o.InCombat=true;if(readableSwings){o.MeleeEventsKnown=true;o.MeleeHitToken=123;o.MeleeHits=1;}else{o.TargetVictimKnown=o.TargetTargetsPlayer=true;o.Health=99;}Step(e,o,100);for(int t=4000;t<=20000;t+=1000){var c=Step(e,o,t);Check(c.Action!=QuickAction.BackOff&&c.Action!=QuickAction.DetourTurn&&c.Action!=QuickAction.DetourForward);}}});
+        Test("single interval stays fixed while an interval range draws inside bounds",()=>{
+            var o=Observation();
+            var fixedE=new QuickCombat(o,750);for(int i=0;i<40;i++)Check(fixedE.ProbeSkillInterval==750);
+            var ranged=new QuickCombat(o,800,false,null,"","2",80,0,false,null,false,false,null,1200);
+            bool sawLow=false,sawHigh=false;for(int i=0;i<200;i++){int v=ranged.ProbeSkillInterval;Check(v>=800&&v<=1200);if(v<900)sawLow=true;if(v>1100)sawHigh=true;}
+            Check(sawLow&&sawHigh);
+            bool rejected=false;try{new QuickCombat(o,1200,false,null,"","2",80,0,false,null,false,false,null,800);}catch(ArgumentOutOfRangeException){rejected=true;}Check(rejected);
+        });
+        Test("skill interval range persists and validates through the plan",()=>{
+            Func<QuickRoutePlan> validPlan=()=>{var r=new RouteDocument{RouteId="manual",Name="ABCDA",MapId=1432,MapMode=1,Zone="TEST",Loop=true};foreach(var pt in new[]{new[]{.5,.5},new[]{.56,.5},new[]{.56,.56},new[]{.5,.56},new[]{.5,.5}})r.Points.Add(new Waypoint{X=pt[0],Y=pt[1],Tolerance=.001});return new QuickRoutePlan{Route=r,Calibration=new NavigationCalibration{MapId=1432,MapMode=1,Zone="TEST",AxisScale=1.5,TurnRadiansPerSecond=5.85,Confirmed=true}};};
+            var p=validPlan();p.OpeningKeys="24";p.LoopKeys="2";p.SkillIntervalMs=800;p.SkillIntervalMaxMs=1200;
+            Check(p.SkillIntervalMaxEffective==1200);p.Validate(false);
+            string path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"wow-interval-"+Guid.NewGuid()+".json");
+            try{QuickRoutePlan.Save(path,p);var q=QuickRoutePlan.Load(path);Check(q.SkillIntervalMs==800&&q.SkillIntervalMaxMs==1200&&q.SkillIntervalMaxEffective==1200);}
+            finally{if(System.IO.File.Exists(path))System.IO.File.Delete(path);}
+            var legacy=validPlan();legacy.SkillIntervalMs=750;legacy.SkillIntervalMaxMs=0;Check(legacy.SkillIntervalMaxEffective==750);
+            legacy.SkillIntervalMaxMs=500;bool rejected=false;try{legacy.Validate(false);}catch(FormatException){rejected=true;}Check(rejected);
+        });
         Console.WriteLine("Quick combat tests: "+passed+" passed, "+failed+" failed. Fake observations only.");return failed==0?0:1;
     }
 }

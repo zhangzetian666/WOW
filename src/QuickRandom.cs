@@ -41,6 +41,15 @@ namespace WoWProbe
             int value=bag[bag.Count-1];bag.RemoveAt(bag.Count-1);lastIssued=value;return value;
         }
     }
+    // Bounded random timing for interaction presses and the loot→skin pause.
+    // Every draw is jittered per use; tests pin values via the overrides.
+    public static class QuickTimings
+    {
+        internal static int PressOverride=-1,LootToSkinOverride=-1;
+        public static int Press(){return PressOverride>=0?PressOverride:QuickRandom.Between(60,120);}
+        public static int LootToSkin(){return LootToSkinOverride>=0?LootToSkinOverride:QuickRandom.Between(500,800);}
+    }
+
     public sealed class QuickSkillRows
     {
         readonly string[] rows;readonly List<int> available=new List<int>();

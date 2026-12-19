@@ -18,7 +18,7 @@ class QuickRouteTests
     static void Target(FarmObservation o){o.TargetExists=o.TargetIdentityKnown=o.AttackabilityKnown=o.TargetCanAttack=o.TargetDeadKnown=true;o.TargetToken=8;o.TargetReaction=4;}
     static int Main()
     {
-        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
         Test("command pet revival needs only summon key while legacy defaults keep key mode",()=>{
             var p=Plan();Check(!p.RevivePetWithCommand);p.RevivePetAfterDeath=p.RevivePetWithCommand=true;p.RevivePetKey="";p.SummonPetKey="E";p.ValidateSkills();Check(p.Clone().RevivePetWithCommand);
             string file=Path.GetTempFileName();try{QuickRoutePlan.Save(file,p);var loaded=QuickRoutePlan.Load(file);Check(loaded.RevivePetWithCommand&&loaded.RevivePetKey==""&&loaded.SummonPetKey=="E");}finally{File.Delete(file);}

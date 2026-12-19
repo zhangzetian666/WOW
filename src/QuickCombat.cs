@@ -18,7 +18,11 @@ namespace WoWProbe
     {
         readonly uint map; readonly int mode; readonly string zone;
         readonly QuickRouteFollower route;
-        readonly double x,y; readonly int interval;
+        readonly double x,y; readonly int interval; readonly int intervalMax;
+        // Production draws each skill interval uniformly from [interval,intervalMax];
+        // single-value construction (all legacy tests) keeps the old fixed cadence.
+        int NextSkillInterval(){return intervalMax>interval?QuickRandom.Between(interval,intervalMax):interval;}
+        internal int ProbeSkillInterval{get{return NextSkillInterval();}}
         uint token,deathBase,lastKilled,creditBase,lockedName; int opening, sequence=-1, deadFrames, scans,corpseReselections,unconfirmedLosses;
         readonly Dictionary<uint,long> skippedTargets=new Dictionary<uint,long>();
         readonly HashSet<uint> inspectedCorpses=new HashSet<uint>();
@@ -77,10 +81,12 @@ namespace WoWProbe
         public QuickCombat(FarmObservation initial,int interval,bool skinning):this(initial,interval,skinning,null){}
         public QuickCombat(FarmObservation initial,int interval,bool skinning,QuickRouteFollower route)
             :this(initial,interval,skinning,route,"242223","2"){}
-        public QuickCombat(FarmObservation initial,int interval,bool skinning,QuickRouteFollower route,string openingKeys,string loopKeys,int restBelow=80,ushort drinkKey=0,bool permitFullBags=false,string[] skillRows=null,bool rangedCombat=false,bool hunterMode=false,QuickHunterState hunterState=null)
+        public QuickCombat(FarmObservation initial,int interval,bool skinning,QuickRouteFollower route,string openingKeys,string loopKeys,int restBelow=80,ushort drinkKey=0,bool permitFullBags=false,string[] skillRows=null,bool rangedCombat=false,bool hunterMode=false,QuickHunterState hunterState=null,int intervalMax=0)
         {
             if(initial==null||!initial.Fresh||!initial.KnownCore)throw new InvalidOperationException("需要连续有效的插件数据。");
             if(interval<100||interval>5000)throw new ArgumentOutOfRangeException("interval");
+            if(intervalMax<0||intervalMax>5000||intervalMax>0&&intervalMax<interval)throw new ArgumentOutOfRangeException("intervalMax");
+            this.intervalMax=intervalMax<=0?interval:intervalMax;
             this.skillRows=skillRows==null?null:new QuickSkillRows(skillRows);this.openingKeys=CleanKeys(openingKeys,true);this.loopKeys=CleanKeys(loopKeys,false);
             this.rangedCombat=rangedCombat;this.permitFullBags=permitFullBags;this.attackHostile=route!=null&&route.Plan.AttackHostile;
             this.hunterMode=hunterMode||route!=null&&route.Plan.HunterMode;this.hunterState=hunterState??new QuickHunterState();this.hunterState.Observe(initial);lastHealth=initial.Health;
@@ -284,7 +290,7 @@ namespace WoWProbe
                 if(!rangedCombat&&!meleeConfirmed&&(o.MeleeEventsKnown||!o.RangeKnown||!o.TargetInRange))return Cmd(QuickAction.None,"保持普通攻击并接近，等待本角色首次普攻击中当前怪物后开始技能。",0);
                 if(now>=nextSkill)
                 {
-                    nextSkill=now+interval;
+                    nextSkill=now+NextSkillInterval();
                     if(rangedCombat)
                     {
                         int attempts=openingKeys.Length+loopKeys.Length;
@@ -392,10 +398,10 @@ namespace WoWProbe
             if(approach)return Cmd(QuickAction.None,"等待进入当前猎人技能的射程。",0);
             if(now<nextSkill)return Cmd(QuickAction.None,"等待猎人技能间隔。",0);
             if((o.RepeatKnownMask&o.RepeatingMask&bit)!=0)
-            {if(HunterUsingMelee)hunterIndex++;else if(opening<openingKeys.Length)opening++;else loopIndex++;nextSkill=now+interval;return Cmd(QuickAction.None,"当前自动射击已开启，保留效果并继续下一按键。",0);}
+            {if(HunterUsingMelee)hunterIndex++;else if(opening<openingKeys.Length)opening++;else loopIndex++;nextSkill=now+NextSkillInterval();return Cmd(QuickAction.None,"当前自动射击已开启，保留效果并继续下一按键。",0);}
             if(!RangedKeyAllowed(key,o,true))
             {var wait=Cmd(QuickAction.None,"猎人技能"+digit+"冷却中或暂不可用：等待就绪，保留当前技能顺序。",0);if(now>=nextRangedReport){wait.Report=true;nextRangedReport=now+3000;}return wait;}
-            nextSkill=now+interval;var skill=Cmd(QuickAction.Skill,"猎人"+(HunterUsingMelee?"近战循环":"技能顺序")+"：按"+digit+"。",key);
+            nextSkill=now+NextSkillInterval();var skill=Cmd(QuickAction.Skill,"猎人"+(HunterUsingMelee?"近战循环":"技能顺序")+"：按"+digit+"。",key);
             skill.HunterSkill=true;skill.HunterDefense=HunterUsingMelee;skill.HunterPetMelee=hunterPetMelee&&!hunterDefending;skill.HealthAtIssue=o.Health;skill.CastFailuresKnown=o.CastEventsKnown;skill.CastFailuresAtIssue=o.CastFailed;return skill;
         }
         static int ActionBit(ushort key){return key>=49&&key<=55?1<<(key-49):0;}

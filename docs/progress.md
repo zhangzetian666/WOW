@@ -1,5 +1,13 @@
 # 项目执行记录
 
+## 2026-12-19 09:50 — 0.8.90 技能间隔可输入随机区间与多项交互时长随机化
+
+- 用户需求：技能实施间隔由固定值改为可输入时间段、区间内每次随机释放；剥皮按住、F8 选回尸体、开始攻击、停止攻击、拾取后进入剥皮五项由固定时长改为区间随机；回传源码。
+- 技能间隔：`QuickRoutePlan` 新增 `SkillIntervalMaxMs`（0=与下限相同，兼容旧配置），`SkillIntervalMaxEffective` 取有效上限；Clone/Save/Load 白名单/Validate 同步；UI 技能设置页把“技能间隔”拆为下限/上限两个输入框；`QuickCombat` 主构造新增 `intervalMax` 参数，`nextSkill=now+NextSkillInterval()` 每次从 `[min,max]` 抽取，单值构造（全部旧测试）保持固定；`GrindCli.RunQuick` 从 plan 取区间上限传给全部 QuickCombat 构造。
+- 交互时长：新增 `QuickTimings`（Press 60–120ms、LootToSkin 500–800ms，带测试 Override）。剥皮按住时长由 `QuickCorpse.SkinCmd` 设置随机 Hold；F8 选回、开始攻击、停止攻击的按键按住时长在 GrindCli 执行层改用 `QuickTimings.Press()`；拾取确认后进入剥皮的等待改用每具尸体抽取一次的 `lootToSkinDelayMs`。
+- 测试：新增技能间隔区间随机/单值固定/配置持久化、QuickTimings 区间与 Override、剥皮 Hold 随机等断言；各测试 Main 固定新钩子保证时序确定。QuickCheck 全绿（战斗 101/尸体 23/随机运行时 16/固定路线 41/NPC 22/服务路线 22/恢复 13/Grind 安全 26/CLI 12 项等）。
+- 版本升至 0.8.90，同步 README 与窗口标题。逻辑为开发侧验证，实机手感需现场确认。
+
 ## 2026-12-18 23:40 — quick-start 实机启动验收（部分完成，卡在角色未进入游戏）
 
 - 按用户要求用 quick-start 打开客户端做实机验收。首次启动时发现窗口标题显示旧版 0.8.88：根因为 `src/QuickGrindForm.cs:34` 窗口标题硬编码字符串停留在 0.8.88（上一轮只更新了 AssemblyInfo/README）。已改为 0.8.89，重跑 QuickCheck 全绿（战斗99/尸体22/恢复13/固定路线41/NPC22/服务路线22/Grind安全26/CLI12），重新构建并用哈希一致的新 exe 替换安装目录 exe。重启后窗口标题正确显示 0.8.89。

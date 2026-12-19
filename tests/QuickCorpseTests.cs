@@ -7,7 +7,7 @@ class QuickCorpseTests
     static void Test(string name,Action body){try{body();passed++;Console.WriteLine("PASS "+name);}catch(Exception ex){failed++;Console.WriteLine("FAIL "+name+": "+ex.Message);}}
     static int Main()
     {
-        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;
+        QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
         Test("remaining attackers interrupt even a new corpse immediately and no skin retry occurs in combat",()=>{var o=O();o.InCombat=true;var c=new QuickCorpse(7,true,o,0);for(int t=0;t<3000;t+=100){Check(c.Step(o,t,true).Action==QuickAction.None&&c.Interrupted&&!c.Done);}o.InCombat=false;c.Resume(o,3000);Check(c.Step(o,3499).Action==QuickAction.None);Check(c.Step(o,3500).Action==QuickAction.Loot);});
         Test("selected looted corpse skins with key seven without chat command",()=>{var o=O();var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==QuickAction.Loot);o.LootOpened=o.LootClosed=1;o.Lootable=false;var skin=c.Step(o,1200);Check(skin.Action==QuickAction.Skin&&skin.Key==55&&skin.SelectName==null&&QuickCombat.Matches(skin,o)&&!QuickCombat.MatchesChatCommand(skin,o));o.InCombat=true;Check(!QuickCombat.Matches(skin,o));});
         Test("combat immediately interrupts active looting or skinning even before attacker selection or health loss",()=>{for(int phase=0;phase<2;phase++){var o=O();if(phase==1)o.Lootable=false;var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));o.InCombat=true;Check(c.Step(o,501).Action==QuickAction.None&&c.Interrupted&&!c.Done);o.InCombat=false;c.Resume(o,600);Check(c.Step(o,1099).Action==QuickAction.None);Check(c.Step(o,1100).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));}});
@@ -44,6 +44,22 @@ class QuickCorpseTests
                 }
                 Check(sawVariation&&maxHold>minHold&&maxDelay>=minDelay);
             }finally{QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;}
+        });
+        Test("skin command carries a bounded randomized hold drawn from the timing source",()=>{
+            QuickTimings.PressOverride=-1;
+            try{
+                bool varied=false;int prior=-1;
+                for(int n=0;n<40;n++){
+                    var o=O();var c=new QuickCorpse(7,true,o,0);
+                    Check(c.Step(o,500).Action==QuickAction.Loot);
+                    o.LootOpened=o.LootClosed=1;o.Lootable=false;
+                    QuickCommand skin=null;
+                    for(int t=500;t<=1200;t+=10){var cmd=c.Step(o,t);if(cmd.Action==QuickAction.Skin){skin=cmd;break;}}
+                    Check(skin!=null&&skin.Hold>=60&&skin.Hold<=120);
+                    if(prior>=0&&skin.Hold!=prior)varied=true;prior=skin.Hold;
+                }
+                Check(varied);
+            }finally{QuickTimings.PressOverride=80;}
         });
         Console.WriteLine("Quick corpse tests: "+passed+" passed, "+failed+" failed. Simulated observations only.");return failed==0?0:1;
     }
