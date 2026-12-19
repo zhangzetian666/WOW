@@ -14,6 +14,7 @@ namespace WoWProbe
         readonly TextBox[] extraSkillRows=new[]{new TextBox{Width=160},new TextBox{Width=160},new TextBox{Width=160},new TextBox{Width=160}};
         readonly CheckBox randomRoutes=new CheckBox{Text="启用随机路线：巡航20条、NPC10条、跑尸5条变体",AutoSize=true,Checked=true};
         readonly CheckBox timedBreaks=new CheckBox{Text="定时下线休息：2小时加随机时长，休息13/15/18分钟后上线",AutoSize=true,Checked=true};
+        readonly CheckBox stayOffline=new CheckBox{Text="到点退出后保持离线（不自动重新上线）",AutoSize=true,Checked=true};
         readonly NumericUpDown routeVariation=N(.01m,.2m,.06m,2);int variationSeed=20261123;
         readonly ComboBox combatStyle=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=160};
         readonly CheckBox revivePet=new CheckBox{Text="宠物恢复：脱战复活宝宝等11秒；角色复活满血后固定E→Q→等11秒→8",AutoSize=true};

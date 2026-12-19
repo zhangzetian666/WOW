@@ -10,6 +10,7 @@ namespace WoWProbe
         public int[] ExtraPool;
         public int ExtraSeconds,OfflineMinutes;
         public string Phase="Online";
+        public bool StayOfflineAfterLogout=true;
         long last=-1,lastSave;bool active;
         public static long Now {get{return DateTime.UtcNow.Ticks/TimeSpan.TicksPerMillisecond;}}
         public static long ClockNow {get{return (long)(System.Diagnostics.Stopwatch.GetTimestamp()*1000.0/System.Diagnostics.Stopwatch.Frequency);}}

@@ -12,16 +12,14 @@ namespace WoWProbe
         public double CorridorWidth=.005;
         public double CombatRadius=.02;
         public string OpeningKeys="242223",LoopKeys="2";
-        public int SkillIntervalMs=750;public int SkillIntervalMaxMs=0;
-        // Effective upper bound: 0 means "same as lower bound" (legacy fixed interval).
-        internal int SkillIntervalMaxEffective{get{return SkillIntervalMaxMs<=0?SkillIntervalMs:SkillIntervalMaxMs;}}
-        public string[] SkillRows;public bool RandomRoutes,TimedBreaks;public double RouteVariation=.0006;public int RandomRouteSeed=20261123;
+        public int SkillIntervalMs=750;
+        public string[] SkillRows;public bool RandomRoutes,TimedBreaks;public bool StayOfflineAfterLogout=true;public double RouteVariation=.0006;public int RandomRouteSeed=20261123;
         public bool RevivePetAfterDeath;public bool RevivePetWithCommand;public string RevivePetKey="Q",SummonPetKey="E";
         public bool HunterMode;public bool UseRogueVanish=true;public bool RangedCombat;public bool AttackHostile;public bool NoChatCombat=true;public bool SkinWithInteract;public string StartAttackKey="1",LastTargetKey="F8",StopAttackKey="F9";
         public int RestBelowPercent=80;public string DrinkKey="";
         public QuickVendorSettings Vendor=new QuickVendorSettings();
         public QuickVendorSettings Repair=new QuickVendorSettings();
-        public void ValidateSkills(){if(RevivePetAfterDeath){if(!RevivePetWithCommand)QuickCombatHotkeys.Key(RevivePetKey,"复活宠物");QuickCombatHotkeys.Key(SummonPetKey,"召唤宠物");}if(SkillRows!=null)new QuickSkillRows(SkillRows);if(!NavigationMath.InRange(RouteVariation,.0001,.002))throw new FormatException("随机路线偏移须为0.01至0.20坐标点。");if(NoChatCombat){var a=QuickCombatHotkeys.Key(StartAttackKey,"开始攻击");var b=QuickCombatHotkeys.Key(LastTargetKey,"选上一个目标");var c=QuickCombatHotkeys.Key(StopAttackKey,"停止攻击");if(a==b||a==c||b==c)throw new FormatException("开始攻击、上一个目标和停止攻击快捷键不能相同。");}QuickCombat.CleanKeys(OpeningKeys,true);QuickCombat.CleanKeys(LoopKeys,false);QuickCombat.ConfiguredKey(DrinkKey);if(RestBelowPercent<30||RestBelowPercent>95)throw new FormatException("吃喝触发阈值须为30–95%。");if(SkillIntervalMs<100||SkillIntervalMs>5000)throw new FormatException("技能间隔下限须为0.10至5.00秒。");if(SkillIntervalMaxMs<0)throw new FormatException("技能间隔上限无效。");if(SkillIntervalMaxMs>0&&(SkillIntervalMaxMs<100||SkillIntervalMaxMs>5000))throw new FormatException("技能间隔上限须为0.10至5.00秒。");if(SkillIntervalMaxEffective<SkillIntervalMs)throw new FormatException("技能间隔上限不得小于下限。");}
+        public void ValidateSkills(){if(RevivePetAfterDeath){if(!RevivePetWithCommand)QuickCombatHotkeys.Key(RevivePetKey,"复活宠物");QuickCombatHotkeys.Key(SummonPetKey,"召唤宠物");}if(SkillRows!=null)new QuickSkillRows(SkillRows);if(!NavigationMath.InRange(RouteVariation,.0001,.002))throw new FormatException("随机路线偏移须为0.01至0.20坐标点。");if(NoChatCombat){var a=QuickCombatHotkeys.Key(StartAttackKey,"开始攻击");var b=QuickCombatHotkeys.Key(LastTargetKey,"选上一个目标");var c=QuickCombatHotkeys.Key(StopAttackKey,"停止攻击");if(a==b||a==c||b==c)throw new FormatException("开始攻击、上一个目标和停止攻击快捷键不能相同。");}QuickCombat.CleanKeys(OpeningKeys,true);QuickCombat.CleanKeys(LoopKeys,false);QuickCombat.ConfiguredKey(DrinkKey);if(RestBelowPercent<30||RestBelowPercent>95)throw new FormatException("吃喝触发阈值须为30–95%。");if(SkillIntervalMs<100||SkillIntervalMs>5000)throw new FormatException("技能间隔须为0.10至5.00秒。");}
         public void Validate(bool live)
         {
             if(SchemaVersion!=1||Route==null||Calibration==null)throw new FormatException("无效的巡航方案。");
@@ -40,7 +38,7 @@ namespace WoWProbe
             {if(i>0&&NavigationMath.Distance(Route.Points[i].X-Route.Points[i-1].X,Route.Points[i].Y-Route.Points[i-1].Y,Calibration.AxisScale)<1e-8)throw new FormatException("相邻路点不能重复。");if(Route.Points[i].Tolerance>CorridorWidth/2)throw new FormatException("路点到达误差须小于路线偏离范围的一半。");if(Route.Points[i].WaitMilliseconds!=0||Route.Points[i].Action=="interact")throw new FormatException("打怪巡航路点不支持等待或商人交互动作。");}
             if(live&&!Calibration.Confirmed)throw new InvalidOperationException("请先核对本机地图与移动参数。");
         }
-        public QuickRoutePlan Clone(){return new QuickRoutePlan{SkillRows=SkillRows==null?null:(string[])SkillRows.Clone(),RandomRoutes=RandomRoutes,TimedBreaks=TimedBreaks,RouteVariation=RouteVariation,RandomRouteSeed=RandomRouteSeed,SchemaVersion=SchemaVersion,HunterMode=HunterMode,RevivePetAfterDeath=RevivePetAfterDeath,RevivePetWithCommand=RevivePetWithCommand,RevivePetKey=RevivePetKey,SummonPetKey=SummonPetKey,UseRogueVanish=UseRogueVanish,RangedCombat=RangedCombat,AttackHostile=AttackHostile,NoChatCombat=NoChatCombat,SkinWithInteract=SkinWithInteract,StartAttackKey=StartAttackKey,LastTargetKey=LastTargetKey,StopAttackKey=StopAttackKey,Route=Route.Clone(),Calibration=Calibration.Clone(),CorridorWidth=CorridorWidth,CombatRadius=CombatRadius,OpeningKeys=OpeningKeys,LoopKeys=LoopKeys,SkillIntervalMs=SkillIntervalMs,SkillIntervalMaxMs=SkillIntervalMaxMs,RestBelowPercent=RestBelowPercent,DrinkKey=DrinkKey,Vendor=Vendor.Clone(),Repair=Repair.Clone()};}
+        public QuickRoutePlan Clone(){return new QuickRoutePlan{SkillRows=SkillRows==null?null:(string[])SkillRows.Clone(),RandomRoutes=RandomRoutes,TimedBreaks=TimedBreaks,StayOfflineAfterLogout=StayOfflineAfterLogout,RouteVariation=RouteVariation,RandomRouteSeed=RandomRouteSeed,SchemaVersion=SchemaVersion,HunterMode=HunterMode,RevivePetAfterDeath=RevivePetAfterDeath,RevivePetWithCommand=RevivePetWithCommand,RevivePetKey=RevivePetKey,SummonPetKey=SummonPetKey,UseRogueVanish=UseRogueVanish,RangedCombat=RangedCombat,AttackHostile=AttackHostile,NoChatCombat=NoChatCombat,SkinWithInteract=SkinWithInteract,StartAttackKey=StartAttackKey,LastTargetKey=LastTargetKey,StopAttackKey=StopAttackKey,Route=Route.Clone(),Calibration=Calibration.Clone(),CorridorWidth=CorridorWidth,CombatRadius=CombatRadius,OpeningKeys=OpeningKeys,LoopKeys=LoopKeys,SkillIntervalMs=SkillIntervalMs,RestBelowPercent=RestBelowPercent,DrinkKey=DrinkKey,Vendor=Vendor.Clone(),Repair=Repair.Clone()};}
         public bool MapMatches(FarmObservation o){return o!=null&&MapIdentity.Matches(o.MapId,o.MapMode,o.Zone,Route.MapId,Route.MapMode,Route.Zone);}
         public double DistanceToRoute(double x,double y)
         {double px,py;int end;Project(x,y,out px,out py,out end);return NavigationMath.Distance(x-px,y-py,Calibration.AxisScale);}
@@ -95,7 +93,7 @@ namespace WoWProbe
         }
         static QuickRoutePlan Load(string path,bool recording)
         {
-            var root=RouteJson.Object(RouteFiles.Load(path));RouteJson.Keys(root,"SchemaVersion,Route,Calibration,CorridorWidth,CombatRadius,OpeningKeys,LoopKeys,SkillIntervalMs,SkillIntervalMaxMs,RestBelowPercent,DrinkKey,Vendor,Repair,HunterMode,RevivePetAfterDeath,RevivePetWithCommand,RevivePetKey,SummonPetKey,UseRogueVanish,RangedCombat,AttackHostile,NoChatCombat,SkinWithInteract,StartAttackKey,LastTargetKey,StopAttackKey,SkillRows,RandomRoutes,TimedBreaks,RouteVariation,RandomRouteSeed","CombatRadius,OpeningKeys,LoopKeys,SkillIntervalMs,RestBelowPercent,DrinkKey,Vendor,Repair,HunterMode,RevivePetAfterDeath,RevivePetWithCommand,RevivePetKey,SummonPetKey,UseRogueVanish,RangedCombat,AttackHostile,NoChatCombat,SkinWithInteract,StartAttackKey,LastTargetKey,StopAttackKey,SkillRows,RandomRoutes,TimedBreaks,RouteVariation,RandomRouteSeed");
+            var root=RouteJson.Object(RouteFiles.Load(path));RouteJson.Keys(root,"SchemaVersion,Route,Calibration,CorridorWidth,CombatRadius,OpeningKeys,LoopKeys,SkillIntervalMs,RestBelowPercent,DrinkKey,Vendor,Repair,HunterMode,RevivePetAfterDeath,RevivePetWithCommand,RevivePetKey,SummonPetKey,UseRogueVanish,RangedCombat,AttackHostile,NoChatCombat,SkinWithInteract,StartAttackKey,LastTargetKey,StopAttackKey,SkillRows,RandomRoutes,TimedBreaks,StayOfflineAfterLogout,RouteVariation,RandomRouteSeed","CombatRadius,OpeningKeys,LoopKeys,SkillIntervalMs,RestBelowPercent,DrinkKey,Vendor,Repair,HunterMode,RevivePetAfterDeath,RevivePetWithCommand,RevivePetKey,SummonPetKey,UseRogueVanish,RangedCombat,AttackHostile,NoChatCombat,SkinWithInteract,StartAttackKey,LastTargetKey,StopAttackKey,SkillRows,RandomRoutes,TimedBreaks,StayOfflineAfterLogout,RouteVariation,RandomRouteSeed");
             foreach(string field in new[]{"Vendor","Repair"})if(root.ContainsKey(field)){var s=RouteJson.Object(root[field]);RouteJson.Keys(s,"Enabled,X,Y,Name,Points,RouteComplete","Points,RouteComplete");if(s.ContainsKey("Points")){var ps=s["Points"] as System.Collections.Generic.List<object>;if(ps==null)throw new FormatException("NPC路线列表无效。");foreach(var point in ps)RouteJson.Keys(RouteJson.Object(point),"X,Y,Tolerance,WaitMilliseconds,Action",null);}}
             var r=RouteJson.Object(root["Route"]);RouteJson.Keys(r,"SchemaVersion,RouteId,Name,RouteType,Zone,MapId,MapMode,AllowReverse,Loop,Points",null);
             var c=RouteJson.Object(root["Calibration"]);RouteJson.Keys(c,"AxisScale,FacingSign,FacingOffset,TurnRadiansPerSecond,ForwardUnitsPerSecond,Confirmed,MapId,MapMode,Zone",null);
@@ -112,24 +110,6 @@ namespace WoWProbe
         public int ChosenRoute {get;private set;}public int RouteRevision {get;private set;}
         void ChooseRoute(){ChosenRoute=QuickRandom.Next(variants.Count);Plan.Route=variants[ChosenRoute].Clone();RouteRevision++;}
         public int TargetIndex {get;private set;}public int Laps {get;private set;}
-        // Shuffle-bag patrol: each recorded waypoint is visited exactly once per bag in a
-        // random permutation, and the navigation point is a bounded jitter around it.
-        readonly QuickShuffleBag waypointBag;
-        public double TargetX {get;private set;}
-        public double TargetY {get;private set;}
-        void SetTarget(int index)
-        {
-            TargetIndex=index;var w=Plan.Route.Points[index];
-            double radius=Plan.CorridorWidth*(.2+.5*QuickRandom.Fraction());
-            double angle=QuickRandom.Fraction()*Math.PI*2;
-            TargetX=Math.Max(0,Math.Min(1,w.X+Math.Cos(angle)*radius/Plan.Calibration.AxisScale));
-            TargetY=Math.Max(0,Math.Min(1,w.Y+Math.Sin(angle)*radius));
-        }
-        void AdvanceTarget()
-        {
-            int refills=waypointBag.Refills;int next=waypointBag.Next();SetTarget(next);
-            if(waypointBag.Refills>refills){Laps++;ChooseRoute();}
-        }
         public bool Returning {get;private set;}
         public bool Joining {get;private set;}
         public bool SearchingNearby {get;private set;}
@@ -141,8 +121,6 @@ namespace WoWProbe
         public QuickRouteFollower(QuickRoutePlan plan,FarmObservation start)
         {
             plan.Validate(true);Plan=plan.Clone();variants=QuickRouteVariants.For(plan,plan.Route,20);ChooseRoute();
-            // Interior waypoints are indices 1..Count-1 (the last equals the closed start).
-            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1);
             if(start==null||!start.Fresh||!start.KnownCore||start.ReadFailures!=0||!Plan.MapMatches(start))throw new InvalidOperationException("角色地图状态与路线不匹配。");
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
             if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;TargetIndex=1;Returning=true;return;}
@@ -157,7 +135,6 @@ namespace WoWProbe
             }
             int end;Plan.Project(start.X,start.Y,out returnX,out returnY,out end);
             TargetIndex=end;Returning=NavigationMath.Distance(start.X-returnX,start.Y-returnY,Plan.Calibration.AxisScale)>Tolerance;
-            SetTarget(TargetIndex);
         }
         double Tolerance {get{return Math.Min(.001,Plan.CorridorWidth/3);}}
         public bool OnRoute(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.Contains(o.X,o.Y);}
@@ -212,8 +189,8 @@ namespace WoWProbe
             if(escapePhase==1){escapePhase=2;escapeFacing=o.Facing;escapeDeadline=now+3000;var mouse=C(QuickAction.DetourTurn,"巡航脱困：按住鼠标右键换视角及角色方向。",(ushort)(escapeAttempts%2==1?39:37),0);mouse.MouseTurn=true;return mouse;}
             if(escapePhase==2){if(!MouseLookInput.TurnObserved(escapeFacing,o.Facing))return now<escapeDeadline?C(QuickAction.None,"等待确认实际转向后再试走。",0,0):C(QuickAction.Stop,"脱困没有观察到角色转向，停止检查右键控制。",0,0);escapePhase=0;progressAt=now;return C(QuickAction.DetourForward,"巡航脱困：已确认换方向，短距离试走后继续原路线。",QuickMovement.Forward,650);}
             if(now-progressAt>2500){if(++escapeAttempts>3)return C(QuickAction.Stop,"三次换向仍受阻，停止检查障碍或增加绕行路点。",0,0);escapePhase=1;progressAt=now;return C(QuickAction.BackOff,"前进无实际位移：先后退，再右键换方向绕开障碍。",83,250);}
-            double tx=Returning?returnX:TargetX,ty=Returning?returnY:TargetY;
-            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Math.Max(Plan.Route.Points[TargetIndex].Tolerance,.0004);
+            double tx=Returning?returnX:Plan.Route.Points[TargetIndex].X,ty=Returning?returnY:Plan.Route.Points[TargetIndex].Y;
+            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Plan.Route.Points[TargetIndex].Tolerance;
             if(NavigationMath.Distance(tx-o.X,ty-o.Y,Plan.Calibration.AxisScale)<=tolerance)
             {
                 progressAt=targetAt=now;escapeAttempts=0;
@@ -224,9 +201,9 @@ namespace WoWProbe
                     serviceReturn=null;JoinNearest(o);
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
-                if(Returning){Returning=Joining=false;defenseRadius=0;SetTarget(TargetIndex);}
-                else AdvanceTarget();
-                tx=TargetX;ty=TargetY;
+                if(Returning){Returning=Joining=false;defenseRadius=0;}
+                else {TargetIndex++;if(TargetIndex>=Plan.Route.Points.Count){TargetIndex=1;Laps++;ChooseRoute();}}
+                tx=Plan.Route.Points[TargetIndex].X;ty=Plan.Route.Points[TargetIndex].Y;
             }
             var calibration=Plan.Calibration;
             double bearing=Math.Atan2((tx-o.X)*calibration.AxisScale,-(ty-o.Y));

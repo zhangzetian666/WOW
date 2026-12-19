@@ -49,7 +49,7 @@ namespace WoWProbe
                 {
                     var checkedLines=MenuRead(bounds,cancelled);var verified=QuickMenuText.HasContext(checkedLines,true)?QuickMenuText.Find(checkedLines,true):null;ensure();
                     if(verified==null||Math.Abs(verified.X-enter.X)>8||Math.Abs(verified.Y-enter.Y)>8){Thread.Sleep(300);continue;}
-                    if(schedule.Phase=="Logout"){schedule.ConfirmOffline(QuickBreakSchedule.Now);schedule.Save(path,true);report("已确认返回角色菜单，开始休息"+schedule.OfflineMinutes+"分钟。");continue;}
+                    if(schedule.Phase=="Logout"){schedule.ConfirmOffline(QuickBreakSchedule.Now);schedule.Save(path,true);report(schedule.StayOfflineAfterLogout?"已确认返回角色菜单，按设置保持离线，不自动重新上线。":"已确认返回角色菜单，开始休息"+schedule.OfflineMinutes+"分钟。");if(schedule.StayOfflineAfterLogout){while(!cancelled()){Thread.Sleep(1000);}return;}continue;}
                     if(now-lastEnter>=30000){schedule.Phase="Login";schedule.Save(path,true);key(13);lastEnter=now;report("休息结束，已确认进入游戏按钮，按回车并等待有效游戏状态。");}
                 }
                 else if(schedule.Phase=="Logout")
