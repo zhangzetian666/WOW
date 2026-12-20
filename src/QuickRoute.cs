@@ -125,7 +125,8 @@ namespace WoWProbe
         void ChooseRoute(){ChosenRoute=QuickRandom.Next(variants.Count);Plan.Route=variants[ChosenRoute].Clone();RouteRevision++;}
         public int TargetIndex {get;private set;}public int Laps {get;private set;}
         // Shuffle-bag patrol: each recorded waypoint is visited exactly once per bag in a
-        // random permutation, and the navigation point is a bounded jitter around it.
+        // random permutation, the last two visited waypoints are excluded from the next
+        // draws (including across a refill), and the navigation point is a bounded jitter around it.
         readonly QuickShuffleBag waypointBag;
         public double TargetX {get;private set;}
         public double TargetY {get;private set;}
@@ -154,7 +155,8 @@ namespace WoWProbe
         {
             plan.Validate(true);Plan=plan.Clone();variants=QuickRouteVariants.For(plan,plan.Route,20);ChooseRoute();
             // Interior waypoints are indices 1..Count-1 (the last equals the closed start).
-            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1);
+            // 最近走过的 2 个路点不参与随机挑选，避免在刚去过的点之间原地打转。
+            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1,2);
             if(start==null||!start.Fresh||!start.KnownCore||start.ReadFailures!=0||!Plan.MapMatches(start))throw new InvalidOperationException("角色地图状态与路线不匹配。");
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
             if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;TargetIndex=1;Returning=true;return;}
@@ -236,6 +238,7 @@ namespace WoWProbe
                     serviceReturn=null;JoinNearest(o);
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
+                waypointBag.NoteRecent(TargetIndex);
                 if(Returning){Returning=Joining=false;defenseRadius=0;SetTarget(TargetIndex);}
                 else AdvanceTarget();
                 tx=TargetX;ty=TargetY;

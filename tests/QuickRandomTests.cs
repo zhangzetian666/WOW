@@ -53,6 +53,19 @@ class QuickRandomTests
             var permutations=new HashSet<string>();for(int b=0;b<40;b++){var s="";for(int i=0;i<4;i++)s+=bag.Next();permutations.Add(s);}
             Check(permutations.Count>1);
         });
+        Test("shuffle bag keeps the last two walked waypoints out of the draw even across refills",()=>{
+            foreach(int size in new[]{3,4,6}){
+                var bag=new QuickShuffleBag(1,size,2);int last1=-1,last2=-1;
+                for(int round=0;round<80;round++){
+                    var seen=new HashSet<int>();
+                    for(int i=0;i<size;i++){
+                        int v=bag.Next();
+                        Check(v!=last1&&v!=last2);Check(seen.Add(v));
+                        last2=last1;last1=v;
+                    }
+                }
+            }
+        });
         Test("shuffle bag patrol targets are jittered inside the corridor and cover every waypoint per bag",()=>{
             var p=Plan();var o=Observation();o.TargetExists=false;var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,3000,true);
             o.Sequence++;f.Step(o,3000);var seen=new HashSet<int>();int refills=0;

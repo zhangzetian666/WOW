@@ -16,29 +16,53 @@ namespace WoWProbe
     // Shuffle bag: every value in [first,last] is issued exactly once per bag in a
     // random full permutation; the bag is reshuffled when exhausted. This guarantees
     // no value repeats before all waypoints are visited, unlike a repeating A→B→C loop.
+    // With recentExclusion the last N issued values are also kept out of the draw even
+    // after a refill, so a new lap cannot start on the waypoints just walked.
     public sealed class QuickShuffleBag
     {
-        readonly int first,last,size;
+        readonly int first,last,recentExclusion;
         readonly List<int> bag=new List<int>();
-        int lastIssued=Int32.MinValue;
+        readonly List<int> recent=new List<int>();
         public int Refills{get;private set;}
-        public QuickShuffleBag(int firstInclusive,int lastInclusive)
+        public QuickShuffleBag(int firstInclusive,int lastInclusive):this(firstInclusive,lastInclusive,2){}
+        public QuickShuffleBag(int firstInclusive,int lastInclusive,int recentExclusion)
         {
             if(lastInclusive<firstInclusive)throw new ArgumentException("洗牌袋区间无效。");
-            first=firstInclusive;last=lastInclusive;size=last-first+1;Refill();
+            if(recentExclusion<0)throw new ArgumentException("最近排除数量无效。");
+            first=firstInclusive;last=lastInclusive;this.recentExclusion=recentExclusion;Refill();
         }
         void Refill()
         {
             Refills++;bag.Clear();
             for(int i=first;i<=last;i++)bag.Add(i);
             for(int i=bag.Count-1;i>0;i--){int j=QuickRandom.Next(i+1);int swap=bag[i];bag[i]=bag[j];bag[j]=swap;}
-            // Avoid issuing the same waypoint twice across a bag boundary.
-            if(bag.Count>1&&bag[bag.Count-1]==lastIssued){int j=QuickRandom.Next(bag.Count-1);int swap=bag[bag.Count-1];bag[bag.Count-1]=bag[j];bag[j]=swap;}
+        }
+        int DrawIndex()
+        {
+            int top=bag.Count-1;
+            if(recentExclusion==0||!recent.Contains(bag[top]))return top;
+            // 末尾这张正是最近走过的路点：只在袋中未被排除的位置里随机换一张出来，
+            // 若袋里只剩被排除的点（路点数量不足以回避）才照常取出。
+            int allowed=0;for(int i=0;i<=top;i++)if(!recent.Contains(bag[i]))allowed++;
+            if(allowed==0)return top;
+            int pick=QuickRandom.Next(allowed);
+            for(int i=0;i<=top;i++)if(!recent.Contains(bag[i])){if(pick--==0){int swap=bag[top];bag[top]=bag[i];bag[i]=swap;break;}}
+            return top;
+        }
+        // 记录一个刚走过的路点（用于非洗牌抽取的目标，如起始投影点、返程归位点），
+        // 让它进入“最近排除”窗口，避免下一次随机又抽回刚去过的坐标。
+        public void NoteRecent(int value)
+        {
+            if(recentExclusion<=0)return;
+            recent.Remove(value);recent.Add(value);
+            while(recent.Count>recentExclusion)recent.RemoveAt(0);
         }
         public int Next()
         {
             if(bag.Count==0)Refill();
-            int value=bag[bag.Count-1];bag.RemoveAt(bag.Count-1);lastIssued=value;return value;
+            int index=DrawIndex();int value=bag[index];bag.RemoveAt(index);
+            NoteRecent(value);
+            return value;
         }
     }
     // Bounded random timing for interaction presses and the loot→skin pause.
