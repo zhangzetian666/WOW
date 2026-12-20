@@ -13,6 +13,7 @@ namespace WoWProbe
         // Configurable ranges drawn once per round (fishing-script design). Zero values keep the legacy schedule.
         public long OnlineMinMs,OnlineMaxMs,OfflineMinMs,OfflineMaxMs;
         public long RoundOnlineLimitMs;
+        public bool StayOfflineAfterLogout=true;
         long last=-1,lastSave;bool active;
         public static long Now {get{return DateTime.UtcNow.Ticks/TimeSpan.TicksPerMillisecond;}}
         public static long ClockNow {get{return (long)(System.Diagnostics.Stopwatch.GetTimestamp()*1000.0/System.Diagnostics.Stopwatch.Frequency);}}

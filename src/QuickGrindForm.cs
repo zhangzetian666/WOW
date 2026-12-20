@@ -54,7 +54,7 @@ namespace WoWProbe
         {
             if(worker!=null&&worker.IsAlive)return;
             resume.Cancel();resumeVendor=vendorFirst;resumeRepair=repairFirst;
-            QuickRoutePlan plan;try{if(vendorFirst)routeEditor.EnableAutoVendor();if(repairFirst)routeEditor.EnableAutoRepair();plan=routeEditor.ReadPlan(false);plan.Calibration.Confirmed=true;QuickRoutePlan.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-patrol.json"),plan);if(plan.TimedBreaks&&breakSchedule==null)breakSchedule=QuickBreakSchedule.Load(breakPath);}catch(Exception e){Append("未开始："+e.Message);return;}
+            QuickRoutePlan plan;try{if(vendorFirst)routeEditor.EnableAutoVendor();if(repairFirst)routeEditor.EnableAutoRepair();plan=routeEditor.ReadPlan(false);plan.Calibration.Confirmed=true;QuickRoutePlan.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-patrol.json"),plan);if(plan.TimedBreaks&&breakSchedule==null)breakSchedule=QuickBreakSchedule.Load(breakPath);if(breakSchedule!=null)breakSchedule.StayOfflineAfterLogout=plan.StayOfflineAfterLogout;}catch(Exception e){Append("未开始："+e.Message);return;}
             QuickClockExit exit=null;
             if(plan.ClockExitEnabled)
             {
