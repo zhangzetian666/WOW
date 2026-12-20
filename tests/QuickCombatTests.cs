@@ -278,6 +278,35 @@ class QuickCombatTests
         Test("failed vanish resumes configured skills immediately without six second attack pause",()=>{var o=Observation();o.PowerType=3;o.Power=100;o.InCombat=true;o.Health=14;o.CastEventsKnown=o.RangeKnown=o.TargetInRange=true;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Vanish);o.CastFailed++;bool skill=false;for(int t=100;t<=1500;t+=100){var c=Step(e,o,t);Check(c.Action!=QuickAction.Vanish&&c.Action!=QuickAction.Food);if(c.Action==QuickAction.Skill)skill=true;}Check(skill);});
         Test("vanish recovery never eats and remains stationary until full health then Q",()=>{var o=Observation();o.InCombat=true;o.PowerType=3;o.Health=14;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Vanish);o.InCombat=false;Check(Step(e,o,1000).Action==QuickAction.StealthHold);for(int t=2000;t<90000;t+=1000)Check(Step(e,o,t).Action==QuickAction.None);o.Health=100;var c=Step(e,o,90000);Check(c.Action==QuickAction.StealthExit&&c.Key==81);});
         Test("failed vanish does not spam key six or eat in combat and fifteen percent does not trigger",()=>{var o=Observation();o.InCombat=true;o.PowerType=3;o.Health=15;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action!=QuickAction.Vanish);o.Health=14;Check(Step(e,o,100).Action==QuickAction.Vanish);for(long t=200;t<12000;t+=200){var c=Step(e,o,t);Check(c.Action!=QuickAction.Vanish&&c.Action!=QuickAction.Food);}});
+        Test("moving full-health stealth presses Q to leave stealth and resumes when stealth clears",()=>{
+            var o=Observation();o.StealthKnown=o.Stealthed=true;
+            var e=new QuickCombat(o,750);
+            for(int t=0;t<=400;t+=100){o.X+=.0004;Check(Step(e,o,t).Action!=QuickAction.StealthExit);}
+            o.X+=.0004;var c=Step(e,o,500);Check(e.IsMoving&&c.Action==QuickAction.StealthExit&&c.Key==81);
+            for(int t=600;t<=3400;t+=100){o.X+=.0004;Check(Step(e,o,t).Action!=QuickAction.StealthExit);}
+            o.X+=.0004;Check(Step(e,o,3500).Action==QuickAction.StealthExit);
+            o.Stealthed=false;o.X+=.0004;Check(Step(e,o,3600).Action!=QuickAction.StealthExit);
+        });
+        Test("stationary or suppressed stealth never presses Q: idle, red gear, unknown stealth, combat or low health",()=>{
+            var still=Observation();still.StealthKnown=still.Stealthed=true;var idle=new QuickCombat(still,750);
+            for(int t=0;t<=6000;t+=200)Check(Step(idle,still,t).Action!=QuickAction.StealthExit);
+            foreach(int scenario in new[]{0,1,2,3})
+            {
+                var o=Observation();o.StealthKnown=o.Stealthed=true;
+                if(scenario==0){o.GearKnown=o.GearRed=true;o.Durability=0;}
+                if(scenario==1)o.StealthKnown=false;
+                if(scenario==2)o.InCombat=true;
+                if(scenario==3)o.Health=99;
+                var e=new QuickCombat(o,750);
+                for(int t=0;t<=6000;t+=100){o.X+=.0004;Check(Step(e,o,t).Action!=QuickAction.StealthExit);}
+            }
+        });
+        Test("idle stealth exit does not interfere with vanish or food stealth recovery",()=>{
+            var o=Observation();o.InCombat=true;o.PowerType=3;o.Health=14;o.StealthKnown=o.Stealthed=true;
+            var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Vanish);
+            o.InCombat=false;Check(Step(e,o,1000).Action==QuickAction.StealthHold);
+            o.Health=100;Check(Step(e,o,2000).Action==QuickAction.StealthExit);
+        });
         Test("rest preparation waits beyond delayed movement and rejects combat or frozen frames",()=>{var o=Observation();o.ChatOpenKnown=true;int elapsed=0;QuickRestPreparation.Wait(()=>o,ms=>{elapsed+=ms;o.Sequence++;if(elapsed<=500)o.X+=.0001;});Check(elapsed>=1500);foreach(bool combat in new[]{false,true}){elapsed=0;o=Observation();o.ChatOpenKnown=true;bool rejected=false;try{QuickRestPreparation.Wait(()=>o,ms=>{elapsed+=ms;if(combat){o.Sequence++;o.InCombat=true;}});}catch(InvalidOperationException){rejected=true;}Check(rejected);}});
         Test("food waits beyond ten seconds below full but ends immediately at full",()=>{
             var o=Observation();o.Health=50;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);

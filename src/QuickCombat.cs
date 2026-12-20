@@ -62,6 +62,7 @@ namespace WoWProbe
         public void RestInputCompleted(long now,bool ateFood=false){if(resting&&ateFood&&!foodStealth&&foodStealthAllowed)enterStealthPending=true;}
         public bool IsStealthRecovery {get{return foodStealth||vanishHolding;}}
         public bool IsResting {get{return resting;}}
+        public bool IsMoving {get{return moving;}}
         public bool HasActiveWork {get{return token!=0||resting||vanishHolding||HunterRecoveryPending;}}
         public static ushort ConfiguredKey(string text){string v=CleanKeys(text,true);if(v.Length>1)throw new FormatException("饮水键只能填一个按键，盗贼可留空。");return (ushort)(v.Length==0?0:v[0]=='='?187:v[0]=='-'?189:v[0]);}
         public static string CleanKeys(string keys,bool allowEmpty)
@@ -72,6 +73,11 @@ namespace WoWProbe
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
         bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
         bool urgentDefenseScan;long nextCorpseCancel;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
+        // 正常打怪循环中意外满血潜行的兜底：vanish/food 与兜底共用按Q冷却，
+        // 防止插件延迟反馈潜行解除时重复按Q反而重新潜行。
+        long lastStealthExitAt=-1;
+        // 行走/跑步判定：插件没有速度字段，用连续有效帧的位置位移推断；500ms窗口内位移超过0.0002视为移动中。
+        double moveAnchorX,moveAnchorY;long moveAnchorAt=-1;bool moving;
         long restStarted,nextRestReport,missingCombatTarget=-1,missingTarget=-1,nextDefensive;bool naturalRecovery;
         long foodProgressAt,drinkProgressAt;int restHealth,restPower,foodRetries,drinkRetries;
         double progressX,progressY; uint progressCasts; long progressAt;
@@ -101,6 +107,14 @@ namespace WoWProbe
         QuickCommand Cmd(QuickAction a,string r,ushort k)
         {return new QuickCommand{Report=skillRows!=null&&r.StartsWith("锁定怪物："),AttackHostile=attackHostile,Action=a,Reason=r,Key=k,Token=token,RouteContext=route,CombatRecovery=escapeCombat&&(a==QuickAction.BackOff||a==QuickAction.DetourTurn||a==QuickAction.DetourForward)};}
         QuickCommand Stop(string reason){stopped=true;return Cmd(QuickAction.Stop,reason,0);}
+        void TrackMovement(FarmObservation o,long now)
+        {
+            if(moveAnchorAt<0){moveAnchorX=o.X;moveAnchorY=o.Y;moveAnchorAt=now;moving=false;return;}
+            if(now-moveAnchorAt<500)return;
+            double dx=o.X-moveAnchorX,dy=o.Y-moveAnchorY;
+            moving=Math.Sqrt(dx*dx+dy*dy)>=0.0002;
+            moveAnchorX=o.X;moveAnchorY=o.Y;moveAnchorAt=now;
+        }
         public QuickCommand Step(FarmObservation o,long now)
         {
             if(stopped)return Cmd(QuickAction.Stop,"运行已停止。",0);
@@ -136,6 +150,7 @@ namespace WoWProbe
             if(resting&&o.FoodCount==0)naturalRecovery=true;
             if(resting&&o.Health<100&&!naturalRecovery&&!foodStealth&&!o.InCombat&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
             if(sequence==o.Sequence)return Cmd(QuickAction.None,"等待新一帧状态。",0);sequence=o.Sequence;
+            TrackMovement(o,now);
             // A ranged pull can set player combat before the mob acquires its victim.
             // Do not cancel that pull with Tab unless actual player damage calls for defense.
             if(!o.InCombat)rangedDefenseNeeded=false;
@@ -166,7 +181,7 @@ namespace WoWProbe
                     token=0;looted=false;corpse=null;resting=false;initialRest=true;
                     if(!vanishHolding){vanishHolding=true;return Cmd(QuickAction.StealthHold,"消失脱战后保持潜行，原地等待满血，不吃喝。",0);}
                     if(o.Health<100)return Cmd(QuickAction.None,"等待恢复条件满足，暂不执行尸体动作。",0);
-                    vanishAt=vanishSafeAt=-1;vanishHolding=false;return Cmd(QuickAction.StealthExit,"血量100%，按Q退出潜行继续打怪。",81);
+                    vanishAt=vanishSafeAt=-1;vanishHolding=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"血量100%，按Q退出潜行继续打怪。",81);
                 }
                 else if(vanishHolding){vanishHolding=false;vanishAt=vanishSafeAt=-1;}
                 else if(now-vanishAt<300&&(!o.CastEventsKnown||o.CastFailed==vanishFailedBase)){vanishSafeAt=-1;return Cmd(QuickAction.None,"短暂核验消失是否脱战，保留普通攻击。",0);}
@@ -202,7 +217,7 @@ namespace WoWProbe
                 if(resting&&o.InCombat){foodStealth=enterStealthPending=false;resting=false;initialRest=true;food=drink=false;if(o.Casting||o.Channeling)return Cmd(QuickAction.InterruptSkin,"吃喝期间受到攻击，停止恢复施法并优先反击。",27);}
                 if(resting)
                 {
-                    if(o.Health==100){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,"血量已满，结束吃喝，不等待蓝量，继续后续流程。",0);complete.Report=true;return complete;}
+                    if(o.Health==100){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,"血量已满，结束吃喝，不等待蓝量，继续后续流程。",0);complete.Report=true;return complete;}
                     if(enterStealthPending){enterStealthPending=false;foodStealth=true;return Cmd(QuickAction.StealthEnter,"进食后按Q潜行，保持恢复。",81);}
                     if(!naturalRecovery&&!foodStealth&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
                     if(o.Health>restHealth)foodProgressAt=now;restHealth=o.Health;
@@ -215,6 +230,17 @@ namespace WoWProbe
                     if(naturalRecovery&&now>=nextRestReport){waiting.Report=true;nextRestReport=now+30000;}return waiting;
                 }
                 initialRest=false;
+            }
+            // 正常循环打怪中的兜底：满血却意外处于潜行、且正在行走/跑步时按一次Q脱潜，继续打怪。
+            // 与消失脱战(vanishAt)、进食潜行(foodStealth)这两条脚本主动潜行恢复流程区分：
+            // 它们各自在前面处理并已返回；这里只处理非脚本主动、脱战、满血、正在移动、无零耐久红装的潜行。
+            // 修理行程中本引擎不会被调用，零耐久红装另行排除，避免干扰返修NPC流程。
+            if(moving&&o.StealthKnown&&o.Stealthed&&!o.InCombat&&o.Health==100&&!resting&&!foodStealth&&!vanishHolding&&vanishAt<0
+                &&!(o.GearKnown&&o.GearRed&&o.Durability==0)
+                &&(lastStealthExitAt<0||now-lastStealthExitAt>=3000))
+            {
+                lastStealthExitAt=now;
+                return Cmd(QuickAction.StealthExit,"满血且处于潜行状态并在行走或跑步中，按Q脱离潜行继续循环打怪。",81);
             }
             if(HunterUsingMelee&&(o.Casting||o.Channeling))return Cmd(QuickAction.InterruptSkin,"猎人近战：中断未完成远程读条，改为1、2循环。",27);
             if((o.Casting||o.Channeling)&&!(o.InCombat&&looted&&corpse!=null))return Cmd(QuickAction.None,"等待当前施法。",0);
