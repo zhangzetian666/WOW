@@ -108,7 +108,7 @@ namespace WoWProbe
             MouseLookInput.Run(dx,dy,ensure,held,()=>Native.SendMouseButton(true,false),()=>Native.SendMouseButton(true,true),Native.MoveMouseRelative,ms=>Pause(ms));
         }
 
-        internal static void RunQuick(int seconds, int interval, Func<bool> cancelled, Action<string> report,bool skinning=false,QuickRoutePlan plan=null,bool vendorFirst=false,bool repairFirst=false,QuickKillCounter killCounter=null,QuickBreakSchedule breakSchedule=null,QuickHunterState hunterState=null)
+        internal static void RunQuick(int seconds, int interval, Func<bool> cancelled, Action<string> report,bool skinning=false,QuickRoutePlan plan=null,bool vendorFirst=false,bool repairFirst=false,QuickKillCounter killCounter=null,QuickBreakSchedule breakSchedule=null,QuickHunterState hunterState=null,QuickClockExit clockExit=null)
         {
             if(hunterState==null)hunterState=new QuickHunterState();
             int intervalMax=plan==null?0:plan.SkillIntervalMaxEffective;
@@ -122,7 +122,7 @@ namespace WoWProbe
             bool obsoleteRepair=savedTrip!=null&&savedTrip.ObsoleteEmergencyRepair(plan,anchor);
             bool obsoleteSale=savedTrip!=null&&savedTrip.ObsoleteAutomaticSale(plan,anchor);
             if(obsoleteRepair||obsoleteSale){QuickVendorCheckpoint.Save(vendorCheckpointPath,null);savedTrip=null;}
-            if(savedTrip!=null){savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
+            if(savedTrip!=null){savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.OnlineHoursMin=plan.OnlineHoursMin;savedTrip.Plan.OnlineHoursMax=plan.OnlineHoursMax;savedTrip.Plan.OfflineHoursMin=plan.OfflineHoursMin;savedTrip.Plan.OfflineHoursMax=plan.OfflineHoursMax;savedTrip.Plan.ClockExitEnabled=plan.ClockExitEnabled;savedTrip.Plan.ClockExitFrom=plan.ClockExitFrom;savedTrip.Plan.ClockExitTo=plan.ClockExitTo;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
             bool skipUnavailableSkin=skinning&&(plan.SkinWithInteract?(!anchor.InteractBindingKnown||!anchor.InteractBindingCorrect):(!anchor.SkinBindingKnown||!anchor.SkinBindingCorrect));
             if(skipUnavailableSkin)skinning=false;
             var routeFollower=new QuickRouteFollower(plan,anchor);
@@ -150,7 +150,8 @@ namespace WoWProbe
                     if(obsoleteRepair)write("已取消过期零耐久修理行程：当前最低装备耐久="+(anchor.Durability/100.0).ToString("F2")+"%，无红装且背包未满；按当前巡航方案继续，位于NPC途中时沿录制路线返回。");
                     if(obsoleteSale)write("已取消过期包满售卖去程：当前背包未满且装备仍可用；已录NPC路线保留，使用当前巡航方案，位于NPC途中时沿录制路线返回。");
                     QuickRoutePlan.Save(prefix+"-patrol.json",plan);
-                    if(breakSchedule!=null)write(breakSchedule.Summary);
+                    if(breakSchedule!=null){breakSchedule.Configure(plan);write(breakSchedule.Summary);}
+                    if(clockExit!=null)write(clockExit.Summary);
                     if(plan.RandomRoutes){string variants=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"random-routes");QuickRouteVariants.Export(variants,"patrol",QuickRouteVariants.For(plan,plan.Route,20));if(plan.Vendor.RouteComplete)QuickRouteVariants.Export(variants,"npc",QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,plan.Vendor),10));}
                     if(plan.RevivePetAfterDeath&&!anchor.PetCallFeedbackSupported)throw new InvalidOperationException("召唤/复活宠物需要新版状态数据，请/reload加载0.5.16插件。");
                     if(plan.RevivePetAfterDeath)write("宠物恢复已启用：循环中宝宝死亡优先复活；角色复活后吃喝至满血，不等蓝，固定E→Q→等待11秒→8雄鹰守护，然后循环打怪；平时宝宝死亡先完成战斗，脱战复活后同样静候11秒。");
@@ -199,6 +200,7 @@ namespace WoWProbe
                     {
                         try
                         {
+                        if(clockExit!=null&&clockExit.Due(DateTime.Now)){searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);write("定时退出：到点，取消当前任务并释放按键，转入退出游戏流程。");RunClockExit(clockExit,()=>cancelled(),write);return;}
                         if(breakSchedule!=null){breakSchedule.Tick(QuickBreakSchedule.ClockNow);breakSchedule.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-session.json"));if(breakSchedule.Due&&!breakPendingLogged){write("本轮在线时长已到，等待当前战斗或跑尸完成后下线休息。");breakPendingLogged=true;}}
                         if(routeRevision!=routeFollower.RouteRevision){routeRevision=routeFollower.RouteRevision;write("巡航选择："+QuickRandom.Label(routeFollower.ChosenRoute)+"，已完成"+routeFollower.Laps+"圈。");}
                         if(recovery!=null&&clock.ElapsedMilliseconds<recoveryLoadingUntil)

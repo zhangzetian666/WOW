@@ -57,6 +57,16 @@ class QuickRouteUiTests
                 var grid=(DataGridView)typeof(QuickRouteEditor).GetField("grid",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(editor);
                 grid.Rows[1].Cells[1].Value="51.25";var plan=editor.ReadPlan(false);
                 if(plan.Route.Points.Count!=5||plan.Route.Points[1].X!=.5125||!plan.Route.Loop)throw new Exception("Manual percent coordinates did not round-trip.");
+                // Delete must work from a single selected cell, not only a fully selected row.
+                var delete=typeof(QuickRouteEditor).GetMethod("Delete",BindingFlags.Instance|BindingFlags.NonPublic);
+                grid.ClearSelection();grid.CurrentCell=grid.Rows[1].Cells[1];grid.Rows[1].Cells[1].Selected=true;delete.Invoke(editor,null);
+                if(editor.ReadPlan(false).Route.Points.Count!=4)throw new Exception("Delete ignored a selected cell.");
+                grid.ClearSelection();grid.CurrentCell=grid.Rows[0].Cells[0];grid.Rows[0].Cells[0].Selected=true;delete.Invoke(editor,null);
+                int remaining=0;foreach(DataGridViewRow row in grid.Rows)if(!row.IsNewRow)remaining++;
+                if(remaining!=3)throw new Exception("Delete did not remove the closing row.");
+                bool nothingSelected=false;try{grid.ClearSelection();delete.Invoke(editor,null);}catch(System.Reflection.TargetInvocationException){nothingSelected=true;}
+                if(!nothingSelected)throw new Exception("Delete without selection should refuse instead of silently doing nothing.");
+                editor.Bind(plan);grid=(DataGridView)typeof(QuickRouteEditor).GetField("grid",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(editor);
                 plan.SkillRows=new[]{"23","32","22","33","232"};plan.RangedCombat=true;plan.HunterMode=true;plan.RevivePetAfterDeath=true;plan.RevivePetKey="R";plan.RevivePetWithCommand=false;plan.SummonPetKey="E";plan.NoChatCombat=plan.SkinWithInteract=true;plan.RandomRoutes=plan.TimedBreaks=true;editor.Bind(plan);var newSettings=editor.ReadPlan(false);
                 if(newSettings.RevivePetWithCommand||!newSettings.RevivePetAfterDeath||newSettings.RevivePetKey!="R"||newSettings.SummonPetKey!="E"||!newSettings.HunterMode||!newSettings.NoChatCombat||!newSettings.SkinWithInteract)throw new Exception("No-chat and interaction skin settings did not round-trip through the UI.");
                 if(newSettings.SkillRows.Length!=5||newSettings.SkillRows[4]!="232"||!newSettings.RandomRoutes||!newSettings.TimedBreaks||!newSettings.RangedCombat)throw new Exception("Combat style, random rows and session settings did not round-trip through the UI.");

@@ -24,7 +24,50 @@ namespace WoWProbe
         }
         static FarmObservation SessionObservation()
         {try{if(!located&&!LocatePanels(null))return null;var o=Snapshot();return o!=null&&o.Fresh&&o.KnownCore&&o.ReadFailures==0?o:null;}catch{return null;}}
-        internal static void ResumeScheduledBreak(QuickBreakSchedule schedule,QuickRoutePlan plan,Func<bool> cancelled,Action<string> report,string path)
+
+        // Clock-range random exit: click "退出游戏" only after double-frame confirmation, then wait
+        // for the game process to end by itself. Never force-kill, never log back in.
+        internal static void RunClockExit(QuickClockExit exit,Func<bool> cancelled,Action<string> report)
+        {
+            var uiReport=report;report=message=>{File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-session.log"),DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+message+Environment.NewLine);uiReport(message);};
+            exit.Done=true; // exit flow has begun; the worker must not restart the game even if confirmation fails
+            var window=FindWowWindow();if(window==null){exit.Cancel();report("定时退出：未找到魔兽世界窗口，退出计划已取消。");return;}
+            Native.RequireInputIntegrity(window.ProcessId);
+            target=window;client=Native.ClientBounds(window);located=false;heartbeat=new Heartbeat();var bounds=client;var backend=new WindowsInputBackend(window,null);
+            Action abort=()=>{if(cancelled()||backend.IsEmergencyPressed())throw new InvalidOperationException("Emergency stop during scheduled exit.");if(Native.ClientBounds(window)!=bounds)throw new InvalidOperationException("Target window geometry changed during scheduled exit.");};
+            Func<bool> ready=()=>backend.IsTargetForeground()&&!backend.IsKeyAlreadyDown(16)&&!backend.IsKeyAlreadyDown(17)&&!backend.IsKeyAlreadyDown(18);
+            Action<ushort> key=k=>{abort();if(!ready()||backend.IsKeyAlreadyDown(k))throw new InvalidOperationException("等待用户松开按键并把游戏置于前台。");try{backend.KeyDown(k);Thread.Sleep(80);}finally{backend.KeyUp(k);}};
+            long started=QuickBreakSchedule.ClockNow,lastEscape=-60000,lastClick=-60000,lastNotice=0;bool clicked=false;
+            while(!cancelled()&&QuickBreakSchedule.ClockNow-started<90000)
+            {
+                if(backend.IsEmergencyPressed())throw new InvalidOperationException("Emergency stop during scheduled exit.");
+                if(FindWowWindow()==null){exit.Cancel();report("定时退出：游戏进程已自行结束，不自动上线。");return;}
+                abort();
+                // Focus loss or held modifiers defer input instead of aborting (fishing-script design).
+                if(!ready()){Thread.Sleep(300);continue;}
+                var lines=MenuRead(bounds,cancelled);abort();
+                var exitButton=QuickMenuText.FindExit(lines);
+                if(exitButton!=null)
+                {
+                    var checkedLines=MenuRead(bounds,cancelled);var verified=QuickMenuText.FindExit(checkedLines);abort();
+                    if(verified!=null&&Math.Abs(verified.X-exitButton.X)<8&&Math.Abs(verified.Y-exitButton.Y)<8&&QuickBreakSchedule.ClockNow-lastClick>30000)
+                    {
+                        if(!ready()){Thread.Sleep(300);continue;}
+                        var point=new Point(bounds.X+verified.X+verified.Width/2,bounds.Y+verified.Y+verified.Height/2);
+                        if(!bounds.Contains(point))throw new InvalidOperationException("退出游戏按钮超出游戏窗口。");
+                        if(backend.IsKeyAlreadyDown(1)||backend.IsKeyAlreadyDown(2))throw new InvalidOperationException("等待用户松开鼠标。");
+                        Native.MoveMouse(point);abort();try{Native.SendMouseButton(false,false);Thread.Sleep(80);}finally{Native.SendMouseButton(false,true);}
+                        lastClick=QuickBreakSchedule.ClockNow;clicked=true;report("定时退出：已确认“退出游戏”按钮并点击，等待游戏自行倒计时结束。");
+                    }
+                }
+                else if(!clicked&&QuickBreakSchedule.ClockNow-lastEscape>30000)
+                {key(27);lastEscape=QuickBreakSchedule.ClockNow;report("定时退出：打开ESC菜单，识别“退出游戏”按钮。");}
+                if(QuickBreakSchedule.ClockNow-lastNotice>30000){report(clicked?"定时退出：已点击退出，等待游戏进程结束；不自动上线。":"定时退出：等待可确认的退出按钮；失焦或修饰键按住时顺延。");lastNotice=QuickBreakSchedule.ClockNow;}
+                Thread.Sleep(500);
+            }
+            if(!cancelled())throw new InvalidOperationException("定时退出：90秒内未能确认退出游戏，已停止，不冒充退出成功。");
+        }
+        internal static void ResumeScheduledBreak(QuickBreakSchedule schedule,QuickRoutePlan plan,Func<bool> cancelled,Action<string> report,string path,QuickClockExit clockExit=null)
         {
             var uiReport=report;report=message=>{File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-session.log"),DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+message+Environment.NewLine);uiReport(message);};var window=FindWowWindow();if(window==null)throw new InvalidOperationException("定时休息等待魔兽世界窗口。");Native.RequireInputIntegrity(window.ProcessId);
             target=window;client=Native.ClientBounds(window);located=false;heartbeat=new Heartbeat();var bounds=client;var backend=new WindowsInputBackend(window,null);
@@ -35,6 +78,8 @@ namespace WoWProbe
             {
                 long now=QuickBreakSchedule.Now;
                 if(backend.IsEmergencyPressed())throw new InvalidOperationException("Emergency stop during scheduled break.");
+                // Scheduled exit also applies while waiting offline / during logout (fishing-script design).
+                if(clockExit!=null&&clockExit.Due(DateTime.Now)){RunClockExit(clockExit,cancelled,report);return;}
                 // Offline time may pass while another app is foreground; input is only
                 // allowed after the bound game window is foreground again.
                 if(schedule.Phase=="Offline"&&now<schedule.OfflineUntil)
