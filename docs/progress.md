@@ -6,7 +6,8 @@
 - 真正原因：`RouteJson.Keys` 把 0.8.93 新增字段（`SkillIntervalMaxMs`/`OnlineHours*`/`OfflineHours*`/`ClockExit*`/`StayOfflineAfterLogout`）列入必填白名单但没列入可选白名单，导致旧配置缺字段时 `Load` 抛 `Missing JSON field`，界面显示“方案未载入”，设置实际用不了。
 - 修复：把这些新字段加入 `Load` 的可选字段列表，旧配置缺字段时用类默认值；新增回归测试覆盖“0.8.92 配置缺全部新字段仍能加载并保留原设置、再保存可回读”。QuickCheck 全绿。
 - 配置迁移：用修复后的 `QuickRoutePlan.Load`/`Save` 读取部署配置并重新落盘，补齐 8 个新字段默认值；原有字段（9 个巡航点、技能间隔 1100–1250ms、按键 `2425022324`/`2`、休息开关等）逐一对比全部原样保留。配置哈希由 `b09c64a6…` 变为 `eb1fb567…`。
-- 备份：配置备份到 `备份/config-before-import-20261220-101422`；旧 exe 备份到 `备份/exe-before-compat-fix-20261220`。修复后 exe（0.8.93，595456 字节，SHA256 58838590…）已部署，哈希与构建产物一致。未做实机验收。
+- 备份：配置备份到 `备份/config-before-import-20261220-101422`；旧 exe 备份到 `备份/exe-before-compat-fix-20261220`。修复后 exe（0.8.93，595456 字节，SHA256 58838590…）已部署，哈希与构建产物一致。
+- 提交 `47d5e19`（3 文件），推送 main 遇网络 502 重试后成功，`origin/main` 与本地 HEAD 哈希一致。未做实机验收。
 
 ## 2026-12-20 — 0.8.93 与远程 main 合并并部署
 
