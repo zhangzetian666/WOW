@@ -314,8 +314,20 @@ class QuickCombatTests
             o.Health=100;Check(Step(e,o,10100).Action==QuickAction.None&&!e.IsResting);
         });
         Test("repeated switches to unrelated corpses in combat rescan without stopping or kill credit",()=>{var o=Observation();o.InCombat=true;var e=new QuickCombat(o,750);long t=0;for(int i=0;i<6;i++){o.TargetToken=123;o.TargetDead=false;Step(e,o,t+=400);o.TargetToken=456;o.TargetDead=true;o.Health=9;Check(Step(e,o,t+=400).Action==QuickAction.Scan);Check(e.Kills==0);}});
-        Test("failed armor finisher retries its own key after builder without skipping configured sequence",()=>{foreach(bool loop in new[]{false,true}){var o=Observation();o.CastEventsKnown=true;o.RangeKnown=o.TargetInRange=true;var e=new QuickCombat(o,750,false,null,loop?"":"53",loop?"5":"2");var keys=new System.Collections.Generic.List<ushort>();for(long t=0;t<10000&&keys.Count<5;t+=100){var c=Step(e,o,t);if(c.Action!=QuickAction.Skill)continue;keys.Add(c.Key);if(keys.Count==3||keys.Count==4)o.CastSuccess++;}Check(keys.Count==5&&keys[0]==53&&keys[1]==50&&keys[2]==50&&keys[3]==53&&keys[4]==(loop?53:51));}});
-        Test("failed slice alternates to builder and waits for builder success without advancing opening",()=>{var o=Observation();o.CastEventsKnown=true;o.RangeKnown=o.TargetInRange=true;var e=new QuickCombat(o,750,false,null,"43","2");var keys=new System.Collections.Generic.List<ushort>();for(long t=0;t<10000&&keys.Count<5;t+=100){var c=Step(e,o,t);if(c.Action!=QuickAction.Skill)continue;keys.Add(c.Key);if(keys.Count==1)o.CastFailed++;if(keys.Count==3||keys.Count==4)o.CastSuccess++;}Check(keys.Count==5&&keys[0]==52&&keys[1]==50&&keys[2]==50&&keys[3]==52&&keys[4]==51);});
+        Test("finishers in opening and loop retry exactly once even with missing success",()=>{
+            foreach(bool loop in new[]{false,true})foreach(char digit in "45")foreach(bool builderOk in new[]{false,true})
+            {
+                var o=Observation();o.CastEventsKnown=true;o.RangeKnown=o.TargetInRange=true;
+                var e=new QuickCombat(o,750,false,null,loop?"":digit+"3",loop?digit+"3":"2");
+                string keys="";
+                for(long t=0;t<10000&&keys.Length<4;t+=100){
+                    var c=Step(e,o,t);if(c.Action!=QuickAction.Skill)continue;
+                    keys+=(char)c.Key;if(builderOk&&keys.Length==2)o.CastSuccess++;else o.CastFailed++;
+                }
+                Check(keys==digit+"2"+digit+"3");
+            }
+        });
+
         Test("loop slice uses builder fallback too",()=>{var o=Observation();o.CastEventsKnown=true;o.RangeKnown=o.TargetInRange=true;var e=new QuickCombat(o,750,false,null,"","4");var keys=new System.Collections.Generic.List<ushort>();for(long t=0;t<8000&&keys.Count<4;t+=100){var c=Step(e,o,t);if(c.Action!=QuickAction.Skill)continue;keys.Add(c.Key);if(keys.Count==2||keys.Count==3)o.CastSuccess++;}Check(keys.Count==4&&keys[0]==52&&keys[1]==50&&keys[2]==52&&keys[3]==52);});
         Test("dead target with no victim retains corpse through combat lag and half second settling",()=>{var o=Observation();var e=new QuickCombat(o,750);Step(e,o,0);o.InCombat=true;o.LootKnown=o.Lootable=true;o.TargetDead=true;o.TargetCanAttack=false;o.TargetVictimKnown=true;o.TargetTargetsPlayer=false;Check(Step(e,o,100).Action==QuickAction.None);Check(Step(e,o,200).Action==QuickAction.None&&e.Kills==1);o.InCombat=false;Check(Step(e,o,300).Action==QuickAction.None);Check(Step(e,o,799).Action==QuickAction.None);Check(Step(e,o,800).Action==QuickAction.Loot&&e.Kills==1);});
         Test("food retries automatically after no recovery but does not spam while health rises or food runs out",()=>{var o=Observation();o.Health=50;o.FoodCount=4;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);Check(Step(e,o,5900).Action==QuickAction.None);Check(Step(e,o,10000).Action==QuickAction.Food);o.Health=60;Check(Step(e,o,11000).Action==QuickAction.None);Check(Step(e,o,15000).Action==QuickAction.None);Check(Step(e,o,21000).Action==QuickAction.Food);o.FoodCount=0;Check(Step(e,o,24000).Action==QuickAction.None);o.InCombat=true;Check(Step(e,o,25000).Action!=QuickAction.Food);});

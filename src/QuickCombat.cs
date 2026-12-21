@@ -299,7 +299,7 @@ namespace WoWProbe
                 }
                 deadFrames=0;
                 if(!o.TargetCanAttack)return Stop("目标不再可攻击。");
-                if(sliceRecovery==2&&o.CastEventsKnown&&o.CastSuccess!=sliceCast){sliceRecovery=3;}
+
                 if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
                 if(openingPending&&o.CastEventsKnown&&o.CastSuccess!=openingCast){opening++;openingPending=false;}
                 if(!hunterMode&&!rangedCombat&&!ripostePending&&!riposteLatched&&RiposteReady(o))
@@ -374,15 +374,20 @@ namespace WoWProbe
                         var wait=Cmd(QuickAction.None,"当前技能行没有需要再次按下的可用技能：保持已开启的自动射击；不可用时检查弹药、装备或技能条件。",0);if(now>=nextRangedReport){wait.Report=true;nextRangedReport=now+5000;}return wait;
                     }
                     char digit;
-                    if(sliceRecovery==1){sliceRecovery=2;openingPending=false;}
-                    bool rebuilding=sliceRecovery==2;
-                    if(rebuilding){digit='2';sliceCast=o.CastSuccess;}
-                    else if(sliceRecovery==3){digit=retryFinisher;if(opening<openingKeys.Length&&openingKeys[opening]==retryFinisher){openingPending=o.CastEventsKnown;openingCast=o.CastSuccess;}}
+                    // One builder and one retry per configured finisher, even without feedback.
+                    bool retrying=sliceRecovery==2;
+                    bool rebuilding=sliceRecovery==1;
+                    if(rebuilding){digit='2';sliceRecovery=2;openingPending=false;}
+                    else if(retrying)
+                    {
+                        digit=retryFinisher;sliceRecovery=0;
+                        if(opening<openingKeys.Length)opening++;
+                    }
                     else if(opening<openingKeys.Length){digit=openingKeys[opening];if(o.CastEventsKnown){openingPending=true;openingCast=o.CastSuccess;}else opening++;}
                     else digit=loopKeys[(loopIndex++)%loopKeys.Length];
-                    if(!rangedCombat&&(digit=='4'||digit=='5')&&o.CastEventsKnown){retryFinisher=digit;sliceRecovery=1;sliceCast=o.CastSuccess;}
+                    if(!retrying&&!rangedCombat&&(digit=='4'||digit=='5')&&o.CastEventsKnown){retryFinisher=digit;sliceRecovery=1;sliceCast=o.CastSuccess;}
                     ushort key=(ushort)(digit=='='?187:digit=='-'?189:digit);
-                    var skill=Cmd(QuickAction.Skill,rebuilding?(retryFinisher=='5'?"破甲未确认成功，先补2邪恶攻击，确认成功后再试5。":"切割未确认成功，先补2邪恶攻击，确认成功后再试4。"):"尝试技能键 "+(char)key+"，不冒充施法成功。",key);skill.MeleeConfirmed=meleeConfirmed;skill.RangedSkill=rangedCombat;return skill;
+                    var skill=Cmd(QuickAction.Skill,rebuilding?(retryFinisher=='5'?"破甲未确认成功，只补一次2，下次重试5。":"切割未确认成功，只补一次2，下次重试4。"):retrying?"最后重试技能键 "+digit+"，随后继续原循环。":"尝试技能键 "+(char)key+"，不冒充施法成功。",key);skill.MeleeConfirmed=meleeConfirmed;skill.RangedSkill=rangedCombat;return skill;
                 }
                 return Cmd(QuickAction.None,"等待下一拍技能。",0);
             }
