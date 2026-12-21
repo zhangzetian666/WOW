@@ -22,6 +22,49 @@ namespace WoWProbe
                 return new JavaScriptSerializer().Deserialize<QuickScreenText[]>(output.Result)??new QuickScreenText[0];
             }
         }
+        // White stroke samples from the supplied Chinese exit label, 100 x 23.
+        static readonly int[] exitInk={236,287,314,336,360,392,411,436,465,494,516,567,588,616,688,730,759,783,789,811,830,843,865,883,888,905,918,967,993,1017,1037,1042,1062,1089,1111,1131,1136,1166,1192,1211,1230,1258,1268,1271,1290,1311,1336,1363,1366,1390,1411,1418,1443,1481,1491,1530,1553,1584,1591,1636,1660,1689,1703,1730,1753,1760,1796,1830,1836,1866,1912,1915,1918,1921,1931,1964,1994,2015,2018,2030,2094,2196};
+        public static Point LocateExitLabel(Bitmap b)
+        {
+            int cx=b.Width/2;
+            for(int y=Math.Max(70,b.Height/2+100);y<Math.Min(b.Height-100,b.Height/2+340);y++)
+            for(int x=cx-18;x<=cx+18;x++)
+            {
+                if(x<140||x+140>=b.Width)continue;
+                bool bars=true;
+                foreach(int dy in new[]{-51,0,78})
+                foreach(int dx in new[]{-115,115})
+                {
+                    Color c=b.GetPixel(x+dx,y+dy);
+                    if(c.R<65||c.R<c.G+45||c.R<c.B+45)bars=false;
+                }
+                if(!bars)continue;
+                int misses=0;
+                foreach(int i in exitInk)
+                {
+                    Color c=b.GetPixel(x-50+i%100,y-11+i/100);
+                    if((c.G<145||c.B<145)&&++misses>exitInk.Length/5)break;
+                }
+                if(misses<=exitInk.Length/5)return new Point(x,y);
+            }
+            return Point.Empty;
+        }
+        static QuickScreenText ClockButton(Rectangle bounds,Func<bool> cancelled,Action<string> report)
+        {
+            using(var b=new Bitmap(bounds.Width,bounds.Height))
+            {
+                using(var g=Graphics.FromImage(b))g.CopyFromScreen(bounds.Location,Point.Empty,b.Size);
+                Point p=LocateExitLabel(b);
+                if(!p.IsEmpty){report("定时退出：匹配退出游戏图形 "+p);return new QuickScreenText{X=p.X,Y=p.Y};}
+            }
+            try{return QuickMenuText.FindExit(MenuRead(bounds,cancelled));}
+            catch(InvalidOperationException e)
+            {
+                if(cancelled()||(Native.GetAsyncKeyState(123)&0x8000)!=0||e.Message.StartsWith("Emergency"))throw;
+                report("文字识别失败，继续图形检查。"+e.Message);
+                return null;
+            }
+        }
         static FarmObservation SessionObservation()
         {try{if(!located&&!LocatePanels(null))return null;var o=Snapshot();return o!=null&&o.Fresh&&o.KnownCore&&o.ReadFailures==0?o:null;}catch{return null;}}
 
@@ -45,11 +88,11 @@ namespace WoWProbe
                 abort();
                 // Focus loss or held modifiers defer input instead of aborting (fishing-script design).
                 if(!ready()){Thread.Sleep(300);continue;}
-                var lines=MenuRead(bounds,cancelled);abort();
-                var exitButton=QuickMenuText.FindExit(lines);
+                var exitButton=ClockButton(bounds,cancelled,report);abort();
                 if(exitButton!=null)
                 {
-                    var checkedLines=MenuRead(bounds,cancelled);var verified=QuickMenuText.FindExit(checkedLines);abort();
+                    Thread.Sleep(200);
+                    var verified=ClockButton(bounds,cancelled,report);abort();
                     if(verified!=null&&Math.Abs(verified.X-exitButton.X)<8&&Math.Abs(verified.Y-exitButton.Y)<8&&QuickBreakSchedule.ClockNow-lastClick>30000)
                     {
                         if(!ready()){Thread.Sleep(300);continue;}
