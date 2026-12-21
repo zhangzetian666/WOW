@@ -298,10 +298,10 @@ namespace WoWProbe
                         if(!keepMoving)searchMotion.Stop();
                         if(!QuickCombat.Matches(command,read())){searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);Pause(40);continue;}
                         write(command.Reason+" 窗口累计击杀="+killCounter.Total);
-                        if(command.Action==QuickAction.Face&&!plan.HunterMode&&!plan.RangedCombat&&autoAttackToken!=command.Token)
+                        if((command.Action==QuickAction.Face||command.Counterattack)&&!plan.HunterMode&&!plan.RangedCombat&&autoAttackToken!=command.Token)
                         {
                             input=guard();
-                            try{if(plan.NoChatCombat){input=new GrindInputGuard(backend,()=>{var unit=read();if(!GrindRecoveryPolicy.CanAttack(unit)||unit.TargetToken!=command.Token||QuickCombat.Contested(unit))throw new InvalidOperationException("CLI chat target context changed.");return unit;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);Pulse(backend,QuickCombatHotkeys.Key(plan.StartAttackKey),QuickTimings.Press());}else ChatChecked(backend,"/startattack",()=>{var unit=read();return GrindRecoveryPolicy.CanAttack(unit)&&unit.TargetToken==command.Token&&!QuickCombat.Contested(unit);});}
+                            try{if(plan.NoChatCombat){input=new GrindInputGuard(backend,()=>{var unit=read();if(!GrindRecoveryPolicy.CanAttack(unit)||unit.TargetToken!=command.Token||QuickCombat.Contested(unit))throw new InvalidOperationException("CLI chat target context changed.");return unit;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);var startKey=QuickCombatHotkeys.Key(plan.StartAttackKey);if(command.Counterattack&&(startKey==70||startKey==55))throw new InvalidOperationException("反击普攻键不能使用F或7。");Pulse(backend,startKey,QuickTimings.Press());}else ChatChecked(backend,"/startattack",()=>{var unit=read();return GrindRecoveryPolicy.CanAttack(unit)&&unit.TargetToken==command.Token&&!QuickCombat.Contested(unit);});}
                             catch(InvalidOperationException ex){if(ex.Message!="CLI chat target context changed."||safety.Faulted||backend.IsEmergencyPressed()||!backend.IsTargetForeground())throw;if(!plan.NoChatCombat&&CloseInterruptedChat(backend,guard()))write("普攻命令期间目标变化，已关闭输入框，重新核验目标。");continue;}
                             autoAttackToken=command.Token;write("已对核验目标开启普通攻击。");
                         }

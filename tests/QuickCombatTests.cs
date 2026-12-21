@@ -381,13 +381,19 @@ class QuickCombatTests
             var e=new QuickCombat(o,750,true);Step(e,o,0);o.TargetDead=true;o.TargetCanAttack=false;
             Step(e,o,100);Step(e,o,200);Check(Step(e,o,700).Action==QuickAction.Skin);
             o.InCombat=true;var tab=Step(e,o,800);Check(tab.Action==QuickAction.Scan&&tab.Key==9);
-            o.TargetToken=124;o.TargetDead=false;o.TargetCanAttack=o.TargetVictimKnown=o.TargetTargetsPlayer=true;
+            o.TargetPositionKnown=false;o.TargetToken=124;o.TargetDead=false;o.TargetCanAttack=o.TargetVictimKnown=o.TargetTargetsPlayer=true;
             int hits=0;
             for(int t=900;t<=6000;t+=100){
                 var c=Step(e,o,t);Check(c.Action==QuickAction.None||c.Action==QuickAction.Skill);
                 if(c.Action==QuickAction.Skill){Check(c.Key!=70&&QuickCombat.Matches(c,o));hits++;}
             }
             Check(hits>=3);
+            o.FacingError=true;var turn=Step(e,o,6100);
+            Check(turn.Action==QuickAction.CounterTurn&&turn.Key==39&&QuickCombat.Matches(turn,o));
+            o.TargetToken++;Check(!QuickCombat.Matches(turn,o));o.TargetToken--;
+            Check(Step(e,o,7100).Action!=QuickAction.CounterTurn);
+            o.FacingError=false;o.TargetPositionKnown=true;o.TargetX=o.X-.001;o.TargetY=o.Y;o.Facing=0;
+            Check(Step(e,o,8100).Key==37);
         });
         Test("interrupted skin waits for cancellation then resumes only after combat",()=>{
             var o=Observation();o.LootKnown=true;o.Lootable=false;o.SkinKnown=o.Skinnable=o.SkinBindingKnown=o.SkinBindingCorrect=o.SkinSuccessKnown=o.CastEventsKnown=true;
@@ -402,7 +408,7 @@ class QuickCombatTests
             Check(Step(e,o,2499).Action==QuickAction.None);Check(Step(e,o,2500).Action==QuickAction.Skin);
         });
         Test("custom opening loop and arbitrary manual interval drive skill attempts in order",()=>{var o=Observation();o.RangeKnown=o.TargetInRange=true;o.InCombat=true;var e=new QuickCombat(o,600,false,null,"2 4","35");Step(e,o,0);var keys=new System.Text.StringBuilder();long previous=-1000;for(long t=100;t<6000;t+=100){var c=Step(e,o,t);if(c.Action==QuickAction.Skill){Check(t-previous>=600);previous=t;keys.Append((char)c.Key);}}Check(keys.Length>=8&&keys.ToString().StartsWith("24353535"));bool rejected=false;try{new QuickCombat(o,600,false,null,"24","/run");}catch(FormatException){rejected=true;}Check(rejected);});
-        Test("a new attacker interrupts our skin cast and retains the selected attacker",()=>{var o=Observation();o.LootKnown=true;o.Lootable=false;o.SkinKnown=o.Skinnable=o.SkinBindingKnown=o.SkinBindingCorrect=o.SkinSuccessKnown=o.CastEventsKnown=true;var e=new QuickCombat(o,750,true);Step(e,o,0);o.TargetDead=true;o.TargetCanAttack=false;Step(e,o,100);Step(e,o,200);Check(Step(e,o,700).Action==QuickAction.Skin);o.Casting=true;o.InCombat=true;o.TargetToken=124;o.TargetDead=false;o.TargetCanAttack=true;var stop=Step(e,o,800);Check(stop.Action==QuickAction.InterruptSkin&&stop.Key==27&&QuickCombat.Matches(stop,o));o.TargetVictimKnown=o.TargetTargetsPlayer=true;o.Casting=false;Check(!QuickCombat.Matches(stop,o));Check(Step(e,o,900).Action==QuickAction.None);var hit=Step(e,o,1000);Check(hit.Action==QuickAction.Skill&&hit.Key==50&&QuickCombat.Matches(hit,o));o.TargetTargetsPlayer=false;Check(!QuickCombat.Matches(hit,o));Check(Step(e,o,1200).Action==QuickAction.Scan);});
+        Test("a new attacker interrupts our skin cast and retains the selected attacker",()=>{var o=Observation();o.LootKnown=true;o.Lootable=false;o.SkinKnown=o.Skinnable=o.SkinBindingKnown=o.SkinBindingCorrect=o.SkinSuccessKnown=o.CastEventsKnown=true;var e=new QuickCombat(o,750,true);Step(e,o,0);o.TargetDead=true;o.TargetCanAttack=false;Step(e,o,100);Step(e,o,200);Check(Step(e,o,700).Action==QuickAction.Skin);o.Casting=true;o.InCombat=true;o.TargetPositionKnown=false;o.TargetToken=124;o.TargetDead=false;o.TargetCanAttack=true;var stop=Step(e,o,800);Check(stop.Action==QuickAction.InterruptSkin&&stop.Key==27&&QuickCombat.Matches(stop,o));o.TargetVictimKnown=o.TargetTargetsPlayer=true;o.Casting=false;Check(!QuickCombat.Matches(stop,o));Check(Step(e,o,900).Action==QuickAction.None);var hit=Step(e,o,1000);Check(hit.Action==QuickAction.Skill&&hit.Key==50&&QuickCombat.Matches(hit,o));o.TargetTargetsPlayer=false;Check(!QuickCombat.Matches(hit,o));Check(Step(e,o,1200).Action==QuickAction.Scan);});
         Test("claimed or already fighting mobs are skipped while actual self defense remains allowed",()=>{for(int i=0;i<2;i++){var o=Observation();if(i==0)o.TargetClaimKnown=o.TargetClaimedByOther=true;else{o.TargetCombatKnown=o.TargetInCombat=o.TargetVictimKnown=true;}var e=new QuickCombat(o,750);Step(e,o,0);Check(Step(e,o,100).Action!=QuickAction.Face);o.InCombat=true;o.TargetVictimKnown=o.TargetTargetsPlayer=true;Step(e,o,200);Check(Step(e,o,300).Action==QuickAction.Face);}var target=Observation();var engine=new QuickCombat(target,750);Step(engine,target,0);var c=Step(engine,target,100);target.TargetClaimKnown=target.TargetClaimedByOther=true;Check(!QuickCombat.Matches(c,target));});
         Test("configured water assists low health recovery but full health resumes combat with empty mana",()=>{
             var o=Observation();o.PowerType=0;o.Power=0;o.Health=50;o.FoodCount=10;

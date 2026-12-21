@@ -59,6 +59,11 @@ class CombatTelemetryTests
             Reject(v=>{v[3]=4;v[6]=128;v[17]=128;});Reject(v=>{v[3]=3;v[6]=128;v[17]=16;});
             Reject(v=>{v[3]=4;v[6]=128;v[17]=16;v[18]=32;});Reject(v=>{v[3]=4;v[124]=64;});
         });
+        Test("WC3 v9 facing hint requires a target",delegate{
+            var b=Extra();b[3]=9;b[6]=1;U32(b,8,123);b[125]=64;Checksum(b);
+            Equal(Get(Observe(ProbePacket.Decode(Core()),Decode(b),true),"FacingError"),true,"facing");
+            Reject(v=>{v[3]=9;v[125]=64;});
+        });
         Test("WC3 v3 reports target scoped range feedback without changing hover flags",delegate{
             var b=Extra();b[3]=3;b[6]=1;U32(b,8,123);b[125]=4;Checksum(b);var o=Observe(ProbePacket.Decode(Core()),Decode(b),true);
             Equal(Get(o,"RangeErrorSupported"),true,"v3 capability");Equal(Get(o,"RangeErrorActive"),true,"too far feedback");Equal(Get(o,"TargetHoverKnown"),false,"independent hover");

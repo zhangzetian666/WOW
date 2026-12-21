@@ -695,6 +695,9 @@ function P.BuildCombatPacket(core)
     if exists and P.trackedTargetToken and rangeClock and P.rangeErrorToken==P.trackedTargetToken and P.rangeErrorUntil and rangeNow<P.rangeErrorUntil then
         put(125,p[126]+4)
     end
+    if exists and rangeClock and P.facingToken and P.facingToken==P.trackedTargetToken and rangeNow<P.facingUntil then
+        put(3,9);put(125,p[126]+64)
+    end
     -- WC3 v6 also distinguishes a dead, currently absent pet from a dismissed pet.
     local petFlags=section("petState",function()
         local present=combatBool("UnitExists(pet)",UnitExists,"pet")
@@ -1182,6 +1185,10 @@ function P.OnEvent(_, event, ...)
         if deadPet then local now,known=rawTime();if known then P.petDeadUntil=now+120 end end
         if type(ERR_INV_FULL) == "string" and message == ERR_INV_FULL then P.bagFullUntil = rawTime() + 5 end
         local tooFar=type(message)=="string" and (message==SPELL_FAILED_OUT_OF_RANGE or message==ERR_OUT_OF_RANGE or message==ERR_SPELL_OUT_OF_RANGE or message=="距离太远。" or message=="距离太远" or message=="距离不足。" or message=="距离不足")
+        if type(message)=="string" and (message==SPELL_FAILED_UNIT_NOT_INFRONT or message==ERR_BADATTACKFACING or message==SPELL_FAILED_NOT_INFRONT or message:find("面朝错误",1,true) or message:find("面向错误",1,true) or message:find("必须面向目标",1,true) or message:find("你面对的方向不对",1,true)) then
+            local now,known=rawTime();local ok,guid=call("UnitGUID",UnitGUID,"target")
+            if known and ok and guid then P.facingToken=P.HashUTF8(guid);P.facingUntil=now+0.65 end
+        end
         if tooFar then
             local now,clockKnown=rawTime();local ok,guid=call("UnitGUID",UnitGUID,"target");local token=ok and P.HashUTF8(guid)
             if clockKnown and token then P.rangeErrorToken=token;P.rangeErrorUntil=now+2 end
@@ -1190,6 +1197,7 @@ function P.OnEvent(_, event, ...)
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then P.ScalePanel()
     elseif event == "PLAYER_ENTERING_WORLD" then
         P.merchantOpen, P.lootOpen, P.bagFullUntil = false, false, nil
+        P.facingToken=nil
         P.rangeErrorUntil,P.rangeErrorToken,P.petDeadUntil=nil,nil,nil
         P.merchantKnown, P.lootKnown = false, false
         P.ScalePanel()

@@ -471,6 +471,15 @@ test("WC3 hover identity is independent of restricted nameplate geometry",functi
     env.UnitIsUnit=nil;p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[126]%8,0)
 end)
 
+test("facing errors belong only to the current target",function()
+    local env=combatEnvironment();local wp=load(env)
+    wp.OnEvent(nil,"UI_ERROR_MESSAGE",7,"能量不足")
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[126],64),false)
+    wp.OnEvent(nil,"UI_ERROR_MESSAGE",7,"你面朝错误的方向。")
+    local p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[4],9);eq(has(p[126],64),true)
+    env.UnitGUID=function()return "Creature-other"end
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[126],64),false)
+end)
 test("WC3 v3 captures actual too far UI feedback only for the current target and expires it",function()
     local env=combatEnvironment();env.SPELL_FAILED_OUT_OF_RANGE="Out of range."
     local wp=load(env);wp.OnEvent(nil,"UI_ERROR_MESSAGE",7,env.SPELL_FAILED_OUT_OF_RANGE)

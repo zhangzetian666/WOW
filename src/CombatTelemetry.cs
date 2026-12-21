@@ -11,7 +11,7 @@ namespace WoWProbe
         public int Flags { get; private set; }
         public int RangeSlot { get; private set; }
         public bool ExtendedActionRanges {get;private set;}
-        public bool RangeErrorSupported {get;private set;}public bool RangeErrorActive {get;private set;}
+        public bool FacingError {get;private set;}public bool RangeErrorSupported {get;private set;}public bool RangeErrorActive {get;private set;}
         public bool ExtendedActionStates {get;private set;}
         public bool PetStateSupported {get;private set;}public bool PetStateKnown {get;private set;}public bool PetExists {get;private set;}public bool PetDead {get;private set;}
         public bool PetCallFeedbackSupported {get;private set;}
@@ -62,14 +62,14 @@ namespace WoWProbe
         {
             if (bytes == null || bytes.Length != 128) throw Invalid("WC3 packet must contain exactly 128 bytes.");
             byte[] b=(byte[])bytes.Clone();
-            if(b[0]!=87 || b[1]!=67 || b[2]!=51 || b[3]<1||b[3]>8) throw Invalid("Unsupported WC3 signature or version.");
+            if(b[0]!=87 || b[1]!=67 || b[2]!=51 || b[3]<1||b[3]>9||b[3]==9&&((b[125]&64)==0||(b[6]&1)==0)) throw Invalid("Unsupported WC3 signature or version.");
             int a=0,s=0;for(int i=0;i<126;i++){a=(a+b[i])%255;s=(s+a)%255;}
             if(b[126]!=a || b[127]!=s)throw Invalid("WC3 Fletcher16 checksum mismatch.");
             if(b[118]!=0&&b[118]!=1&&b[118]!=3)throw Invalid("Invalid stealth flags.");
             if(b[119]!=0&&b[119]!=1&&b[119]!=3)throw Invalid("Invalid interact binding flags.");
             if(b[120]!=0&&b[120]!=1&&b[120]!=3)throw Invalid("Invalid click-to-move flags.");
             int hover=b[125]&3;
-            if(hover==2||(b[125]&~(b[3]>=5?63:b[3]>=3?7:3))!=0||(b[125]&7)!=0&&(b[6]&1)==0)throw Invalid("WC3 target hover/range error needs readable target identity.");
+            if(hover==2||(b[125]&~(b[3]>=9?127:b[3]>=5?63:b[3]>=3?7:3))!=0||(b[125]&7)!=0&&(b[6]&1)==0)throw Invalid("WC3 target hover/range error needs readable target identity.");
             int pet=b[125]&56;if(pet!=0&&pet!=8&&pet!=24&&pet!=56&&!(b[3]>=6&&pet==40))throw Invalid("WC3 pet state flags disagree.");
             int extraRangeMask=b[3]>=8?240:b[3]>=4?112:b[3]>=2?48:0;
             int rangeKnown=(b[121]&15)|(b[123]&extraRangeMask),inRange=(b[121]>>4)|(b[124]&extraRangeMask);
@@ -112,7 +112,7 @@ namespace WoWProbe
                 MeleeEventsKnown=b[109]==1,MeleeHitToken=U32(b,110),MeleeHits=U32(b,114),
                 InteractBindingKnown=(b[119]&1)!=0,InteractBindingCorrect=(b[119]&2)!=0,
                 ClickToMoveKnown=(b[120]&1)!=0,ClickToMoveEnabled=(b[120]&2)!=0,
-                ExtendedActionRanges=b[3]>=2,RangeErrorSupported=b[3]>=3,RangeErrorActive=(b[125]&4)!=0,ActionRangeKnownMask=rangeKnown,ActionsInRangeMask=inRange,RepeatKnownMask=b[122]&15,RepeatingMask=b[122]>>4,RangedActionsMask=b[123]&15,MeleeActionsMask=b[124]&15,
+                FacingError=b[3]==9,ExtendedActionRanges=b[3]>=2,RangeErrorSupported=b[3]>=3,RangeErrorActive=(b[125]&4)!=0,ActionRangeKnownMask=rangeKnown,ActionsInRangeMask=inRange,RepeatKnownMask=b[122]&15,RepeatingMask=b[122]>>4,RangedActionsMask=b[123]&15,MeleeActionsMask=b[124]&15,
                 ReadyActionsMask=ready,UsableActionsMask=usable,ExtraKnownFlags=k,TargetToken=token,TargetNameHash=name,
                 CastEndMilliseconds=end,LootOpened=opened,LootClosed=closed,CastSuccess=success,CastFailed=failed,SkinSuccess=skin,DeathToken=deathToken,TargetDeaths=deaths,ChatOpenKnown=(b[65]&1)!=0,ChatOpen=(b[65]&2)!=0,KillCreditsKnown=b[74]==1,KillCreditNameHash=creditName,KillCredits=credits,SkinBindingKnown=(b[75]&1)!=0,SkinBindingCorrect=(b[75]&2)!=0,FoodCount=b[76]==1?U16(b,77):-1,
                 TargetX=x==65535?Double.NaN:x/65534.0,TargetY=y==65535?Double.NaN:y/65534.0,
@@ -133,7 +133,7 @@ namespace WoWProbe
     public sealed class FarmObservation
     {
         public bool MeleeEventsKnown;public uint MeleeHitToken,MeleeHits;
-        public bool ExtendedActionRanges,RangeErrorSupported,RangeErrorActive;
+        public bool FacingError,ExtendedActionRanges,RangeErrorSupported,RangeErrorActive;
         public bool ExtendedActionStates;
         public bool PetStateSupported,PetStateKnown,PetExists,PetDead;
         public bool PetCallFeedbackSupported;
@@ -178,7 +178,7 @@ namespace WoWProbe
             o.ExtendedActionStates=extra.ExtendedActionStates;
             o.PetStateSupported=extra.PetStateSupported;o.PetStateKnown=extra.PetStateKnown;o.PetExists=extra.PetExists;o.PetDead=extra.PetDead;
             o.PetCallFeedbackSupported=extra.PetCallFeedbackSupported;
-            o.RangeErrorSupported=extra.RangeErrorSupported;o.RangeErrorActive=extra.RangeErrorActive;o.ExtendedActionRanges=extra.ExtendedActionRanges;o.ActionRangeKnownMask=extra.ActionRangeKnownMask;o.ActionsInRangeMask=extra.ActionsInRangeMask;o.RepeatKnownMask=extra.RepeatKnownMask;o.RepeatingMask=extra.RepeatingMask;o.RangedActionsMask=extra.RangedActionsMask;o.MeleeActionsMask=extra.MeleeActionsMask;
+            o.FacingError=extra.FacingError;o.RangeErrorSupported=extra.RangeErrorSupported;o.RangeErrorActive=extra.RangeErrorActive;o.ExtendedActionRanges=extra.ExtendedActionRanges;o.ActionRangeKnownMask=extra.ActionRangeKnownMask;o.ActionsInRangeMask=extra.ActionsInRangeMask;o.RepeatKnownMask=extra.RepeatKnownMask;o.RepeatingMask=extra.RepeatingMask;o.RangedActionsMask=extra.RangedActionsMask;o.MeleeActionsMask=extra.MeleeActionsMask;
             o.LootEventsKnown=(k&8)!=0;o.CastEventsKnown=(k&16)!=0;o.SkinSuccessKnown=(k&2)!=0;
             o.LootOpened=extra.LootOpened;o.LootClosed=extra.LootClosed;o.CastSuccess=extra.CastSuccess;o.CastFailed=extra.CastFailed;o.SkinSuccess=extra.SkinSuccess;
             o.MeleeEventsKnown=extra.MeleeEventsKnown;o.MeleeHitToken=extra.MeleeHitToken;o.MeleeHits=extra.MeleeHits;

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace WoWProbe
 {
-    public enum QuickAction { None, Scan, Turn, Face, Skill, Loot, Skin, CorpseSelect, Food, Drink, BackOff, DetourTurn, DetourForward, Patrol, Defensive, Reacquire, Stop, RouteProbe, ReturnToRoute, CorpseApproach, InterruptSkin, Vanish, StealthEnter, StealthExit, StealthHold, RangedStop, HunterAspect, HunterRevivePet, HunterSummonPet }
+    public enum QuickAction { None, Scan, Turn, Face, Skill, Loot, Skin, CorpseSelect, Food, Drink, BackOff, DetourTurn, DetourForward, Patrol, Defensive, Reacquire, Stop, RouteProbe, ReturnToRoute, CounterTurn, CounterStep, CorpseApproach, InterruptSkin, Vanish, StealthEnter, StealthExit, StealthHold, RangedStop, HunterAspect, HunterRevivePet, HunterSummonPet }
     public sealed class QuickCommand
     {
         public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
@@ -73,6 +73,31 @@ namespace WoWProbe
         long last=-1, nextSkill, nextFace, nextScan, started, lootUntil;
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
         bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
+        uint turnUnit;long nextCorrection;bool consumedFacing;
+        QuickCommand CorrectCounterFacing(FarmObservation o,long now)
+        {
+            if(turnUnit!=token){turnUnit=token;consumedFacing=false;nextCorrection=0;}
+            if(!o.FacingError)consumedFacing=false;
+            if(now<nextCorrection||o.Casting||o.Channeling||!NavigationMath.Finite(o.Facing))return null;
+            var cal=route==null?new NavigationCalibration{TurnRadiansPerSecond=5.85}:route.Plan.Calibration;
+            bool known=o.TargetPositionKnown&&NavigationMath.InRange(o.TargetX,0,1)&&NavigationMath.InRange(o.TargetY,0,1)
+                &&NavigationMath.Distance(o.TargetX-o.X,o.TargetY-o.Y,cal.AxisScale)>.0001;
+            double delta=known?NavigationMath.Normalize(Math.Atan2((o.TargetX-o.X)*cal.AxisScale,o.Y-o.TargetY)
+                -cal.FacingSign*o.Facing-cal.FacingOffset):0;
+            if(known&&Math.Abs(delta)<.3&&o.RangeErrorActive&&!o.FacingError&&(!o.RangeKnown||!o.TargetInRange)
+                &&route!=null&&route.Plan.WithinCombatArea(o.TargetX,o.TargetY)){
+                var move=Cmd(QuickAction.CounterStep,"反击：方向已对准，距离不足，短步接近。",QuickMovement.Forward);
+                move.Hold=160;move.Report=true;nextCorrection=now+800;return move;
+            }
+            if(!known||Math.Abs(delta)<.55){
+                if(!o.FacingError||consumedFacing)return null;
+                delta=1.25;
+            }
+            consumedFacing=o.FacingError;
+            var turn=Cmd(QuickAction.CounterTurn,known?"反击：按攻击者方位调整朝向。":"反击：收到朝向错误，方向键分段转向。",(ushort)(delta>0?39:37));
+            turn.Hold=Math.Max(40,Math.Min(300,(int)(Math.Abs(delta)*1000/cal.TurnRadiansPerSecond)));
+            turn.Report=true;nextCorrection=now+turn.Hold+450;return turn;
+        }
         static bool Attacker(FarmObservation o)
         {return o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer&&GrindRecoveryPolicy.CanAttack(o);}
         QuickCommand SelectAttacker(long now)
@@ -300,6 +325,9 @@ namespace WoWProbe
                 deadFrames=0;
                 if(!o.TargetCanAttack)return Stop("目标不再可攻击。");
 
+                if(counter&&!hunterMode&&!rangedCombat&&Attacker(o)){
+                    var correction=CorrectCounterFacing(o,now);if(correction!=null)return correction;
+                }
                 if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
                 if(openingPending&&o.CastEventsKnown&&o.CastSuccess!=openingCast){opening++;openingPending=false;}
                 if(!hunterMode&&!rangedCombat&&!ripostePending&&!riposteLatched&&RiposteReady(o))
@@ -555,6 +583,8 @@ namespace WoWProbe
             if(c.Action==QuickAction.StealthEnter||c.Action==QuickAction.StealthHold)return !o.InCombat;
             if(c.Action==QuickAction.StealthExit)return !o.InCombat&&o.Health==100;
             if(c.Action==QuickAction.Vanish)return o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3;
+            if(c.Action==QuickAction.CounterStep)return Attacker(o)&&o.TargetToken==c.Token&&o.TargetPositionKnown&&!o.FacingError&&!o.Casting&&!o.Channeling;
+            if(c.Action==QuickAction.CounterTurn)return Attacker(o)&&o.TargetToken==c.Token&&!o.Casting&&!o.Channeling;
             if(c.Counterattack&&!Attacker(o))return false;
             if(c.Action==QuickAction.Skill&&!c.Counterattack&&!c.HunterSkill&&!c.RangedSkill&&!c.MeleeConfirmed&&(!o.RangeKnown||!o.TargetInRange))return false;
             if(c.Action==QuickAction.Skill&&c.RangedSkill&&!RangedKeyAllowed(c.Key,o,c.MeleeConfirmed,c.InputStarted))return false;
