@@ -8,6 +8,12 @@ class QuickCorpseTests
     static int Main()
     {
         QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
+        Test("loot only checks current lootability and avoids second roadside interaction",()=>{
+            var o=O();var c=new QuickCorpse(7,false,o,0,true);
+            var cmd=c.Step(o,500);Check(cmd.Action==QuickAction.Loot&&cmd.RequireLootable);
+            o.LootKnown=false;Check(c.Step(o,2100).Action==QuickAction.None);
+            c=new QuickCorpse(7,false,o,0);Check(c.Step(o,500).Action==QuickAction.None);
+        });
         Test("remaining attackers interrupt even a new corpse immediately and no skin retry occurs in combat",()=>{var o=O();o.InCombat=true;var c=new QuickCorpse(7,true,o,0);for(int t=0;t<3000;t+=100){Check(c.Step(o,t,true).Action==QuickAction.None&&c.Interrupted&&!c.Done);}o.InCombat=false;c.Resume(o,3000);Check(c.Step(o,3499).Action==QuickAction.None);Check(c.Step(o,3500).Action==QuickAction.Loot);});
         Test("selected looted corpse skins with key seven without chat command",()=>{var o=O();var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==QuickAction.Loot);o.LootOpened=o.LootClosed=1;o.Lootable=false;var skin=c.Step(o,1200);Check(skin.Action==QuickAction.Skin&&skin.Key==55&&skin.SelectName==null&&QuickCombat.Matches(skin,o)&&!QuickCombat.MatchesChatCommand(skin,o));o.InCombat=true;Check(!QuickCombat.Matches(skin,o));});
         Test("combat immediately interrupts active looting or skinning even before attacker selection or health loss",()=>{for(int phase=0;phase<2;phase++){var o=O();if(phase==1)o.Lootable=false;var c=new QuickCorpse(7,true,o,0);Check(c.Step(o,500).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));o.InCombat=true;Check(c.Step(o,501).Action==QuickAction.None&&c.Interrupted&&!c.Done);o.InCombat=false;c.Resume(o,600);Check(c.Step(o,1099).Action==QuickAction.None);Check(c.Step(o,1100).Action==(phase==0?QuickAction.Loot:QuickAction.Skin));}});

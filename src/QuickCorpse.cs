@@ -24,7 +24,7 @@ namespace WoWProbe
         {if(token==0||initial==null)throw new ArgumentException("A verified corpse identity is required.");this.token=token;this.skinning=skinning;this.approach=approach;this.targetName=targetName;this.interactSkin=interactSkin;this.hotkeysOnly=hotkeysOnly;this.lastTargetKey=lastTargetKey;started=now;settledSince=initial.InCombat?-1:now;lastHealth=initial.Health;opened=initial.LootOpened;closed=initial.LootClosed;
          settleDelayMs=SettleDelayOverride>=0?SettleDelayOverride:QuickRandom.Between(500,780);lootHoldMs=LootHoldOverride>=0?LootHoldOverride:QuickRandom.Between(60,120);skinHoldMs=QuickTimings.Press();lootToSkinDelayMs=QuickTimings.LootToSkin();}
         QuickCommand C(QuickAction action,string reason,ushort key){return new QuickCommand{Action=action,Token=token,Reason=reason,Key=key,SelectName=action==QuickAction.CorpseSelect&&resumed&&!hotkeysOnly?targetName:null};}
-        QuickCommand LootCmd(string reason){var c=C(QuickAction.Loot,reason,70);c.Hold=lootHoldMs;return c;}
+        QuickCommand LootCmd(string reason){var c=C(QuickAction.Loot,reason,70);c.RequireLootable=!skinning;c.Hold=lootHoldMs;return c;}
         QuickCommand SkinCmd(string reason,ushort key){var c=C(QuickAction.Skin,reason,key);c.Hold=skinHoldMs;return c;}
         bool resumed;
         public void Resume(FarmObservation o,long now)
@@ -53,8 +53,8 @@ namespace WoWProbe
             if(!settled){if(settledSince<0)settledSince=now;if(now-settledSince<settleDelayMs)return C(QuickAction.None,"已确认尸体，等待脱战稳定后拾取。",0);settled=true;}
             if(now<started||now-started>20000)return Finish("尸体处理超时，继续巡航；不计未确认的拾取/剥皮。");
             bool same=o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken==token&&!o.TargetIsPlayer&&o.TargetDeadKnown&&o.TargetDead;
-            if(approach&&same&&!approached){approached=true;return C(QuickAction.CorpseApproach,"发现路边可拾取或剥皮尸体，先按F接近，不计为本轮击杀。",70);}
-            if(approach&&now-started<1500)return C(QuickAction.None,"等待接近路边尸体。",0);
+            if(skinning&&approach&&same&&!approached){approached=true;return C(QuickAction.CorpseApproach,"发现路边可拾取或剥皮尸体，先按F接近，不计为本轮击杀。",70);}
+            if(skinning&&approach&&now-started<1500)return C(QuickAction.None,"等待接近路边尸体。",0);
             if(skinIssued)
             {
                 if(o.CastEventsKnown&&o.CastFailed!=failedBase)return Finish("剥皮施法失败，跳过本具尸体。");
@@ -67,7 +67,7 @@ namespace WoWProbe
             if(lootIssued&&!lootConfirmed)
             {
                 if(now-lootAt>=5000)return Finish("拾取未确认，不执行剥皮；继续下一只。");
-                if(same&&o.LootEventsKnown&&o.LootOpened==opened&&!(o.LootKnown&&!o.Lootable)&&!o.Casting&&!o.Channeling&&lootAttempts<3&&now-lastLootInput>=1500)
+                if(same&&o.LootEventsKnown&&o.LootOpened==opened&&(o.LootKnown?o.Lootable:skinning)&&!o.Casting&&!o.Channeling&&lootAttempts<3&&now-lastLootInput>=1500)
                 {lootAttempts++;lastLootInput=now;return LootCmd("尚未出现拾取窗口，对同一尸体再次按F（第"+lootAttempts+"次，最多3次）；仍以窗口事件确认。");}
                 return C(QuickAction.None,"等待拾取窗口开启和关闭后再剥皮。",0);
             }
@@ -93,6 +93,7 @@ namespace WoWProbe
                 skinIssued=true;skinAt=now;skinBase=o.SkinSuccess;failedBase=o.CastFailed;
                 return SkinCmd(interactSkin?"同一尸体已拾取完且可剥皮，按F交互剥皮，等待成功事件。":"同一尸体已拾取完且可剥皮，直接按快捷键7剥皮，不输入聊天命令。",(ushort)(interactSkin?70:55));
             }
+            if(!skinning&&!o.LootKnown)return Finish("剥皮关闭，无法确认可拾取，跳过交互。");
             if(!lootIssued){lootIssued=true;lootAt=lastLootInput=now;lootAttempts=1;return LootCmd("对同一已死亡怪物按F拾取，等待窗口事件确认。");}
             if(now-lootAt>=5000)return Finish("拾取未确认，不执行剥皮；继续下一只。");
             return C(QuickAction.None,"等待拾取窗口开启和关闭。",0);

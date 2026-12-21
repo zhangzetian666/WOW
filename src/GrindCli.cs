@@ -177,7 +177,7 @@ namespace WoWProbe
                     else write("跑尸按实际死亡点导航，不要求另行录制墓地路线。");
                     if(recoveryRoute!=null&&plan.RandomRoutes)QuickRouteVariants.Export(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"random-routes"),"corpse",QuickRouteVariants.For(plan,recoveryRoute,5));
                     if(recoveryRoute!=null)write("已加载跑尸路线；沿已录路点返回，再接近本轮死亡点，不与灵魂医者交互。");
-                    write(plan.NoChatCombat?"战斗无聊天模式：开始攻击="+plan.StartAttackKey+"，上一个目标="+plan.LastTargetKey+"，停止攻击="+plan.StopAttackKey+"；拾取F、剥皮"+(plan.SkinWithInteract?"F交互":"7技能键")+"。":"战斗命令模式；可在技能设置配置快捷键后启用无聊天模式。");
+                    write(plan.NoChatCombat?"战斗无聊天模式：开始攻击="+plan.StartAttackKey+"，上一个目标="+plan.LastTargetKey+"，停止攻击="+plan.StopAttackKey+"；拾取F、剥皮"+(!skinning?"已关闭":plan.SkinWithInteract?"F交互":"7技能键")+"。":"战斗命令模式；可在技能设置配置快捷键后启用无聊天模式。");
                     if(!plan.HunterMode&&!plan.RangedCombat)write("还击优先：主动作条第10格放还击、绑定0；更新插件并/reload后输入 /wowprobe riposte on 启用本次会话反馈。未启用或状态未知时不会盲按0。");
                     write(plan.Vendor.Enabled?"包满自动前往售卖NPC，确认空位恢复后返回；修理按独立设置执行。":"未启用售卖NPC；包满将停止，请在自动售卖页填写商人坐标。");
                     write(plan.RangedCombat?"战斗类型：远程英雄，按射程接近并执行可用技能；不等待近战命中，不执行盗贼专用按键。":"战斗类型：近战英雄，确认接触后执行技能行。");
