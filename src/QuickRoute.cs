@@ -206,8 +206,14 @@ namespace WoWProbe
         {return o!=null&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)&&(Joining||InNearbyArea(o)&&(SearchingNearby||suspended)||o.InCombat&&Plan.DistanceToRoute(o.X,o.Y)<=.1||InCombatArea(o)&&(OnRoute(o)||Returning||suspended)|| (Returning||suspended)&&Plan.DistanceToRoute(o.X,o.Y)<=defenseRadius);}
         public bool TargetAllowed(FarmObservation o)
         {return o!=null&&Plan.MapMatches(o)&&(o.InCombat&&CanOperate(o)||(InCombatArea(o)||InNearbyArea(o)&&(SearchingNearby||suspended))&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY)||NavigationMath.Distance(o.TargetX-nearbyX,o.TargetY-nearbyY,Plan.Calibration.AxisScale)<=Plan.CombatRadius));}
+        public bool ScanOnReturn(FarmObservation o)
+        {
+            return Returning&&!ReturningFromService&&!suspended&&!Plan.RangedCombat&&!Plan.HunterMode
+                &&InCombatArea(o)&&Plan.DistanceToRoute(o.X,o.Y)<Plan.CombatRadius-.001
+                &&NavigationMath.Distance(o.X-returnX,o.Y-returnY,Plan.Calibration.AxisScale)>Tolerance;
+        }
         public bool MayAcquire(FarmObservation o)
-        {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||OnRoute(o)&&!Returning&&!suspended));}
+        {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||OnRoute(o)&&!Returning&&!suspended||ScanOnReturn(o)&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY))));}
         public void Interrupt(FarmObservation o)
         {
             escapePhase=0;if(!suspended){if(!Returning)Plan.ProjectSegment(o.X,o.Y,TargetIndex,out returnX,out returnY);suspended=true;}
