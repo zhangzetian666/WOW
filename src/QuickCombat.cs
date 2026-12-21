@@ -7,7 +7,7 @@ namespace WoWProbe
     public sealed class QuickCommand
     {
         public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
-        public bool RequireLootable,HunterSkill,HunterDefense,HunterPetMelee,Riposte;public int HealthAtIssue;
+        public bool Counterattack,RequireLootable,HunterSkill,HunterDefense,HunterPetMelee,Riposte;public int HealthAtIssue;
         public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
         public QuickAction Action; public ushort Key; public uint Token;public HashSet<uint> IgnoredTargets; public string Reason,SelectName;public int Hold;public bool Report,MouseTurn,RouteMovement,PauseForward,CombatRecovery;public QuickRouteFollower RouteContext;
     }
@@ -72,6 +72,15 @@ namespace WoWProbe
         long last=-1, nextSkill, nextFace, nextScan, started, lootUntil;
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
         bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
+        static bool Attacker(FarmObservation o)
+        {return o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer&&GrindRecoveryPolicy.CanAttack(o);}
+        QuickCommand SelectAttacker(long now)
+        {
+            if(now-lastDefenseScan<300)return Cmd(QuickAction.None,"等待Tab切换反馈。",0);
+            lastDefenseScan=now;
+            var scan=Cmd(QuickAction.Scan,"尸体交互中断，按Tab核验攻击者。",9);
+            scan.Report=true;return scan;
+        }
         bool urgentDefenseScan;long nextCorpseCancel;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
         // 正常打怪循环中意外满血潜行的兜底：vanish/food 与兜底共用按Q冷却，
         // 防止插件延迟反馈潜行解除时重复按Q反而重新潜行。
@@ -105,7 +114,7 @@ namespace WoWProbe
             map=initial.MapId;mode=initial.MapMode;zone=initial.Zone;x=initial.X;y=initial.Y;this.interval=interval;this.skinning=skinning;this.route=route;
         }
         QuickCommand Cmd(QuickAction a,string r,ushort k)
-        {return new QuickCommand{Report=skillRows!=null&&r.StartsWith("锁定怪物："),AttackHostile=attackHostile,Action=a,Reason=r,Key=k,Token=token,RouteContext=route,CombatRecovery=escapeCombat&&(a==QuickAction.BackOff||a==QuickAction.DetourTurn||a==QuickAction.DetourForward)};}
+        {return new QuickCommand{Counterattack=deferredCorpses.Count>0&&a==QuickAction.Skill,Report=skillRows!=null&&r.StartsWith("锁定怪物："),AttackHostile=attackHostile,Action=a,Reason=r,Key=k,Token=token,RouteContext=route,CombatRecovery=escapeCombat&&(a==QuickAction.BackOff||a==QuickAction.DetourTurn||a==QuickAction.DetourForward)};}
         QuickCommand Stop(string reason){stopped=true;return Cmd(QuickAction.Stop,reason,0);}
         void TrackMovement(FarmObservation o,long now)
         {
@@ -199,9 +208,17 @@ namespace WoWProbe
                     return Cmd(QuickAction.InterruptSkin,"仍在剥皮读条，重试取消后再反击。",27);
                 }
                 urgentDefenseScan=false;
-                if(o.InCombat&&!CanAcquire(o,attackHostile))return Cmd(QuickAction.Scan,"剥皮已中断，选择附近攻击者。",9);
+                if(o.InCombat&&!Attacker(o))return SelectAttacker(now);
             }
+            bool counter=o.InCombat&&deferredCorpses.Count>0;
             bool lockedDead=token!=0&&(HasDeathEvidence(o,token)||o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken==token&&o.TargetDeadKnown&&o.TargetDead);
+            if(deferredCorpses.Count>0&&!looted&&!lockedDead&&(!o.InCombat||Attacker(o)&&token!=o.TargetToken))
+            {token=0;missingTarget=-1;}
+            if(counter&&!looted&&!lockedDead&&!Attacker(o))
+            {
+                token=0;missingTarget=-1;
+                return SelectAttacker(now);
+            }
             if(o.InCombat&&token!=0&&!looted&&!lockedDead&&!o.TargetExists){if(route!=null)route.Interrupt(o);token=0;nextScan=Math.Min(nextScan,now);}
             if(o.InCombat&&(!hunterMode||hunterDefending)&&(!rangedCombat||rangedDefenseNeeded)&&!looted&&!lockedDead&&o.TargetExists&&o.TargetDeadKnown&&!o.TargetDead&&o.TargetVictimKnown&&!o.TargetTargetsPlayer&&!AttackingOwnPet(o))
             {
@@ -294,7 +311,7 @@ namespace WoWProbe
                 if(meleeConfirmed&&escapeCombat){escapePhase=0;escapeCombat=false;combatEscapes=0;}
                 // Some clients register combat-log events without delivering them.
                 // This is a separate defensive contact fallback, not a claimed player swing.
-                if(!meleeConfirmed&&o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer&&o.Health<contactHealth&&o.Health<=100&&contactHealth<=100)
+                if(!counter&&!meleeConfirmed&&o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer&&o.Health<contactHealth&&o.Health<=100&&contactHealth<=100)
                 {meleeConfirmed=true;combatCastAt=now;escapePhase=0;escapeCombat=false;combatEscapes=0;var contact=Cmd(QuickAction.None,"普攻事件未返回；当前怪物正在攻击本人且已观察到实际掉血，启用技能设置中的按键。",0);contact.Report=true;return contact;}
                 if(o.CastEventsKnown&&o.CastSuccess!=combatCasts){combatCasts=o.CastSuccess;combatCastAt=now;combatEscapes=0;}
                 int configuredMask=0;foreach(char configured in openingKeys+loopKeys)configuredMask|=ActionBit(configured);
@@ -312,7 +329,7 @@ namespace WoWProbe
                 }
                 // The configured rogue loop needs energy. Waiting for a resource
                 // is not evidence of a blocked approach or a wrong facing.
-                if(!rangedCombat&&!meleeConfirmed&&o.InCombat&&o.CastEventsKnown&&now-combatCastAt>=3500&&(o.PowerType!=3||o.Power>100||o.Power>=45))
+                if(!counter&&!rangedCombat&&!meleeConfirmed&&o.InCombat&&o.CastEventsKnown&&now-combatCastAt>=3500&&(o.PowerType!=3||o.Power>100||o.Power>=45))
                 {
                     if(combatEscapes>=3){combatEscapes=0;combatCastAt=now+10000;}
                     else{combatEscapes++;combatCastAt=now;escapeCombat=true;escapePhase=1;return Cmd(QuickAction.BackOff,"战斗中持续无成功施法：后退换向并试走，绕开遮挡后重新面向攻击者。",83);}
@@ -334,11 +351,11 @@ namespace WoWProbe
                 bool approach=rangedCombat&&rangedBit!=0&&!rangedReady&&!closeContact;
                 if(approach&&!rangedMoving)nextFace=now;
                 if(rangedMoving&&!approach){rangedMoving=false;nextFace=long.MaxValue;return Cmd(QuickAction.RangedStop,"已进入技能距离，停止接近后攻击。",0);}
-                if(now>=nextFace)
+                if(deferredCorpses.Count==0&&now>=nextFace)
                 {nextFace=rangedCombat&&!approach?long.MaxValue:now+1500;var face=Cmd(QuickAction.Face,rangedCombat?(approach?"远程目标尚未进入有效射程，尝试F交互并核对实际位移。":"远程：F校正朝向，停稳后执行可用技能。"):meleeConfirmed?"已接触目标，F校正近战朝向。":"F：与当前目标交互，核对实际朝向和接近情况。",0x46);face.MeleeConfirmed=meleeConfirmed;face.AllowApproach=approach;rangedMoving=approach;return face;}
                 if(approach&&(o.ActionRangeKnownMask&rangedBit)!=0)return Cmd(QuickAction.None,"继续接近远程目标，等待进入有效射程。",0);
                 if(o.MeleeEventsKnown&&o.MeleeHitToken==token&&o.MeleeHits!=meleeBaseline)meleeConfirmed=true;
-                if(!rangedCombat&&!meleeConfirmed&&(o.MeleeEventsKnown||!o.RangeKnown||!o.TargetInRange))return Cmd(QuickAction.None,"保持普通攻击并接近，等待本角色首次普攻击中当前怪物后开始技能。",0);
+                if(!counter&&!rangedCombat&&!meleeConfirmed&&(o.MeleeEventsKnown||!o.RangeKnown||!o.TargetInRange))return Cmd(QuickAction.None,"保持普通攻击并接近，等待本角色首次普攻击中当前怪物后开始技能。",0);
                 if(now>=nextSkill)
                 {
                     nextSkill=now+NextSkillInterval();
@@ -444,7 +461,7 @@ namespace WoWProbe
             bool approach=hunterRangeBlocked||rangeKnown&&(o.ActionsInRangeMask&bit)==0;
             if(approach&&!rangedMoving)nextFace=now;
             if(rangedMoving&&!approach){rangedMoving=false;return Cmd(QuickAction.RangedStop,"猎人当前技能已进入射程，停止接近再施放。",0);}
-            if(now>=nextFace)
+            if(deferredCorpses.Count==0&&now>=nextFace)
             {nextFace=now+1500;rangedMoving=approach;var face=Cmd(QuickAction.Face,approach?(hunterRangeBlocked?"收到游戏距离太远反馈，停止重复施法：":"")+"猎人技能"+digit+"距离不足，先F接近目标，保留当前技能等待进入射程。":"猎人：校正目标朝向后继续技能。",70);face.AllowApproach=approach;return face;}
             if(approach)return Cmd(QuickAction.None,"等待进入当前猎人技能的射程。",0);
             if(now<nextSkill)return Cmd(QuickAction.None,"等待猎人技能间隔。",0);
@@ -501,7 +518,7 @@ namespace WoWProbe
                 if(deferredCorpses.Count>=8)return Stop("待处理尸体超过8具，停止检查持续攻击来源。");
                 deferredCorpses.Push(new DeferredCorpse{Token=token,Corpse=corpse,Loots=creditedLoots,Skins=creditedSkins});
                 token=0;corpse=null;looted=false;nextScan=now;urgentDefenseScan=true;nextCorpseCancel=now+300;c.Report=true;
-                if(!(o.Casting||o.Channeling)){urgentDefenseScan=false;c.Action=CanAcquire(o,attackHostile)?QuickAction.None:QuickAction.Scan;c.Key=(ushort)(c.Action==QuickAction.Scan?9:0);c.Reason="放弃本次拾取剥皮，优先处理攻击者；脱战后重新核验未完成尸体。";}
+                if(!(o.Casting||o.Channeling)){urgentDefenseScan=false;if(!Attacker(o))return SelectAttacker(now);c.Action=QuickAction.None;c.Key=0;c.Reason="放弃本次拾取剥皮，优先处理攻击者；脱战后重新核验未完成尸体。";}
                 if(o.Casting||o.Channeling){c.Action=QuickAction.InterruptSkin;c.Key=27;c.Reason="剥皮期间受到攻击：取消本次施法，先处理攻击者。";}
             }
             else if(corpse.Done){inspectedCorpses.Add(token);token=0;corpse=null;nextScan=now;if(route!=null)route.BeginNearbySearch(o,now);}
@@ -530,7 +547,8 @@ namespace WoWProbe
             if(c.Action==QuickAction.StealthEnter||c.Action==QuickAction.StealthHold)return !o.InCombat;
             if(c.Action==QuickAction.StealthExit)return !o.InCombat&&o.Health==100;
             if(c.Action==QuickAction.Vanish)return o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3;
-            if(c.Action==QuickAction.Skill&&!c.HunterSkill&&!c.RangedSkill&&!c.MeleeConfirmed&&(!o.RangeKnown||!o.TargetInRange))return false;
+            if(c.Counterattack&&!Attacker(o))return false;
+            if(c.Action==QuickAction.Skill&&!c.Counterattack&&!c.HunterSkill&&!c.RangedSkill&&!c.MeleeConfirmed&&(!o.RangeKnown||!o.TargetInRange))return false;
             if(c.Action==QuickAction.Skill&&c.RangedSkill&&!RangedKeyAllowed(c.Key,o,c.MeleeConfirmed,c.InputStarted))return false;
             if(!o.InCombat&&Contested(o)&&(c.Action==QuickAction.Face||c.Action==QuickAction.Skill||c.Action==QuickAction.RouteProbe))return false;
             if(c.Action==QuickAction.InterruptSkin)return (c.PriorityPetRecovery?o.PetStateKnown&&o.PetDead&&o.CastingKnown:o.InCombat)&&(o.Casting||o.Channeling);
