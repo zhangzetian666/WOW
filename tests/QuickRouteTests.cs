@@ -80,6 +80,16 @@ class QuickRouteTests
         Test("attacks during food or return interrupt movement and food even with full bags",()=>{for(int i=0;i<2;i++){var o=O();var f=new QuickRouteFollower(Plan(),o);var e=new QuickCombat(o,750,false,f);if(i==0){o.Health=60;Check(Step(e,o,0).Action==QuickAction.Food);}else{f.Interrupt(o);o.Y=.51;f.Resume();}o.InCombat=true;o.BagFull=true;Target(o);o.TargetReaction=2;Step(e,o,100);Check(Step(e,o,200).Action==QuickAction.Face);o.TargetDead=true;o.TargetCanAttack=false;Step(e,o,300);Step(e,o,400);Check(e.Kills==1);}});
         Test("empty route segments keep scanning and advancing for many patrol laps",()=>{var o=O();var p=Plan();var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,2600,true);Step(f,o,2600);int motion=0;for(int i=0;i<300;i++){o.X=f.TargetX;o.Y=f.TargetY;var c=Step(f,o,2700+i*250);Check(c.Action!=QuickAction.Stop);if(c.RouteMovement)motion++;}Check(motion>150&&f.Laps>1);});
         Test("self defense finishes then nearby search can expire into a route back",()=>{var o=O();var f=new QuickRouteFollower(Plan(),o);f.Interrupt(o);o.Y=.53;o.InCombat=true;Target(o);o.TargetReaction=2;var e=new QuickCombat(O(),750,false,f);Step(e,o,0);Check(Step(e,o,100).Action==QuickAction.Face);o.TargetDead=true;o.TargetCanAttack=false;o.InCombat=false;Step(e,o,200);Step(e,o,300);o.LootEventsKnown=true;o.LootOpened=o.LootClosed=1;Step(e,o,1000);o.TargetExists=false;Step(e,o,1100);var c=Step(e,o,3700);Check(e.Kills==1&&f.Joining&&c.RouteMovement&&QuickCombat.Matches(c,o));});
+        Test("patrol Tab reserves fresh candidates and skips contested mobs",()=>{
+            var o=O();var f=new QuickRouteFollower(Plan(),o);var e=new QuickCombat(o,750,false,f);
+            var scan=Step(e,o,0);Check(scan.PatrolScan&&QuickCombat.Matches(scan,o));
+            Target(o);Check(!QuickCombat.Matches(scan,o));
+            o.TargetClaimKnown=o.TargetClaimedByOther=true;
+            Check(QuickCombat.Matches(scan,o)&&!e.ShouldAcquire(o,100));
+            Check(Step(e,o,500).PatrolScan);
+            o.TargetClaimedByOther=false;Check(e.ShouldAcquire(o,600));
+            Step(e,o,600);Check(Step(e,o,700).Action==QuickAction.Face);
+        });
         Test("melee scans while returning and accepts a live flank target inside pursuit bounds",()=>{
             var o=O();o.X=.53;o.Y=.51;
             var f=new QuickRouteFollower(Plan(),o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,2600,true);

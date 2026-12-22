@@ -6,7 +6,7 @@ namespace WoWProbe
     public enum QuickAction { None, Scan, Turn, Face, Skill, Loot, Skin, CorpseSelect, Food, Drink, BackOff, DetourTurn, DetourForward, Patrol, Defensive, Reacquire, Stop, RouteProbe, ReturnToRoute, CounterTurn, CounterStep, CorpseApproach, InterruptSkin, Vanish, StealthEnter, StealthExit, StealthHold, RangedStop, HunterAspect, HunterRevivePet, HunterSummonPet }
     public sealed class QuickCommand
     {
-        public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
+        public bool PatrolScan;public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
         public bool Counterattack,RequireLootable,HunterSkill,HunterDefense,HunterPetMelee,Riposte;public int HealthAtIssue;
         public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
         public QuickAction Action; public ushort Key; public uint Token;public HashSet<uint> IgnoredTargets; public string Reason,SelectName;public int Hold;public bool Report,MouseTurn,RouteMovement,PauseForward,CombatRecovery;public QuickRouteFollower RouteContext;
@@ -425,7 +425,13 @@ namespace WoWProbe
             {
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
                 returnMotionStarted=route.Returning&&!route.SearchingNearby;
-                if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan){nextScan=now+(!rangedCombat&&!hunterMode?800:1200);return Cmd(QuickAction.Scan,"移动中扫描附近怪物；附近无目标再前往巡航点。",9);}
+                if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan){
+                    nextScan=now+(!rangedCombat&&!hunterMode?500:1200);
+                    var scan=Cmd(QuickAction.Scan,"移动中扫描附近怪物；附近无目标再前往巡航点。",9);
+                    scan.PatrolScan=true;scan.IgnoredTargets=new HashSet<uint>();
+                    foreach(var skip in skippedTargets)if(now<skip.Value)scan.IgnoredTargets.Add(skip.Key);
+                    return scan;
+                }
                 var movement=route.Step(o,now);movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
             }
             if(!o.InCombat&&searchTurning)
@@ -594,7 +600,8 @@ namespace WoWProbe
             if(c.Action==QuickAction.ReturnToRoute)return c.RouteContext!=null&&c.RouteContext.Returning&&!o.InCombat;
             if(c.Action==QuickAction.RouteProbe)return c.RouteContext!=null&&!c.RouteContext.Returning&&!o.InCombat&&CanAcquire(o,c.AttackHostile)&&o.TargetToken==c.Token&&!o.TargetPositionKnown;
             if(c.RouteContext!=null&&(c.Action==QuickAction.Face||c.Action==QuickAction.Skill)&&!c.RouteContext.TargetAllowed(o))return false;
-            if(c.Action==QuickAction.Scan)return true;
+            if(c.Action==QuickAction.Scan)return !c.PatrolScan||c.InputStarted||(!o.InCombat&&
+                !(CanAcquire(o,c.AttackHostile)&&c.RouteContext.MayAcquire(o)&&!c.IgnoredTargets.Contains(o.TargetToken)));
             if(c.Action==QuickAction.CorpseSelect)return !o.InCombat;
             if(c.Action==QuickAction.Reacquire)return !o.TargetExists||o.TargetIdentityKnown&&o.TargetToken==c.Token&&!o.TargetIsPlayer;
             if(!ownedChat&&o.ChatOpenKnown&&o.ChatOpen)return false;
