@@ -29,7 +29,7 @@ namespace WoWProbe
         {
             if(lastInclusive<firstInclusive)throw new ArgumentException("洗牌袋区间无效。");
             if(recentExclusion<0)throw new ArgumentException("最近排除数量无效。");
-            first=firstInclusive;last=lastInclusive;this.recentExclusion=recentExclusion;Refill();
+            first=firstInclusive;last=lastInclusive;this.recentExclusion=Math.Min(last-first,recentExclusion);Refill();
         }
         void Refill()
         {
@@ -54,7 +54,7 @@ namespace WoWProbe
         public void NoteRecent(int value)
         {
             if(recentExclusion<=0)return;
-            recent.Remove(value);recent.Add(value);
+            bag.Remove(value);recent.Remove(value);recent.Add(value);
             while(recent.Count>recentExclusion)recent.RemoveAt(0);
         }
         public int Next()

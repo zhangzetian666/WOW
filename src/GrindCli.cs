@@ -146,7 +146,7 @@ namespace WoWProbe
 
                 try
                 {
-                    write("固定路线："+plan.Route.Name+"，路点"+plan.Route.Points.Count+"，按顺序循环；允许偏离"+(plan.CorridorWidth*100).ToString("F2")+"坐标点。");
+                    write("固定路线："+plan.Route.Name+"，路点"+plan.Route.Points.Count+"，洗牌巡航，避开最近最多三个点；允许偏离"+(plan.CorridorWidth*100).ToString("F2")+"坐标点。");
                     if(obsoleteRepair)write("已取消过期零耐久修理行程：当前最低装备耐久="+(anchor.Durability/100.0).ToString("F2")+"%，无红装且背包未满；按当前巡航方案继续，位于NPC途中时沿录制路线返回。");
                     if(obsoleteSale)write("已取消过期包满售卖去程：当前背包未满且装备仍可用；已录NPC路线保留，使用当前巡航方案，位于NPC途中时沿录制路线返回。");
                     QuickRoutePlan.Save(prefix+"-patrol.json",plan);

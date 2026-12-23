@@ -44,6 +44,7 @@ namespace WoWProbe
         readonly bool hunterMode;readonly QuickHunterState hunterState;
         bool hunterDefending,hunterPetMelee,hunterAnnounced,rangedDefenseNeeded;int hunterIndex,lastHealth=255;
         bool HunterUsingMelee {get{return hunterDefending||hunterPetMelee;}}
+        bool hunterRetry;
         bool hunterIssued,hunterIssuedDefense,hunterRangeBlocked,hunterErrorSeen;
         int hunterIssuedOpening,hunterIssuedLoop,hunterIssuedIndex;long hunterIssuedAt;uint hunterIssuedToken;
         double hunterBlockedX,hunterBlockedY;
@@ -55,6 +56,7 @@ namespace WoWProbe
             if(command.Action==QuickAction.HunterRevivePet||command.Action==QuickAction.HunterSummonPet){hunterState.Pet.InputCompleted(command,last);return;}
             if(command.Action==QuickAction.HunterAspect){hunterState.AspectInputCompleted();return;}
             if(!command.HunterSkill||command.Token!=token)return;
+            if(hunterIssuedDefense!=command.HunterDefense||hunterIssuedOpening!=opening||hunterIssuedLoop!=loopIndex||hunterIssuedIndex!=hunterIndex)hunterRetry=false;
             hunterIssued=true;hunterIssuedDefense=command.HunterDefense;hunterIssuedOpening=opening;hunterIssuedLoop=loopIndex;hunterIssuedIndex=hunterIndex;hunterIssuedAt=last;hunterIssuedToken=token;
             hunterIssuedFailuresKnown=command.CastFailuresKnown;hunterIssuedFailures=command.CastFailuresAtIssue;
             if(command.HunterDefense)hunterIndex++;
@@ -99,7 +101,7 @@ namespace WoWProbe
             turn.Report=true;nextCorrection=now+turn.Hold+450;return turn;
         }
         static bool Attacker(FarmObservation o)
-        {return o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer&&GrindRecoveryPolicy.CanAttack(o);}
+        {return o.InCombat&&(o.TargetVictimKnown&&o.TargetTargetsPlayer||AttackingOwnPet(o)&&!(o.TargetClaimKnown&&o.TargetClaimedByOther))&&GrindRecoveryPolicy.CanAttack(o);}
         QuickCommand SelectAttacker(long now)
         {
             if(now-lastDefenseScan<300)return Cmd(QuickAction.None,"等待Tab切换反馈。",0);
@@ -206,7 +208,7 @@ namespace WoWProbe
             }
             bool petMelee=(hunterMode||rangedCombat)&&PetMeleeNeeded(o);
             if(petMelee!=hunterPetMelee)
-            {hunterPetMelee=petMelee;hunterAnnounced=hunterIssued=hunterRangeBlocked=false;hunterIndex=0;nextSkill=nextFace=now;}
+            {hunterPetMelee=petMelee;hunterRetry=hunterAnnounced=hunterIssued=hunterRangeBlocked=false;hunterIndex=0;nextSkill=nextFace=now;}
             if(!o.CastingKnown)return Stop("施法状态不可读。");
             if(o.Health>=30&&vanishAt<0)vanishLatched=false;
             if(vanishAt>=0)
@@ -325,7 +327,7 @@ namespace WoWProbe
                 deadFrames=0;
                 if(!o.TargetCanAttack)return Stop("目标不再可攻击。");
 
-                if(counter&&!hunterMode&&!rangedCombat&&Attacker(o)){
+                if((counter&&!hunterMode&&!rangedCombat||HunterUsingMelee&&(counter||o.FacingError))&&Attacker(o)){
                     var correction=CorrectCounterFacing(o,now);if(correction!=null)return correction;
                 }
                 if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
@@ -420,7 +422,7 @@ namespace WoWProbe
                 return Cmd(QuickAction.None,"等待下一拍技能。",0);
             }
             if(ShouldAcquire(o,now))
-            {returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
+            {returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;hunterRetry=hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
             if(route!=null&&!o.InCombat)
             {
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
@@ -479,16 +481,17 @@ namespace WoWProbe
             if(o.RangeErrorActive&&!hunterErrorSeen)
             {
                 hunterErrorSeen=true;
-                if(hunterIssued&&hunterIssuedToken==token&&now-hunterIssuedAt<=2500&&(!HunterUsingMelee||hunterIssuedDefense))
+                if(hunterIssued&&hunterIssuedToken==token&&now-hunterIssuedAt<=2500&&HunterUsingMelee==hunterIssuedDefense)
                 {
                     opening=hunterIssuedOpening;loopIndex=hunterIssuedLoop;hunterIndex=hunterIssuedIndex;
                     hunterRangeBlocked=true;hunterBlockedX=o.X;hunterBlockedY=o.Y;nextFace=now;nextSkill=now;
                     hunterIssued=false;
                 }
             }
-            if(hunterIssued&&hunterIssuedFailuresKnown&&o.CastEventsKnown&&o.CastFailed!=hunterIssuedFailures&&hunterIssuedToken==token&&now-hunterIssuedAt<=2500&&(!HunterUsingMelee||hunterIssuedDefense))
+            if(hunterIssued&&hunterIssuedFailuresKnown&&o.CastEventsKnown&&o.CastFailed!=hunterIssuedFailures&&hunterIssuedToken==token&&now-hunterIssuedAt<=2500&&HunterUsingMelee==hunterIssuedDefense)
             {
-                opening=hunterIssuedOpening;loopIndex=hunterIssuedLoop;hunterIndex=hunterIssuedIndex;hunterIssued=false;nextSkill=now+500;
+                if(hunterRetry){hunterIssued=hunterRetry=false;var skip=Cmd(QuickAction.None,"猎人技能重试仍失败，继续下一格。",0);skip.Report=true;return skip;}
+                hunterRetry=true;opening=hunterIssuedOpening;loopIndex=hunterIssuedLoop;hunterIndex=hunterIssuedIndex;hunterIssued=false;nextSkill=now+500;
                 var failed=Cmd(QuickAction.None,"猎人技能施放失败：保留刚才的按键，等待冷却和射程后重试，不跳过后续技能。",0);failed.Report=true;return failed;
             }
             if(HunterUsingMelee&&!hunterAnnounced)

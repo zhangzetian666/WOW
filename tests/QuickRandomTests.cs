@@ -44,6 +44,12 @@ class QuickRandomTests
             }
             Check(p.Route.Fingerprint()==before);
         });
+        Test("patrol avoids three recent stops across laps and scales down on short paths",()=>{
+            for(int n=2;n<=15;n++){
+                var bag=new QuickShuffleBag(1,n,3);bag.NoteRecent(1);var history=new List<int>{1};
+                for(int i=0;i<300;i++){int v=bag.Next();Check(!history.Contains(v));history.Add(v);if(history.Count>Math.Min(n-1,3))history.RemoveAt(0);}
+            }
+        });
         Test("shuffle bag issues every waypoint once per bag with no boundary repeat",()=>{
             var bag=new QuickShuffleBag(1,4);var first=new List<int>();for(int i=0;i<4;i++)first.Add(bag.Next());
             Check(first.OrderBy(x=>x).SequenceEqual(new[]{1,2,3,4}));

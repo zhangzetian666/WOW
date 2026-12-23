@@ -146,6 +146,16 @@ namespace WoWProbe
         public bool Returning {get;private set;}
         public bool Joining {get;private set;}
         public bool SearchingNearby {get;private set;}
+        bool resumePatrol,legActive;
+        double legX,legY;
+        bool InTransit(FarmObservation o)
+        {
+            if(!legActive||Returning||suspended||o.InCombat)return false;
+            double s=Plan.Calibration.AxisScale,dx=(TargetX-legX)*s,dy=TargetY-legY;
+            double x=(o.X-legX)*s,y=o.Y-legY;
+            double t=Math.Max(0,Math.Min(1,(x*dx+y*dy)/Math.Max(1e-12,dx*dx+dy*dy)));
+            return Math.Sqrt((x-t*dx)*(x-t*dx)+(y-t*dy)*(y-t*dy))<=Plan.CorridorWidth;
+        }
         double nearbyX,nearbyY;long nearbyUntil=-1;
         RouteDocument serviceReturn;int serviceReturnIndex;
         public bool ReturningFromService {get{return serviceReturn!=null;}}
@@ -155,8 +165,8 @@ namespace WoWProbe
         {
             plan.Validate(true);Plan=plan.Clone();variants=QuickRouteVariants.For(plan,plan.Route,20);ChooseRoute();
             // Interior waypoints are indices 1..Count-1 (the last equals the closed start).
-            // 最近走过的 2 个路点不参与随机挑选，避免在刚去过的点之间原地打转。
-            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1,2);
+            // 最近走过的 3 个路点不参与随机挑选，避免在刚去过的点之间原地打转。
+            waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1,3);
             if(start==null||!start.Fresh||!start.KnownCore||start.ReadFailures!=0||!Plan.MapMatches(start))throw new InvalidOperationException("角色地图状态与路线不匹配。");
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
             if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;TargetIndex=1;Returning=true;return;}
@@ -177,7 +187,7 @@ namespace WoWProbe
         public bool OnRoute(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.Contains(o.X,o.Y);}
         bool InNearbyArea(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)&&NavigationMath.Distance(o.X-nearbyX,o.Y-nearbyY,Plan.Calibration.AxisScale)<=Plan.CombatRadius;}
         public double PursuitDistance(FarmObservation o){double d=Plan.DistanceToRoute(o.X,o.Y);return SearchingNearby||suspended?Math.Min(d,NavigationMath.Distance(o.X-nearbyX,o.Y-nearbyY,Plan.Calibration.AxisScale)):d;}
-        public void BeginNearbySearch(FarmObservation o,long now){if(ReturningFromService)return;nearbyX=o.X;nearbyY=o.Y;SearchingNearby=true;nearbyUntil=now+2500;}
+        public void BeginNearbySearch(FarmObservation o,long now){if(ReturningFromService)return;resumePatrol=!Joining;nearbyX=o.X;nearbyY=o.Y;SearchingNearby=true;nearbyUntil=now+2500;}
         public void TickNearbySearch(FarmObservation o,long now,bool idle)
         {
             if(ReturningFromService)return;
@@ -186,6 +196,7 @@ namespace WoWProbe
             if(nearbyUntil<0)nearbyUntil=now+2500;
             if(now<nearbyUntil)return;
             SearchingNearby=false;
+            if((resumePatrol||legActive)&&OnRoute(o)&&!Joining){resumePatrol=false;legActive=true;legX=o.X;legY=o.Y;suspended=Returning=false;progressAt=targetAt=-1;return;}
             JoinNearest(o);
         }
         void JoinNearest(FarmObservation o)
@@ -197,13 +208,14 @@ namespace WoWProbe
         public bool TryRejoin(FarmObservation o)
         {
             if(o==null||!o.Fresh||!o.KnownCore||o.ReadFailures!=0||o.PlayerDead||o.PlayerGhost||o.InCombat||!Plan.MapMatches(o)||!NavigationMath.InRange(o.X,0,1)||!NavigationMath.InRange(o.Y,0,1)||!NavigationMath.Finite(o.Facing)||ReturningFromService)return false;
-            SearchingNearby=false;JoinNearest(o);return true;
+            SearchingNearby=false;
+            resumePatrol=false;JoinNearest(o);return true;
         }
         public bool InCombatArea(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.WithinCombatArea(o.X,o.Y);}
         public void ObserveCombat(FarmObservation o)
         {if(o!=null&&o.InCombat&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)){double d=Plan.DistanceToRoute(o.X,o.Y);if(d<=.1)defenseRadius=Math.Max(defenseRadius,d+.002);}}
         public bool CanOperate(FarmObservation o)
-        {return o!=null&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)&&(Joining||InNearbyArea(o)&&(SearchingNearby||suspended)||o.InCombat&&Plan.DistanceToRoute(o.X,o.Y)<=.1||InCombatArea(o)&&(OnRoute(o)||Returning||suspended)|| (Returning||suspended)&&Plan.DistanceToRoute(o.X,o.Y)<=defenseRadius);}
+        {return o!=null&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)&&(Joining||InTransit(o)||InNearbyArea(o)&&(SearchingNearby||suspended)||o.InCombat&&Plan.DistanceToRoute(o.X,o.Y)<=.1||InCombatArea(o)&&(OnRoute(o)||Returning||suspended)|| (Returning||suspended)&&Plan.DistanceToRoute(o.X,o.Y)<=defenseRadius);}
         public bool TargetAllowed(FarmObservation o)
         {return o!=null&&Plan.MapMatches(o)&&(o.InCombat&&CanOperate(o)||(InCombatArea(o)||InNearbyArea(o)&&(SearchingNearby||suspended))&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY)||NavigationMath.Distance(o.TargetX-nearbyX,o.TargetY-nearbyY,Plan.Calibration.AxisScale)<=Plan.CombatRadius));}
         public bool ScanOnReturn(FarmObservation o)
@@ -216,7 +228,7 @@ namespace WoWProbe
         {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||OnRoute(o)&&!Returning&&!suspended||ScanOnReturn(o)&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY))));}
         public void Interrupt(FarmObservation o)
         {
-            escapePhase=0;if(!suspended){if(!Returning)Plan.ProjectSegment(o.X,o.Y,TargetIndex,out returnX,out returnY);suspended=true;}
+            escapePhase=0;if(!suspended){if(!Returning){int end;Plan.Project(o.X,o.Y,out returnX,out returnY,out end);}suspended=true;}
         }
         public void Resume(){if(suspended){Returning=true;suspended=false;progressAt=targetAt=-1;}}
         public QuickCommand Step(FarmObservation o,long now)
@@ -226,6 +238,7 @@ namespace WoWProbe
             if(!CanOperate(o))return C(QuickAction.Stop,"角色超出巡航或追怪返回范围，已停止。",0,0);
             if(sequence==o.Sequence)return C(QuickAction.None,"等待路线位置更新。",0,0);sequence=o.Sequence;
             if(suspended)Resume();
+            if(!legActive&&!Returning){legActive=true;legX=o.X;legY=o.Y;}
             if(targetAt<0)targetAt=now;if(now-targetAt>120000)return C(QuickAction.Stop,"两分钟未到达下一个路点，请检查路线与移动标定。",0,0);
             if(progressAt<0){progressAt=now;progressX=o.X;progressY=o.Y;}
             if(NavigationMath.Distance(o.X-progressX,o.Y-progressY,Plan.Calibration.AxisScale)>.0002){progressAt=now;progressX=o.X;progressY=o.Y;}
@@ -244,9 +257,11 @@ namespace WoWProbe
                     serviceReturn=null;JoinNearest(o);
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
-                waypointBag.NoteRecent(TargetIndex);
+                if(!Returning)waypointBag.NoteRecent(TargetIndex);
+                else if(Joining)waypointBag.NoteRecent(TargetIndex==1?Plan.Route.Points.Count-1:TargetIndex-1);
                 if(Returning){Returning=Joining=false;defenseRadius=0;SetTarget(TargetIndex);}
                 else AdvanceTarget();
+                legActive=true;legX=o.X;legY=o.Y;
                 tx=TargetX;ty=TargetY;
             }
             var calibration=Plan.Calibration;

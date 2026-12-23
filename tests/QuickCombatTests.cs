@@ -178,6 +178,19 @@ class QuickCombatTests
             o.Health=100;c=Step(e,o,1900);Check(c.HunterDefense&&c.Key==50);
             o.InCombat=false;o.TargetToken=124;Step(e,o,2000);c=Step(e,o,2100);Check(!c.HunterDefense);
         });
+        Test("hunter in melee turns toward pet attacker after facing error",()=>{
+            var o=Observation();o.ActionRangeKnownMask=127;o.ActionsInRangeMask=3;o.MeleeActionsMask=3;o.RangedActionsMask=60;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.RangeKnown=o.TargetInRange=true;
+            var e=Hunter(o,null,true);Step(e,o,0);o.FacingError=true;
+            var turn=Step(e,o,100);Check(turn.Action==QuickAction.CounterTurn&&QuickCombat.Matches(turn,o));
+            o.TargetClaimKnown=o.TargetClaimedByOther=true;Check(!QuickCombat.Matches(turn,o));
+        });
+        Test("hunter persistent failure advances after one retry per slot",()=>{
+            var o=Observation();o.ActionRangeKnownMask=o.ActionsInRangeMask=127;o.CastEventsKnown=true;
+            var e=Hunter(o,null,true);string keys="";
+            for(int t=0;t<7000&&keys.Length<5;t+=100){var c=Step(e,o,t);if(c.HunterSkill){keys+=(char)c.Key;e.HunterInputCompleted(c);o.CastFailed++;}}
+            Check(keys=="44556");
+        });
         Test("hunter failed key five retries five after readiness instead of dropping it or restarting at four",()=>{
             var o=Observation();o.ActionRangeKnownMask=o.ActionsInRangeMask=127;o.CastEventsKnown=true;
             var e=new QuickCombat(o,720,false,null,"567","567",80,0,false,null,true,true);Step(e,o,0);Step(e,o,40);
