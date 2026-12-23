@@ -185,6 +185,36 @@ class QuickCombatTests
             var turn=Step(e,o,100);Check(turn.Action==QuickAction.CounterTurn&&QuickCombat.Matches(turn,o));
             o.TargetClaimKnown=o.TargetClaimedByOther=true;Check(!QuickCombat.Matches(turn,o));
         });
+        Test("second attacker switches to pet while previous corpse is deferred",()=>{
+            var o=Observation();o.LootKnown=o.Lootable=true;o.TargetPositionKnown=false;
+            var e=Hunter(o,null,true);Step(e,o,0);o.TargetDead=true;o.TargetCanAttack=false;
+            Step(e,o,100);Step(e,o,200);o.InCombat=true;
+            Step(e,o,300);var tab=Step(e,o,2900);if(tab.Action!=QuickAction.Scan)throw new Exception(tab.Reason);
+            o.TargetToken++;o.TargetDead=false;o.TargetCanAttack=o.TargetVictimKnown=o.TargetTargetsPlayer=true;
+            o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=34;
+            Step(e,o,3000);Step(e,o,3100);o.TargetTargetsPlayer=false;
+            o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=true;
+            o.FacingError=true;var turn=Step(e,o,3200);if(turn.Action!=QuickAction.CounterTurn||!QuickCombat.Matches(turn,o))throw new Exception(turn.Reason);o.FacingError=false;
+            string keys="";
+            for(int t=3300;t<6100;t+=100){var c=Step(e,o,t);Check(c.Key!=70&&c.Action!=QuickAction.Skin&&c.Action!=QuickAction.Loot);
+                if(c.HunterSkill){Check(QuickCombat.Matches(c,o));keys+=(char)c.Key;e.HunterInputCompleted(c);}}
+            Check(keys.StartsWith("12"));
+        });
+        Test("00:52 full health pet assist uses 12 despite missing slot two melee classification",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=34;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+            var e=Hunter(o,null,true);string keys="";
+            for(int t=0;t<4000;t+=100){var c=Step(e,o,t);Check(c.Key!=70&&c.Action!=QuickAction.Skin&&c.Action!=QuickAction.Loot);
+                if(c.HunterSkill){Check(c.HunterPetMelee&&QuickCombat.Matches(c,o));keys+=(char)c.Key;e.HunterInputCompleted(c);}}
+            Check(keys.StartsWith("1212"));
+        });
+        Test("pet assist rechecks range after two seconds without assuming melee at distance",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=32;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+            var e=Hunter(o,null,true);bool fired=false;
+            for(int t=0;t<4000;t+=100){var c=Step(e,o,t);if(c.HunterSkill){Check(t>=2000&&c.Key==54&&QuickCombat.Matches(c,o));fired=true;break;}}
+            Check(fired);
+        });
         Test("hunter persistent failure advances after one retry per slot",()=>{
             var o=Observation();o.ActionRangeKnownMask=o.ActionsInRangeMask=127;o.CastEventsKnown=true;
             var e=Hunter(o,null,true);string keys="";
