@@ -6,6 +6,7 @@ namespace WoWProbe
 {
     public sealed class QuickRoutePlan
     {
+        internal bool IgnoreClosure;
         public int SchemaVersion=1;
         public RouteDocument Route=new RouteDocument();
         public NavigationCalibration Calibration=new NavigationCalibration();
@@ -68,7 +69,7 @@ namespace WoWProbe
         public void Project(double x,double y,out double px,out double py,out int end)
         {
             px=py=Double.NaN;end=1;double best=Double.PositiveInfinity,scale=Calibration.AxisScale;
-            for(int i=1;i<Route.Points.Count;i++)
+            for(int i=1;i<Route.Points.Count-(IgnoreClosure?1:0);i++)
             {
                 var a=Route.Points[i-1];var b=Route.Points[i];double dx=(b.X-a.X)*scale,dy=b.Y-a.Y,d=dx*dx+dy*dy;
                 double t=d<=1e-20?0:Math.Max(0,Math.Min(1,((x-a.X)*scale*dx+(y-a.Y)*dy)/d));
@@ -120,23 +121,58 @@ namespace WoWProbe
     public sealed class QuickRouteFollower
     {
         public QuickRoutePlan Plan {get;private set;}
-        readonly System.Collections.Generic.List<RouteDocument> variants;
-        public int ChosenRoute {get;private set;}public int RouteRevision {get;private set;}
-        void ChooseRoute(){ChosenRoute=QuickRandom.Next(variants.Count);Plan.Route=variants[ChosenRoute].Clone();RouteRevision++;}
+        public int ChosenRoute {get{return 0;}}public int RouteRevision {get;private set;}
         public int TargetIndex {get;private set;}public int Laps {get;private set;}
-        // Shuffle-bag patrol: each recorded waypoint is visited exactly once per bag in a
-        // random permutation, the last two visited waypoints are excluded from the next
-        // draws (including across a refill), and the navigation point is a bounded jitter around it.
         readonly QuickShuffleBag waypointBag;
         public double TargetX {get;private set;}
         public double TargetY {get;private set;}
+        public int Hop {get;private set;}
+        int Count {get{return Plan.Route.Points.Count-1;}}
+        int previous=-1,blocked=-1;
+        long blockedUntil;
+        bool retreating;
+        double Edge(int i)
+        {
+            var a=Plan.Route.Points[i];var b=Plan.Route.Points[i+1];
+            return NavigationMath.Distance(b.X-a.X,b.Y-a.Y,Plan.Calibration.AxisScale);
+        }
+        double Cost(int from,int goal,int direction)
+        {
+            double distance=0;
+            if(direction<0&&!Plan.Route.AllowReverse)return double.PositiveInfinity;
+            for(int i=from;i!=goal;i=(i+direction+Count)%Count){
+                int edge=direction>0?i:(i+Count-1)%Count;
+                if((edge==Count-1&&Plan.IgnoreClosure)||((edge==blocked||Count==2&&blocked>=0)&&last<blockedUntil))
+                    return double.PositiveInfinity;
+                distance+=Edge(edge);
+            }
+            return distance;
+        }
+        void Aim(int node)
+        {
+            Hop=node;var w=Plan.Route.Points[node];TargetX=w.X;TargetY=w.Y;
+        }
         void SetTarget(int index)
         {
-            TargetIndex=index;var w=Plan.Route.Points[index];
-            double radius=Plan.CorridorWidth*(.2+.5*QuickRandom.Fraction());
-            double angle=QuickRandom.Fraction()*Math.PI*2;
-            TargetX=Math.Max(0,Math.Min(1,w.X+Math.Cos(angle)*radius/Plan.Calibration.AxisScale));
-            TargetY=Math.Max(0,Math.Min(1,w.Y+Math.Sin(angle)*radius));
+            TargetIndex=index;previous=-1;retreating=false;Aim(index%Count);
+        }
+        void NextHop(int from)
+        {
+            int goal=TargetIndex%Count;
+            double forward=Cost(from,goal,1),reverse=Cost(from,goal,-1);
+            if(double.IsInfinity(Math.Min(forward,reverse))){
+                // The blocked edge splits an open trail. Keep patrolling the reachable side.
+                double best=0;
+                for(int i=0;i<Count;i++){
+                    double d=Math.Min(Cost(from,i,1),Cost(from,i,-1));
+                    if(!double.IsInfinity(d)&&d>best){best=d;goal=i;}
+                }
+                if(best==0){retreating=true;Aim(from);return;}
+                TargetIndex=goal==0?Count:goal;
+                forward=Cost(from,goal,1);reverse=Cost(from,goal,-1);
+            }
+            previous=from;
+            Aim((from+(forward<=reverse?1:-1)+Count)%Count);
         }
         int draws;
         bool correcting,farLeg;
@@ -148,8 +184,8 @@ namespace WoWProbe
                 var p=Plan.Route.Points[i];
                 return NavigationMath.Distance(p.X-o.X,p.Y-o.Y,Plan.Calibration.AxisScale);
             },farLeg);
-            if(waypointBag.Refills>refills){Laps++;ChooseRoute();}
-            SetTarget(next);
+            if(waypointBag.Refills>refills){Laps++;RouteRevision++;}
+            TargetIndex=next;if(next%Count!=Hop)NextHop(Hop);
         }
         public bool Returning {get;private set;}
         public bool Joining {get;private set;}
@@ -171,13 +207,16 @@ namespace WoWProbe
         int escapePhase,escapeAttempts;double escapeFacing;long escapeDeadline;
         public QuickRouteFollower(QuickRoutePlan plan,FarmObservation start)
         {
-            plan.Validate(true);Plan=plan.Clone();variants=QuickRouteVariants.For(plan,plan.Route,20);ChooseRoute();
+            plan.Validate(true);Plan=plan.Clone();RouteRevision=1;
+            double longest=0;
+            for(int i=0;i<Count-1;i++)longest=Math.Max(longest,Edge(i));
+            Plan.IgnoreClosure=Count>2&&Edge(Count-1)>1.5*longest;
             // Interior waypoints are indices 1..Count-1 (the last equals the closed start).
             // 最近走过的 3 个路点不参与随机挑选，避免在刚去过的点之间原地打转。
             waypointBag=new QuickShuffleBag(1,Plan.Route.Points.Count-1,3);
             if(start==null||!start.Fresh||!start.KnownCore||start.ReadFailures!=0||!Plan.MapMatches(start))throw new InvalidOperationException("角色地图状态与路线不匹配。");
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
-            if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;TargetIndex=1;Returning=true;return;}
+            if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;SetTarget(1);Returning=true;return;}
             if(!NavigationMath.InRange(start.X,0,1)||!NavigationMath.InRange(start.Y,0,1))throw new InvalidOperationException("当前角色位置不可读。");
             serviceReturn=QuickServicePaths.StartReturn(Plan,start);
             if(serviceReturn!=null){serviceReturnIndex=1;returnX=serviceReturn.Points[1].X;returnY=serviceReturn.Points[1].Y;TargetIndex=1;Returning=Joining=true;SearchingNearby=false;return;}
@@ -204,7 +243,7 @@ namespace WoWProbe
             if(nearbyUntil<0)nearbyUntil=now+2500;
             if(now<nearbyUntil)return;
             SearchingNearby=false;
-            if((resumePatrol||legActive)&&(OnRoute(o)||InTransit(o))&&!Joining){resumePatrol=false;legActive=true;legX=o.X;legY=o.Y;suspended=Returning=false;progressAt=targetAt=-1;return;}
+            if((resumePatrol||legActive)&&(OnRoute(o)||InTransit(o))&&!Joining&&(!legActive||!suspended)){resumePatrol=false;legActive=true;legX=o.X;legY=o.Y;suspended=Returning=false;progressAt=targetAt=-1;return;}
             RecoverLeg(o);
         }
         void RecoverLeg(FarmObservation o)
@@ -244,7 +283,10 @@ namespace WoWProbe
         {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||(OnRoute(o)||InTransit(o))&&!Returning&&!suspended||ScanOnReturn(o)&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY))));}
         public void Interrupt(FarmObservation o)
         {
-            escapePhase=0;if(!suspended){if(!Returning){int end;Plan.Project(o.X,o.Y,out returnX,out returnY,out end);}suspended=true;}
+            escapePhase=0;if(!suspended){if(!Returning){
+                if(previous>=0)Plan.ProjectSegment(o.X,o.Y,((previous+1)%Count==Hop?previous:Hop)+1,out returnX,out returnY);
+                else {int end;Plan.Project(o.X,o.Y,out returnX,out returnY,out end);}
+            }suspended=true;}
         }
         public void Resume(){if(suspended){Returning=true;suspended=false;progressAt=targetAt=-1;}}
         public QuickCommand Step(FarmObservation o,long now)
@@ -254,15 +296,21 @@ namespace WoWProbe
             if(!CanOperate(o))return C(QuickAction.Stop,"角色超出巡航或追怪返回范围，已停止。",0,0);
             if(sequence==o.Sequence)return C(QuickAction.None,"等待路线位置更新。",0,0);sequence=o.Sequence;
             if(suspended)Resume();
-            if(!legActive&&!Returning){legActive=true;legX=o.X;legY=o.Y;}
+            if(!legActive&&!Returning){if(NavigationMath.Distance(o.X-Plan.Route.Points[TargetIndex-1].X,o.Y-Plan.Route.Points[TargetIndex-1].Y,Plan.Calibration.AxisScale)<=Tolerance)previous=TargetIndex-1;legActive=true;legX=o.X;legY=o.Y;}
             if(targetAt<0)targetAt=now;if(now-targetAt>120000)return C(QuickAction.Stop,"两分钟未到达下一个路点，请检查路线与移动标定。",0,0);
             if(progressAt<0){progressAt=now;progressX=o.X;progressY=o.Y;}
             if(NavigationMath.Distance(o.X-progressX,o.Y-progressY,Plan.Calibration.AxisScale)>.0002){progressAt=now;progressX=o.X;progressY=o.Y;}
             if(escapePhase==1){escapePhase=2;escapeFacing=o.Facing;escapeDeadline=now+3000;var mouse=C(QuickAction.DetourTurn,"巡航脱困：按住鼠标右键换视角及角色方向。",(ushort)(escapeAttempts%2==1?39:37),0);mouse.MouseTurn=true;return mouse;}
             if(escapePhase==2){if(!MouseLookInput.TurnObserved(escapeFacing,o.Facing))return now<escapeDeadline?C(QuickAction.None,"等待确认实际转向后再试走。",0,0):C(QuickAction.Stop,"脱困没有观察到角色转向，停止检查右键控制。",0,0);escapePhase=0;progressAt=now;return C(QuickAction.DetourForward,"巡航脱困：已确认换方向，短距离试走后继续原路线。",QuickMovement.Forward,650);}
-            if(now-progressAt>2500){if(++escapeAttempts>3)return C(QuickAction.Stop,"三次换向仍受阻，停止检查障碍或增加绕行路点。",0,0);escapePhase=1;progressAt=now;return C(QuickAction.BackOff,"前进无实际位移：先后退，再右键换方向绕开障碍。",83,250);}
+            if(now-progressAt>2500){if(++escapeAttempts>3&&previous>=0&&Plan.Route.AllowReverse&&!Returning&&!retreating){
+                    blocked=(previous+1)%Count==Hop?previous:Hop;
+                    blockedUntil=now+180000;retreating=true;Aim(previous);
+                    progressAt=targetAt=now;escapeAttempts=0;
+                    return C(QuickAction.None,"路段受阻，退回路点"+(previous+1)+"，三分钟内避开该路段。",0,0);
+                }
+                if(escapeAttempts>3)return C(QuickAction.Stop,"三次换向仍受阻，停止检查障碍或增加绕行路点。",0,0);escapePhase=1;progressAt=now;return C(QuickAction.BackOff,"前进无实际位移：先后退，再右键换方向绕开障碍。",83,250);}
             double tx=Returning?returnX:TargetX,ty=Returning?returnY:TargetY;
-            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Math.Max(Plan.Route.Points[TargetIndex].Tolerance,.0004);
+            double tolerance=ReturningFromService?serviceReturn.Points[serviceReturnIndex].Tolerance:Returning?Tolerance:Math.Max(Plan.Route.Points[Hop].Tolerance,.0004);
             if(NavigationMath.Distance(tx-o.X,ty-o.Y,Plan.Calibration.AxisScale)<=tolerance)
             {
                 progressAt=targetAt=now;escapeAttempts=0;
@@ -273,9 +321,18 @@ namespace WoWProbe
                     serviceReturn=null;JoinNearest(o);
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
-                if(!Returning)waypointBag.NoteRecent(TargetIndex);
+                if(!Returning&&!retreating&&Hop==TargetIndex%Count)waypointBag.NoteRecent(TargetIndex);
                 else if(Joining&&!correcting)waypointBag.NoteRecent(TargetIndex==1?Plan.Route.Points.Count-1:TargetIndex-1);
-                if(Returning){Returning=Joining=false;defenseRadius=0;if(!correcting)SetTarget(TargetIndex);correcting=false;}
+                if(Returning){bool entering=Joining&&!correcting;Returning=Joining=false;defenseRadius=0;if(entering){
+                    int entry=TargetIndex-1;
+                    if(TargetIndex==Count&&Plan.IgnoreClosure)SetTarget(Count-1);
+                    else {SetTarget(TargetIndex);previous=entry;}
+                }correcting=false;}
+                else if(retreating){
+                    retreating=false;NextHop(Hop);
+                    if(retreating)return C(QuickAction.None,"受阻路段暂无替代路线，等待冷却后重试。",0,0);
+                }
+                else if(Hop!=TargetIndex%Count)NextHop(Hop);
                 else AdvanceTarget(o);
                 legActive=true;legX=o.X;legY=o.Y;
                 tx=TargetX;ty=TargetY;
@@ -283,7 +340,7 @@ namespace WoWProbe
             var calibration=Plan.Calibration;
             double bearing=Math.Atan2((tx-o.X)*calibration.AxisScale,-(ty-o.Y));
             double facing=NavigationMath.Normalize(calibration.FacingSign*o.Facing+calibration.FacingOffset),delta=NavigationMath.Normalize(bearing-facing);
-            string label=(ReturningFromService?"沿录制NPC路线原路返回":correcting?"纠偏后继续路点"+(TargetIndex+1):Joining?"前往最近巡航点接入路线":Returning?"返回打怪前的路线位置":(farLeg?"远区":"近区")+"巡航前往路点"+(TargetIndex+1))+"，已完成"+Laps+"圈。";
+            string label=(ReturningFromService?"沿录制NPC路线原路返回":correcting?"纠偏后继续路点"+(TargetIndex+1):Joining?"前往最近巡航点接入路线":Returning?"返回打怪前的路线位置":(farLeg?"远区":"近区")+"巡航目标"+(TargetIndex%Count+1)+"，当前经过路点"+(Hop+1))+"，已完成"+Laps+"圈。";
             if(Math.Abs(delta)>.12){var turn=C(QuickAction.Turn,label,(ushort)(delta>0?39:37),Math.Max(40,Math.Min(120,(int)(Math.Abs(delta)/calibration.TurnRadiansPerSecond*1000))));turn.PauseForward=ReturningFromService||Math.Abs(delta)>.7||NavigationMath.Distance(tx-o.X,ty-o.Y,calibration.AxisScale)<.003&&Math.Abs(delta)>.2;return turn;}
             if(ReturningFromService){var forward=C(QuickAction.Patrol,label,QuickMovement.Forward,Math.Max(60,Math.Min(3000,(int)((NavigationMath.Distance(tx-o.X,ty-o.Y,calibration.AxisScale)-tolerance*.5)/calibration.ForwardUnitsPerSecond*1000))));forward.PauseForward=true;return forward;}
             return C(QuickAction.Patrol,label,QuickMovement.Forward,1000);

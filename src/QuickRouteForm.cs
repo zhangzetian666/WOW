@@ -80,7 +80,7 @@ namespace WoWProbe
             var first=Row();first.AutoSize=true;L(first,"横纵比");first.Controls.Add(axis);L(first,"朝向方向");sign.Items.AddRange(new object[]{"-1","+1"});sign.SelectedIndex=0;first.Controls.Add(sign);L(first,"朝向偏移");first.Controls.Add(offset);settings.Controls.Add(first);
             var second=Row();second.AutoSize=true;L(second,"转速 rad/s");second.Controls.Add(turn);L(second,"移动速度");second.Controls.Add(speed);second.Controls.Add(B("导入标定",ImportCalibration));settings.Controls.Add(second);settings.Controls.Add(confirmed);
             var combat=Row();combat.AutoSize=true;L(combat,"离线追怪范围（坐标点）");combat.Controls.Add(chase);settings.Controls.Add(combat);
-            settings.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(800,0),Text="坐标使用地图显示的0–100。新电脑需核对插件、地图、方向键与移动参数。\n巡航按洗牌袋模式选点：每圈把保存的巡航点随机全排列，逐点走完再重新洗牌，不按输入顺序循环；每个目标在该点附近的随机坐标（受偏离范围限制），不为精确抵达。发现附近黄名怪可离开路线接近、击杀，之后返回巡航。\n主动接近最多12秒且受追怪范围限制。受到攻击优先还击，脱战后再恢复、返回巡航；路段间请避开障碍。"});
+            settings.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(800,0),Text="坐标使用地图显示的0–100。新电脑需核对插件、地图、方向键与移动参数。\n巡航按洗牌袋模式选点：两近一远选择目的地，沿原始路点逐段行走，过长闭合线不走。发现附近黄名怪可离开路线接近、击杀，之后返回巡航。\n主动接近最多12秒且受追怪范围限制。受到攻击优先还击，脱战后再恢复、返回巡航；路段间请避开障碍。"});
             grid.CellEndEdit+=delegate{Preview();};grid.RowsRemoved+=delegate{Preview();};corridor.ValueChanged+=delegate{Preview();};tolerance.ValueChanged+=delegate{Preview();};
             foreach(var number in new[]{axis,offset,turn,speed,mode})number.ValueChanged+=delegate{confirmed.Checked=false;Preview();};sign.SelectedIndexChanged+=delegate{confirmed.Checked=false;};mapId.TextChanged+=delegate{confirmed.Checked=false;};zone.TextChanged+=delegate{confirmed.Checked=false;};
         }
@@ -157,7 +157,7 @@ namespace WoWProbe
         void Preview()
         {
             int count=0;foreach(DataGridViewRow row in grid.Rows)if(!row.IsNewRow)row.Cells[0].Value=count<26?((char)('A'+count++)).ToString():"P"+(++count);
-            try{var p=ReadPlan(false);grid.Rows[grid.Rows.Count-2].Cells[0].Value="A";canvas.Route=p.Route;canvas.AxisScale=p.Calibration.AxisScale;info.Text="已配置"+(p.Route.Points.Count-1)+"个巡航点并回到A；按洗牌袋随机全排列巡航，目标为该点附近随机坐标。";}catch{canvas.Route=null;info.Text="手填0–100坐标，至少两个不同点；最后一个点回到A。";}canvas.Invalidate();
+            try{var p=ReadPlan(false);grid.Rows[grid.Rows.Count-2].Cells[0].Value="A";canvas.Route=p.Route;canvas.AxisScale=p.Calibration.AxisScale;info.Text="已配置"+(p.Route.Points.Count-1)+"个巡航点并回到A；随机选目的地，沿录制路线逐点行走。";}catch{canvas.Route=null;info.Text="手填0–100坐标，至少两个不同点；最后一个点回到A。";}canvas.Invalidate();
         }
         void SaveCorpseRoute(){if(!corpseSettings.RouteComplete)return;var p=ReadEditor();var r=new RouteDocument{RouteId="recorded-ghost",Name="墓地到打怪区",RouteType="corpse_run",MapId=p.Route.MapId,MapMode=p.Route.MapMode,Zone=p.Route.Zone};foreach(var w in corpseSettings.Points)r.Points.Add(w.Clone());RouteStore.Save(CorpsePath,r);AutoExport();}
         FarmObservation Current(){return ReadCurrent(false);}
