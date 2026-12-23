@@ -44,6 +44,13 @@ class QuickRandomTests
             }
             Check(p.Route.Fingerprint()==before);
         });
+        Test("ranked patrol selects nearest or farthest third without revisiting",()=>{
+            for(int k=0;k<100;k++){
+                var bag=new QuickShuffleBag(1,10,3);bag.NoteRecent(1);
+                int a=bag.Next(i=>i,false),b=bag.Next(i=>i,false),c=bag.Next(i=>i,true);
+                Check(a>=2&&a<=4&&b>=2&&b<=5&&b!=a&&c>=8);
+            }
+        });
         Test("patrol avoids three recent stops across laps and scales down on short paths",()=>{
             for(int n=2;n<=15;n++){
                 var bag=new QuickShuffleBag(1,n,3);bag.NoteRecent(1);var history=new List<int>{1};

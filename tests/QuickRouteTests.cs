@@ -79,6 +79,13 @@ class QuickRouteTests
         Test("approach at pursuit boundary returns but combat interrupts return to defend",()=>{var o=O();Target(o);var f=new QuickRouteFollower(Plan(),o);var e=new QuickCombat(o,750,false,f);Step(e,o,0);o.X=.53;o.Y=.5195;Check(Step(e,o,100).Action==QuickAction.ReturnToRoute);o.InCombat=true;o.TargetReaction=2;Step(e,o,200);Check(Step(e,o,300).Action==QuickAction.Face);});
         Test("attacks during food or return interrupt movement and food even with full bags",()=>{for(int i=0;i<2;i++){var o=O();var f=new QuickRouteFollower(Plan(),o);var e=new QuickCombat(o,750,false,f);if(i==0){o.Health=60;Check(Step(e,o,0).Action==QuickAction.Food);}else{f.Interrupt(o);o.Y=.51;f.Resume();}o.InCombat=true;o.BagFull=true;Target(o);o.TargetReaction=2;Step(e,o,100);Check(Step(e,o,200).Action==QuickAction.Face);o.TargetDead=true;o.TargetCanAttack=false;Step(e,o,300);Step(e,o,400);Check(e.Kills==1);}});
         Test("empty route segments keep scanning and advancing for many patrol laps",()=>{var o=O();var p=Plan();var f=new QuickRouteFollower(p,o);f.TickNearbySearch(o,0,true);f.TickNearbySearch(o,2600,true);Step(f,o,2600);int motion=0;for(int i=0;i<300;i++){o.X=f.TargetX;o.Y=f.TargetY;var c=Step(f,o,2700+i*250);Check(c.Action!=QuickAction.Stop);if(c.RouteMovement)motion++;}Check(motion>150&&f.Laps>1);});
+        Test("off course correction keeps destination and ranged scan checks both sides via Tab",()=>{
+            var o=O();var p=Plan();p.RangedCombat=p.HunterMode=true;
+            var f=new QuickRouteFollower(p,o);var e=new QuickCombat(o,750,false,f,"456","3",80,0,false,null,true,true);
+            Check(Step(e,o,0).PatrolScan);Step(e,o,200);Check(Step(e,o,500).PatrolScan);
+            int i=f.TargetIndex;double x=f.TargetX,y=f.TargetY;o.X=.53;o.Y=.53;
+            f.TickNearbySearch(o,3000,true);Check(f.Joining&&f.TargetIndex==i&&f.TargetX==x&&f.TargetY==y);
+        });
         Test("nearby timeout during movement keeps the current destination",()=>{
             var o=O();var f=new QuickRouteFollower(Plan(),o);f.TickNearbySearch(o,0,true);
             Step(f,o,100);int goal=f.TargetIndex;o.X=.514;

@@ -57,10 +57,20 @@ namespace WoWProbe
             bag.Remove(value);recent.Remove(value);recent.Add(value);
             while(recent.Count>recentExclusion)recent.RemoveAt(0);
         }
-        public int Next()
+        public int Next(){return Next(null,false);}
+        public int Next(Func<int,double> distance,bool far)
         {
             if(bag.Count==0)Refill();
-            int index=DrawIndex();int value=bag[index];bag.RemoveAt(index);
+            int index=DrawIndex();
+            if(distance!=null){
+                var choices=bag.FindAll(i=>!recent.Contains(i));
+                if(choices.Count>0){
+                    choices.Sort((a,b)=>distance(a).CompareTo(distance(b)));
+                    int offset=QuickRandom.Next((choices.Count+2)/3);
+                    index=bag.IndexOf(choices[far?choices.Count-1-offset:offset]);
+                }
+            }
+            int value=bag[index];bag.RemoveAt(index);
             NoteRecent(value);
             return value;
         }

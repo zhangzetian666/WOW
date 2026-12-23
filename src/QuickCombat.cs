@@ -428,7 +428,7 @@ namespace WoWProbe
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
                 returnMotionStarted=route.Returning&&!route.SearchingNearby;
                 if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan){
-                    nextScan=now+(!rangedCombat&&!hunterMode?500:1200);
+                    nextScan=now+500;
                     var scan=Cmd(QuickAction.Scan,"移动中扫描附近怪物；附近无目标再前往巡航点。",9);
                     scan.PatrolScan=true;scan.IgnoredTargets=new HashSet<uint>();
                     foreach(var skip in skippedTargets)if(now<skip.Value)scan.IgnoredTargets.Add(skip.Key);

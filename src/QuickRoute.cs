@@ -138,10 +138,18 @@ namespace WoWProbe
             TargetX=Math.Max(0,Math.Min(1,w.X+Math.Cos(angle)*radius/Plan.Calibration.AxisScale));
             TargetY=Math.Max(0,Math.Min(1,w.Y+Math.Sin(angle)*radius));
         }
-        void AdvanceTarget()
+        int draws;
+        bool correcting,farLeg;
+        void AdvanceTarget(FarmObservation o)
         {
-            int refills=waypointBag.Refills;int next=waypointBag.Next();SetTarget(next);
+            int refills=waypointBag.Refills;
+            farLeg=++draws%3==0;
+            int next=waypointBag.Next(i=>{
+                var p=Plan.Route.Points[i];
+                return NavigationMath.Distance(p.X-o.X,p.Y-o.Y,Plan.Calibration.AxisScale);
+            },farLeg);
             if(waypointBag.Refills>refills){Laps++;ChooseRoute();}
+            SetTarget(next);
         }
         public bool Returning {get;private set;}
         public bool Joining {get;private set;}
@@ -191,13 +199,21 @@ namespace WoWProbe
         public void TickNearbySearch(FarmObservation o,long now,bool idle)
         {
             if(ReturningFromService)return;
-            if(idle&&!o.InCombat&&!CanOperate(o)&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1))JoinNearest(o);
+            if(idle&&!o.InCombat&&!CanOperate(o)&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1))RecoverLeg(o);
             if(!SearchingNearby||!idle||o.InCombat)return;
             if(nearbyUntil<0)nearbyUntil=now+2500;
             if(now<nearbyUntil)return;
             SearchingNearby=false;
-            if((resumePatrol||legActive)&&OnRoute(o)&&!Joining){resumePatrol=false;legActive=true;legX=o.X;legY=o.Y;suspended=Returning=false;progressAt=targetAt=-1;return;}
-            JoinNearest(o);
+            if((resumePatrol||legActive)&&(OnRoute(o)||InTransit(o))&&!Joining){resumePatrol=false;legActive=true;legX=o.X;legY=o.Y;suspended=Returning=false;progressAt=targetAt=-1;return;}
+            RecoverLeg(o);
+        }
+        void RecoverLeg(FarmObservation o)
+        {
+            if(!legActive||Joining||ReturningFromService){if(!Joining)JoinNearest(o);return;}
+            double s=Plan.Calibration.AxisScale,dx=(TargetX-legX)*s,dy=TargetY-legY;
+            double t=Math.Max(0,Math.Min(1,((o.X-legX)*s*dx+(o.Y-legY)*dy)/Math.Max(1e-12,dx*dx+dy*dy)));
+            returnX=legX+t*(TargetX-legX);returnY=legY+t*dy;
+            correcting=Joining=Returning=true;suspended=false;escapePhase=0;progressAt=-1;
         }
         void JoinNearest(FarmObservation o)
         {
@@ -209,7 +225,7 @@ namespace WoWProbe
         {
             if(o==null||!o.Fresh||!o.KnownCore||o.ReadFailures!=0||o.PlayerDead||o.PlayerGhost||o.InCombat||!Plan.MapMatches(o)||!NavigationMath.InRange(o.X,0,1)||!NavigationMath.InRange(o.Y,0,1)||!NavigationMath.Finite(o.Facing)||ReturningFromService)return false;
             SearchingNearby=false;
-            resumePatrol=false;JoinNearest(o);return true;
+            resumePatrol=false;RecoverLeg(o);return true;
         }
         public bool InCombatArea(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.WithinCombatArea(o.X,o.Y);}
         public void ObserveCombat(FarmObservation o)
@@ -220,12 +236,12 @@ namespace WoWProbe
         {return o!=null&&Plan.MapMatches(o)&&(o.InCombat&&CanOperate(o)||(InCombatArea(o)||InNearbyArea(o)&&(SearchingNearby||suspended))&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY)||NavigationMath.Distance(o.TargetX-nearbyX,o.TargetY-nearbyY,Plan.Calibration.AxisScale)<=Plan.CombatRadius));}
         public bool ScanOnReturn(FarmObservation o)
         {
-            return Returning&&!ReturningFromService&&!suspended&&!Plan.RangedCombat&&!Plan.HunterMode
+            return Returning&&!ReturningFromService&&!suspended&&!correcting
                 &&InCombatArea(o)&&Plan.DistanceToRoute(o.X,o.Y)<Plan.CombatRadius-.001
                 &&NavigationMath.Distance(o.X-returnX,o.Y-returnY,Plan.Calibration.AxisScale)>Tolerance;
         }
         public bool MayAcquire(FarmObservation o)
-        {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||OnRoute(o)&&!Returning&&!suspended||ScanOnReturn(o)&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY))));}
+        {return TargetAllowed(o)&&(o.InCombat||!ReturningFromService&&(SearchingNearby||(OnRoute(o)||InTransit(o))&&!Returning&&!suspended||ScanOnReturn(o)&&(!o.TargetPositionKnown||Plan.WithinCombatArea(o.TargetX,o.TargetY))));}
         public void Interrupt(FarmObservation o)
         {
             escapePhase=0;if(!suspended){if(!Returning){int end;Plan.Project(o.X,o.Y,out returnX,out returnY,out end);}suspended=true;}
@@ -258,16 +274,16 @@ namespace WoWProbe
                     return C(QuickAction.None,"已沿NPC路线返回起点，接入打怪巡航。",0,0);
                 }
                 if(!Returning)waypointBag.NoteRecent(TargetIndex);
-                else if(Joining)waypointBag.NoteRecent(TargetIndex==1?Plan.Route.Points.Count-1:TargetIndex-1);
-                if(Returning){Returning=Joining=false;defenseRadius=0;SetTarget(TargetIndex);}
-                else AdvanceTarget();
+                else if(Joining&&!correcting)waypointBag.NoteRecent(TargetIndex==1?Plan.Route.Points.Count-1:TargetIndex-1);
+                if(Returning){Returning=Joining=false;defenseRadius=0;if(!correcting)SetTarget(TargetIndex);correcting=false;}
+                else AdvanceTarget(o);
                 legActive=true;legX=o.X;legY=o.Y;
                 tx=TargetX;ty=TargetY;
             }
             var calibration=Plan.Calibration;
             double bearing=Math.Atan2((tx-o.X)*calibration.AxisScale,-(ty-o.Y));
             double facing=NavigationMath.Normalize(calibration.FacingSign*o.Facing+calibration.FacingOffset),delta=NavigationMath.Normalize(bearing-facing);
-            string label=(ReturningFromService?"沿录制NPC路线原路返回":Joining?"前往最近巡航点接入路线":Returning?"返回打怪前的路线位置":"沿指定路线前往路点"+(TargetIndex+1))+"，已完成"+Laps+"圈。";
+            string label=(ReturningFromService?"沿录制NPC路线原路返回":correcting?"纠偏后继续路点"+(TargetIndex+1):Joining?"前往最近巡航点接入路线":Returning?"返回打怪前的路线位置":(farLeg?"远区":"近区")+"巡航前往路点"+(TargetIndex+1))+"，已完成"+Laps+"圈。";
             if(Math.Abs(delta)>.12){var turn=C(QuickAction.Turn,label,(ushort)(delta>0?39:37),Math.Max(40,Math.Min(120,(int)(Math.Abs(delta)/calibration.TurnRadiansPerSecond*1000))));turn.PauseForward=ReturningFromService||Math.Abs(delta)>.7||NavigationMath.Distance(tx-o.X,ty-o.Y,calibration.AxisScale)<.003&&Math.Abs(delta)>.2;return turn;}
             if(ReturningFromService){var forward=C(QuickAction.Patrol,label,QuickMovement.Forward,Math.Max(60,Math.Min(3000,(int)((NavigationMath.Distance(tx-o.X,ty-o.Y,calibration.AxisScale)-tolerance*.5)/calibration.ForwardUnitsPerSecond*1000))));forward.PauseForward=true;return forward;}
             return C(QuickAction.Patrol,label,QuickMovement.Forward,1000);
