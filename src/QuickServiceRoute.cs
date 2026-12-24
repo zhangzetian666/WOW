@@ -107,6 +107,22 @@ namespace WoWProbe
             var full=Empty(p);foreach(var point in service.Points)Add(full,point);
             return Return(p,full,current);
         }
+        public static Navigator RejoinMerchant(QuickRoutePlan p,RouteDocument path,FarmObservation current)
+        {
+            double best=double.PositiveInfinity,s=p.Calibration.AxisScale;
+            int next=0;Waypoint join=null;
+            for(int i=1;i<path.Points.Count;i++){
+                var a=path.Points[i-1];var b=path.Points[i];
+                double dx=(b.X-a.X)*s,dy=b.Y-a.Y;
+                double t=Math.Max(0,Math.Min(1,((current.X-a.X)*s*dx+(current.Y-a.Y)*dy)/Math.Max(1e-12,dx*dx+dy*dy)));
+                double x=a.X+t*(b.X-a.X),y=a.Y+t*dy;
+                double d=NavigationMath.Distance(current.X-x,current.Y-y,s);
+                if(d<best){best=d;next=i;join=new Waypoint{X=x,Y=y,Tolerance=.0004};}
+            }
+            var r=Empty(p);if(join!=null)Add(r,join);
+            for(int i=next;i<path.Points.Count;i++)Add(r,path.Points[i]);
+            return Navigate(p,r,current,0,true);
+        }
         public static Navigator Navigate(QuickRoutePlan p,RouteDocument path,FarmObservation current,int next=0,bool unlimited=false)
         {var r=Empty(p);Add(r,new Waypoint{X=current.X,Y=current.Y,Tolerance=.0004});for(int i=next;i<path.Points.Count;i++)Add(r,path.Points[i]);r=StraightSegments(p,r);if(r.Points.Count<2)return null;return new Navigator(r,p.Calibration,false,false,0,NavigationPurpose.VendorReturn,unlimited?long.MaxValue:120000){ForwardPulseLimit=3000};}
         public static RouteDocument StraightSegments(QuickRoutePlan p,RouteDocument path)

@@ -40,8 +40,30 @@ namespace WoWProbe
         bool stealthRequested,stealthExitRequested;long nextStealth;
         bool emergencyRepair;readonly bool automaticSale;
         public bool AvoidCombat {get{return emergencyRepair&&phase!=Phase.Return&&phase!=Phase.Done;}}
-        public void PrioritizeBrokenGear(FarmObservation f){if(f!=null&&f.GearKnown&&f.GearRed&&f.Durability==0&&!emergencyRepair){emergencyRepair=true;if(nav!=null)nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,f,nav.TargetIndex,true);}}
-        readonly bool repair;bool repairIssued;bool sharedService,saleRequired;
+        public void PrioritizeBrokenGear(FarmObservation f)
+        {
+            if(f==null||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||!plan.MapMatches(f)||f.PlayerDead||f.PlayerGhost||
+                !f.GearKnown||!f.GearRed||f.Durability!=0)return;
+            if(phase==Phase.Return){
+                // A resumed return may contain only its tail. Use the full NPC-bound route.
+                var path=returnVariant??outbound;
+                if(returnVariant==null&&path.Points.Count<settings.Points.Count){
+                    path=QuickServicePaths.Empty(plan);
+                    foreach(var point in settings.Points)path.Points.Add(point.Clone());
+                }
+                nav=QuickServicePaths.RejoinMerchant(plan,path,f);
+                phase=nav==null?Phase.Select:Phase.Outbound;
+                completedVisits=attempts=detourPhase=0;token=hash=0;rejected.Clear();
+                stealthRequested=stealthExitRequested=repairIssued=merchantVerified=closeAfterCombat=false;
+                inventoryQuietSince=saleAt=started=-1;sequence=-1;nextSelect=nextStealth=0;
+                saleRequired=f.BagFull;
+            }else if(!emergencyRepair&&nav!=null){
+                nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,f,nav.TargetIndex,true);
+            }
+            emergencyRepair=true;
+            if(!repair){repair=true;plan.Repair=settings.Clone();plan.Repair.Enabled=true;sharedService=true;}
+        }
+        bool repair;bool repairIssued;bool sharedService,saleRequired;
         public QuickVendorEngine(QuickRoutePlan plan,OperationObservation start,bool repair=false,bool fromStart=false,bool emergencyRepair=false,bool resumeTrip=false,bool automaticSale=false)
         {
             if(plan==null)throw new ArgumentNullException("plan");plan.Validate(true);var service=repair?plan.Repair:plan.Vendor;if(!service.Enabled)throw new InvalidOperationException(repair?"请先启用并填写修理NPC坐标。":"请先启用并填写售卖NPC坐标。");if(start==null||!start.Fresh||start.Farm==null||!start.Farm.Fresh)throw new InvalidOperationException("商人及背包状态不可读，请确认配套插件已加载。");
@@ -59,6 +81,7 @@ namespace WoWProbe
             cp.Outbound.Validate();outbound=cp.Outbound.Clone();returnVariant=cp.ReturnVariant==null?null:cp.ReturnVariant.Clone();OutboundChoice=cp.OutboundChoice;ReturnChoice=cp.ReturnChoice;emergencyRepair=cp.Emergency&&!QuickVendorCheckpoint.GearOperational(start.Farm);stealthRequested=cp.StealthRequested;
             if(cp.Path!=null){cp.Path.Validate();if(cp.Next<0||cp.Next>cp.Path.Points.Count)throw new InvalidOperationException("NPC断点路点编号无效。");nav=new Navigator(cp.Path,plan.Calibration,false,false,cp.Next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000};phase=cp.Returning?Phase.Return:Phase.Outbound;}
             else {nav=null;phase=Phase.Select;}
+            PrioritizeBrokenGear(start.Farm);
         }
         public void ConfirmStealthCommand(QuickVendorCommand c)
         {if(c.Action==QuickVendorAction.Stealth){if(phase==Phase.Outbound)stealthRequested=true;else stealthExitRequested=true;}}
@@ -84,6 +107,7 @@ namespace WoWProbe
             // Do not impose a wall-clock budget on the entire outbound and return trip.
             if(o==null||!o.Fresh||o.Farm==null||!o.Farm.Fresh||!o.Farm.KnownCore||o.Farm.ReadFailures!=0||!plan.MapMatches(o.Farm)||o.Farm.PlayerDead||o.Farm.PlayerGhost)return C(QuickVendorAction.Stop,"商人行程状态或地图失效。");
             if(!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)return C(QuickVendorAction.Stop,"鼠标持有物品、确认弹窗或状态未知，暂停商人操作。");
+            PrioritizeBrokenGear(o.Farm);
             if(o.Farm.InCombat&&!AvoidCombat)return C(QuickVendorAction.None,"先处理攻击者，暂缓售卖行程。");
             if(sequence==o.Sequence)return C(QuickVendorAction.None,"等待商人状态更新。");sequence=o.Sequence;
             var f=o.Farm;
@@ -131,13 +155,13 @@ namespace WoWProbe
                 if(sharedService)
                 {
                     bool sold=!saleRequired||idleSale||o.InventoryEventsKnown&&o.InventoryRevision!=revision&&o.FreeSlotsKnown&&o.FreeSlots>free&&!f.BagFull;
-                    bool repaired=f.GearKnown&&f.Durability>=10000;
+                    bool repaired=f.GearKnown&&!f.GearRed&&f.Durability>=10000;
                     if(sold&&repaired){if(saleAt<0)saleAt=now;if(now-saleAt>=500){phase=Phase.Close;closed=o.MerchantClosed;stateAt=now;var close=C(QuickVendorAction.Key,"装备已修复，售卖已有结果或无继续变化，关闭商店后原路返回。");close.Key=27;return close;}}
                     return now-stateAt>20000?C(QuickVendorAction.Stop,"未确认自动售卖和修理全部完成，请检查客户端设置、可售物品及金币。"):C(QuickVendorAction.None,"商店已打开，等待客户端自动售卖及修理完成。");
                 }
                 if(repair)
                 {
-                    if(f.GearKnown&&f.Durability>=10000){phase=Phase.Close;closed=o.MerchantClosed;stateAt=now;var close=C(QuickVendorAction.Key,"已确认装备耐久恢复满，关闭商店并返回巡航。");close.Key=27;return close;}
+                    if(f.GearKnown&&!f.GearRed&&f.Durability>=10000){phase=Phase.Close;closed=o.MerchantClosed;stateAt=now;var close=C(QuickVendorAction.Key,"已确认装备耐久恢复满，关闭商店并返回巡航。");close.Key=27;return close;}
                     if(!repairIssued&&f.GearKnown&&f.RepairButtonVisible&&f.RepairButtonEnabled&&f.RepairCostKnown){if(f.MoneyKnown&&f.Money<f.RepairCost)return C(QuickVendorAction.Stop,"金币不足，无法完成全部修理。");repairIssued=true;var click=C(QuickVendorAction.Repair,"点击已核验商人的全部修理按钮，等待实际耐久恢复。");click.Region=f.RepairRegion;click.Cost=f.RepairCost;return click;}
                     return now-stateAt>15000?C(QuickVendorAction.Stop,"未确认装备修复，请核对NPC修理功能、金币和配套插件。"):C(QuickVendorAction.None,"等待全部修理按钮或实际装备耐久更新。");
                 }
@@ -146,6 +170,7 @@ namespace WoWProbe
                 if(now-stateAt>20000)return C(QuickVendorAction.Stop,"打开货物界面后未确认空位增加，请核对客户端自动售卖设置。");
                 return C(QuickVendorAction.None,"等待自动售卖产生真实背包空位变化。");
             }
+            if(phase==Phase.Close&&emergencyRepair&&(!f.GearKnown||f.GearRed||f.Durability<10000))return C(QuickVendorAction.Stop,"未确认修理完成，保留修理任务，不启动返程。");
             if(phase==Phase.Close){if(o.MerchantOpen||o.MerchantClosed==closed)return now-stateAt>5000?C(QuickVendorAction.Stop,"未确认商店关闭。"):C(QuickVendorAction.None,"等待商店关闭。");if(TwoVisits&&++completedVisits<2){if(!Npc(f)||f.TargetToken!=token||f.TargetNameHash!=hash)return C(QuickVendorAction.Stop,"第二次交互前NPC身份变化，重新核验商人。");phase=Phase.Open;stateAt=now;inventoryQuietSince=-1;saleAt=-1;var reopen=C(QuickVendorAction.Key,"再次打开同一NPC窗口，等待3秒后关闭再原路返回。");reopen.Key=70;return reopen;}nav=ReturnTravel(f);phase=Phase.Return;stateAt=now;return C(QuickVendorAction.None,"沿已走去程逆序返回巡航中断位置。");}
             return phase==Phase.Done?C(QuickVendorAction.Complete,repair?"装备已修复并返回，继续巡航。":"自动售卖往返完成，继续巡航。"):C(QuickVendorAction.None,"等待商人行程。");
         }

@@ -31,7 +31,7 @@ namespace WoWProbe
         public void PlayerDied(){pending=afterPlayerDeath=true;attempted=sawCast=petKeySent=waitForLivingPet=reviveBarrier=false;fixedStage=0;nextTry=nextReport=0;ObservationLost();}
         public void ObservationLost(){quietSince=-1;quietSequence=-1;quietFrames=0;}
         void ReviveInputAccepted(){reviveBarrier=true;reviveSentAt=clock();ObservationLost();}
-        QuickCommand WaitForRevive(FarmObservation o,long now)
+        internal QuickCommand WaitForRevive(FarmObservation o,long now)
         {
             if(!reviveBarrier)return null;
             if(!o.Fresh||!o.CastingKnown||o.Casting||o.Channeling)ObservationLost();
