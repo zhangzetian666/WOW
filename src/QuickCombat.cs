@@ -6,7 +6,7 @@ namespace WoWProbe
     public enum QuickAction { None, Scan, Turn, Face, Skill, Loot, Skin, CorpseSelect, Food, Drink, BackOff, DetourTurn, DetourForward, Patrol, Defensive, Reacquire, Stop, RouteProbe, ReturnToRoute, CounterTurn, CounterStep, CorpseApproach, InterruptSkin, Vanish, StealthEnter, StealthExit, StealthHold, RangedStop, HunterAspect, HunterRevivePet, HunterSummonPet }
     public sealed class QuickCommand
     {
-        public bool PatrolScan;public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
+        public bool PetApproach;public bool PatrolScan;public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
         public bool Counterattack,RequireLootable,HunterSkill,HunterDefense,HunterPetMelee,Riposte;public int HealthAtIssue;
         public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
         public QuickAction Action; public ushort Key; public uint Token;public HashSet<uint> IgnoredTargets; public string Reason,SelectName;public int Hold;public bool Report,MouseTurn,RouteMovement,PauseForward,CombatRecovery;public QuickRouteFollower RouteContext;
@@ -44,7 +44,38 @@ namespace WoWProbe
         readonly bool hunterMode;readonly QuickHunterState hunterState;
         bool hunterDefending,hunterPetMelee,hunterAnnounced,rangedDefenseNeeded;int hunterIndex,lastHealth=255;
         bool HunterUsingMelee {get{return hunterDefending||hunterPetMelee;}}
-        long assistWait=-1;
+        long assistWait=-1,petCheck;uint petApproachToken;double petHeading;bool petFacing;
+        static bool PetGap(FarmObservation o)
+        {
+            if(!AttackingOwnPet(o)||!GrindRecoveryPolicy.CanAttack(o)||o.TargetClaimKnown&&o.TargetClaimedByOther||
+                CloseContact(o)||HunterSecondInReach(o)||(o.ActionRangeKnownMask&2)==0||(o.RangedActionsMask&2)!=0)return false;
+            int ranged=o.RangedActionsMask&o.ActionRangeKnownMask;
+            return ranged!=0&&(ranged&o.ActionsInRangeMask)==0;
+        }
+        QuickCommand ClosePetGap(FarmObservation o,long now)
+        {
+            if(petApproachToken!=token){petApproachToken=token;petCheck=0;petFacing=false;}
+            if(now<petCheck)return Cmd(QuickAction.None,"复核宠物目标距离。",0);
+            petCheck=now+500;
+            bool known=o.TargetPositionKnown&&NavigationMath.InRange(o.TargetX,0,1)&&NavigationMath.InRange(o.TargetY,0,1)
+                &&(o.TargetX!=o.X||o.TargetY!=o.Y);
+            if(known&&route!=null&&!route.Plan.WithinCombatArea(o.TargetX,o.TargetY))return Cmd(QuickAction.None,"宠物目标在追怪范围外，不继续前进。",0);
+            var cal=route==null?new NavigationCalibration{TurnRadiansPerSecond=5.85}:route.Plan.Calibration;
+            double delta=known?NavigationMath.Normalize(Math.Atan2((o.TargetX-o.X)*cal.AxisScale,o.Y-o.TargetY)-cal.FacingSign*o.Facing-cal.FacingOffset):0;
+            QuickCommand c;
+            if(known&&Math.Abs(delta)>.35){
+                c=Cmd(QuickAction.CounterTurn,"宝宝受袭：先转向目标。",(ushort)(delta>0?39:37));
+                c.Hold=Math.Max(40,Math.Min(300,(int)(Math.Abs(delta)*1000/cal.TurnRadiansPerSecond)));
+            }else if(!o.FacingError&&(known||petFacing&&Math.Abs(NavigationMath.Normalize(o.Facing-petHeading))>.04)){
+                c=Cmd(QuickAction.CounterStep,"宝宝受袭：远近技能均不在射程，短步靠近再核对。",QuickMovement.Forward);
+                c.Hold=240;petFacing=false;
+            }else{
+                if(deferredCorpses.Count>0)return Cmd(QuickAction.None,"暂存尸体期间等待可核实的目标方位，不按F。",0);
+                petHeading=o.Facing;petFacing=true;petCheck=now+900;
+                c=Cmd(QuickAction.Face,"宝宝受袭：核实存活目标，交互接近。",70);c.AllowApproach=true;
+            }
+            c.PetApproach=c.Report=true;rangedMoving=true;return c;
+        }
         bool hunterRetry;
         bool hunterIssued,hunterIssuedDefense,hunterRangeBlocked,hunterErrorSeen;
         int hunterIssuedOpening,hunterIssuedLoop,hunterIssuedIndex;long hunterIssuedAt;uint hunterIssuedToken;
@@ -526,8 +557,21 @@ namespace WoWProbe
             if(hunterRangeBlocked&&!o.RangeErrorActive&&rangeKnown&&(o.ActionsInRangeMask&bit)!=0&&
                 (o.X-hunterBlockedX)*(o.X-hunterBlockedX)+(o.Y-hunterBlockedY)*(o.Y-hunterBlockedY)>1e-8)hunterRangeBlocked=false;
             bool support=AttackingOwnPet(o)&&GrindRecoveryPolicy.CanAttack(o)&&!(o.TargetClaimKnown&&o.TargetClaimedByOther);
+            bool gap=support&&PetGap(o);
+            if(gap){
+                bool alternative=false;
+                foreach(char slot in (opening<openingKeys.Length?openingKeys.Substring(opening):"")+loopKeys){
+                    if(slot<'3'||slot>'7')continue;
+                    if((o.ActionRangeKnownMask&o.ActionsInRangeMask&ActionBit(slot))!=0&&RangedKeyAllowed(slot,o,true)){alternative=true;break;}
+                }
+                if(!alternative||HunterUsingMelee)return ClosePetGap(o,now);
+            }
+            petApproachToken=0;
             bool unavailable=hunterRangeBlocked||!RangedKeyAllowed(key,o,true)||(!rangeKnown&&!HunterUsingMelee&&"563".IndexOf(digit)>=0);
-            if(!support||!unavailable||now<nextSkill)assistWait=-1;
+            bool blockedSkill=!HunterUsingMelee&&rangeKnown&&(o.ActionsInRangeMask&bit)!=0&&(o.KnownActionsMask&bit)!=0&&
+                (o.ReadyActionsMask&o.UsableActionsMask&bit)==0&&!hunterRangeBlocked&&!o.RangeErrorActive;
+            if(blockedSkill)nextFace=now+500;
+            if((!support&&!blockedSkill)||!unavailable||now<nextSkill)assistWait=-1;
             else if(assistWait<0)assistWait=now;
             else if(now-assistWait>=2000){
                 assistWait=now;
@@ -544,10 +588,10 @@ namespace WoWProbe
                         if((o.ActionRangeKnownMask&o.ActionsInRangeMask&ActionBit(alt))==0||!RangedKeyAllowed(alt,o,true))continue;
                         int skip=Math.Min(offset,Math.Max(0,openingKeys.Length-opening));opening+=skip;loopIndex+=offset-skip;
                         hunterIssued=hunterRetry=hunterRangeBlocked=false;nextSkill=now;
-                        var change=Cmd(QuickAction.None,"宝宝受袭：等待两秒，切换到技能行中射程内的"+alt+"。",0);change.Report=true;return change;
+                        var change=Cmd(QuickAction.None,"猎人技能"+digit+"等待两秒，切换到技能行中射程内的"+alt+"。",0);change.Report=true;return change;
                     }
                 }
-                var pending=Cmd(QuickAction.None,"宝宝受袭：复核后仍无可确认的替代技能，继续检查射程。",0);pending.Report=true;return pending;
+                var pending=Cmd(QuickAction.None,"猎人复核后仍无可确认的替代技能，继续检查射程。",0);pending.Report=true;return pending;
             }
             if(!hunterRangeBlocked&&!HunterUsingMelee&&(digit=='5'||digit=='6'||digit=='3')&&!rangeKnown)
             {var wait=Cmd(QuickAction.None,"猎人技能"+digit+"射程暂不可读，等待插件刷新；未推进技能顺序。",0);if(now>=nextRangedReport){wait.Report=true;nextRangedReport=now+5000;}return wait;}
@@ -645,6 +689,11 @@ namespace WoWProbe
             if(c.Action==QuickAction.StealthEnter||c.Action==QuickAction.StealthHold)return !o.InCombat;
             if(c.Action==QuickAction.StealthExit)return !o.InCombat&&o.Health==100;
             if(c.Action==QuickAction.Vanish)return o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3;
+            if(c.PetApproach){
+                if(o.TargetToken!=c.Token||!PetGap(o)||o.Casting||o.Channeling||o.TargetIsPlayer)return false;
+                if(c.RouteContext!=null&&o.TargetPositionKnown&&!c.RouteContext.Plan.WithinCombatArea(o.TargetX,o.TargetY))return false;
+                return c.Action==QuickAction.CounterTurn||c.Action==QuickAction.Face||c.Action==QuickAction.CounterStep&&!o.FacingError;
+            }
             if(c.Action==QuickAction.CounterStep)return Attacker(o)&&o.TargetToken==c.Token&&o.TargetPositionKnown&&!o.FacingError&&!o.Casting&&!o.Channeling;
             if(c.Action==QuickAction.CounterTurn)return Attacker(o)&&o.TargetToken==c.Token&&!o.Casting&&!o.Channeling;
             if(c.Counterattack&&!Attacker(o))return false;

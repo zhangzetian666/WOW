@@ -228,6 +228,33 @@ class QuickCombatTests
             o.FacingError=true;Check(Step(e,o,4200).Key==39);
             o.CastSuccess++;Check(Step(e,o,5100).Action!=QuickAction.CounterTurn);
         });
+        Test("hunter assists pet across dead zone then stops and attacks in melee",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=0;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+            o.TargetX=o.X;o.TargetY=o.Y-.002;o.Facing=0;
+            var e=Hunter(o,null,true);Step(e,o,0);var move=Step(e,o,100);
+            Check(move.Action==QuickAction.CounterStep&&QuickCombat.Matches(move,o));
+            o.TargetDead=true;Check(!QuickCombat.Matches(move,o));o.TargetDead=false;
+            o.ActionsInRangeMask=34;Check(!QuickCombat.Matches(move,o));string keys="";bool stopped=false;
+            for(int t=200;t<3000;t+=100){var c=Step(e,o,t);if(c.Action==QuickAction.RangedStop)stopped=true;
+                if(c.HunterSkill){Check(stopped&&c.HunterDefense);keys+=(char)c.Key;e.HunterInputCompleted(c);}}
+            Check(keys.StartsWith("12"));
+        });
+        Test("pet gap with unavailable slot six rechecks target before stepping",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=32;
+            o.KnownActionsMask=127;o.ReadyActionsMask=127;o.UsableActionsMask=3;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+            o.TargetPositionKnown=false;var e=Hunter(o,null,true);Step(e,o,0);var face=Step(e,o,100);
+            Check(face.PetApproach&&face.AllowApproach&&QuickCombat.Matches(face,o));o.Facing+=.5;
+            var move=Step(e,o,1100);Check(move.Action==QuickAction.CounterStep&&QuickCombat.Matches(move,o));
+            o.TargetTargetsPet=false;Check(!QuickCombat.Matches(move,o));
+        });
+        Test("unavailable four outside combat advances to six after two seconds",()=>{
+            var o=Observation();o.KnownActionsMask=o.ReadyActionsMask=127;o.UsableActionsMask=35;
+            o.ActionRangeKnownMask=o.ActionsInRangeMask=126;var e=Hunter(o,null,true);bool fired=false;
+            for(int t=0;t<3500;t+=100){var c=Step(e,o,t);if(c.HunterSkill){Check(t>=2000&&c.Key==54);fired=true;break;}}
+            Check(fired);
+        });
         Test("hunter persistent failure advances after one retry per slot",()=>{
             var o=Observation();o.ActionRangeKnownMask=o.ActionsInRangeMask=127;o.CastEventsKnown=true;
             var e=Hunter(o,null,true);string keys="";
