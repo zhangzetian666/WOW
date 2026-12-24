@@ -286,6 +286,13 @@ namespace WoWProbe
                             }
                         }
                         QuickCommand command=engine.Step(observed,clock.ElapsedMilliseconds);
+                        if(autoAttackToken!=0&&plan.Forbidden(observed)&&!observed.TargetDead&&!observed.ChatOpen&&
+                            !hunterState.Pet.InputLocked&&!observed.Casting&&!observed.Channeling&&command.Action!=QuickAction.Stop){
+                            input=guard();
+                            if(plan.NoChatCombat)Pulse(backend,QuickCombatHotkeys.Key(plan.StopAttackKey),QuickTimings.Press());
+                            else ChatChecked(backend,"/stopattack",null);
+                            autoAttackToken=0;write("已向禁打目标发送停止攻击指令，继续巡航。");
+                        }
                         if(!engine.IsResting)restMovementStopped=false;
                         else searchMotion.Stop();
                         if(engine.HunterRecoveryPending&&(!observed.InCombat||hunterState.Pet.PriorityRequired||hunterState.Pet.PostDeathStarted))searchMotion.Stop();
@@ -301,7 +308,7 @@ namespace WoWProbe
                         if((command.Action==QuickAction.Face||command.Counterattack)&&!plan.HunterMode&&!plan.RangedCombat&&autoAttackToken!=command.Token)
                         {
                             input=guard();
-                            try{if(plan.NoChatCombat){input=new GrindInputGuard(backend,()=>{var unit=read();if(!GrindRecoveryPolicy.CanAttack(unit)||unit.TargetToken!=command.Token||QuickCombat.Contested(unit))throw new InvalidOperationException("CLI chat target context changed.");return unit;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);var startKey=QuickCombatHotkeys.Key(plan.StartAttackKey);if(command.Counterattack&&(startKey==70||startKey==55))throw new InvalidOperationException("反击普攻键不能使用F或7。");Pulse(backend,startKey,QuickTimings.Press());}else ChatChecked(backend,"/startattack",()=>{var unit=read();return GrindRecoveryPolicy.CanAttack(unit)&&unit.TargetToken==command.Token&&!QuickCombat.Contested(unit);});}
+                            try{if(plan.NoChatCombat){input=new GrindInputGuard(backend,()=>{var unit=read();if(plan.Forbidden(unit)||!GrindRecoveryPolicy.CanAttack(unit)||unit.TargetToken!=command.Token||QuickCombat.Contested(unit))throw new InvalidOperationException("CLI chat target context changed.");return unit;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);var startKey=QuickCombatHotkeys.Key(plan.StartAttackKey);if(command.Counterattack&&(startKey==70||startKey==55))throw new InvalidOperationException("反击普攻键不能使用F或7。");Pulse(backend,startKey,QuickTimings.Press());}else ChatChecked(backend,"/startattack",()=>{var unit=read();return !plan.Forbidden(unit)&&GrindRecoveryPolicy.CanAttack(unit)&&unit.TargetToken==command.Token&&!QuickCombat.Contested(unit);});}
                             catch(InvalidOperationException ex){if(ex.Message!="CLI chat target context changed."||safety.Faulted||backend.IsEmergencyPressed()||!backend.IsTargetForeground())throw;if(!plan.NoChatCombat&&CloseInterruptedChat(backend,guard()))write("普攻命令期间目标变化，已关闭输入框，重新核验目标。");continue;}
                             autoAttackToken=command.Token;write("已对核验目标开启普通攻击。");
                         }
@@ -359,6 +366,7 @@ namespace WoWProbe
                                 }
                                 if(command.Action==QuickAction.Face&&(plan.RangedCombat||plan.HunterMode)&&!command.AllowApproach)CancelQuickMovement(backend,hunterState.Pet);
                                 if(command.HunterSkill)engine.HunterInputCompleted(command);
+                                if(command.Action==QuickAction.Skill||command.Action==QuickAction.Face)autoAttackToken=command.Token;
                                 if(command.Action==QuickAction.Food||command.Action==QuickAction.Drink)engine.RestInputCompleted(clock.ElapsedMilliseconds,command.Action==QuickAction.Food);
                                 // Recheck target, contact and chase limits on the next frame;
                                 // an accepted interaction key is not movement evidence.

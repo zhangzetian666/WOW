@@ -59,6 +59,29 @@ class QuickRouteTests
         Test("ranged combat option is saved cloned and defaults to melee",()=>{var p=Plan();Check(!p.RangedCombat);p.RangedCombat=true;Check(p.Clone().RangedCombat);var file=Path.GetTempFileName();try{QuickRoutePlan.Save(file,p);Check(QuickRoutePlan.Load(file).RangedCombat);var text=File.ReadAllText(file).Replace("\"RangedCombat\":true,","");File.WriteAllText(file,text);Check(!QuickRoutePlan.Load(file).RangedCombat);}finally{File.Delete(file);}});
         Test("hostile option persists and allows only eligible hostile NPCs",()=>{var p=Plan();Check(!p.AttackHostile);p.AttackHostile=true;Check(p.Clone().AttackHostile);string path=Path.GetTempFileName();try{QuickRoutePlan.Save(path,p);Check(QuickRoutePlan.Load(path).AttackHostile);}finally{File.Delete(path);}foreach(bool enabled in new[]{false,true})foreach(int reaction in new[]{1,2,3,4,5,255}){p=Plan();p.AttackHostile=enabled;var o=O();Target(o);o.TargetReaction=reaction;var e=new QuickCombat(o,750,false,new QuickRouteFollower(p,o));Check(e.ShouldAcquire(o,0)==(reaction==4||enabled&&reaction>=1&&reaction<=3));o.TargetClaimKnown=o.TargetClaimedByOther=true;Check(!e.ShouldAcquire(o,0));o.TargetClaimedByOther=false;o.TargetIsPlayer=true;Check(!e.ShouldAcquire(o,0));}});
         Test("no chat hotkeys and interaction skin round trip with saved route",()=>{var p=Plan();p.NoChatCombat=true;p.SkinWithInteract=true;p.StartAttackKey="1";p.LastTargetKey="F8";p.StopAttackKey="F9";string file=Path.Combine(Path.GetTempPath(),"wow-hotkeys-"+Guid.NewGuid()+".json");try{QuickRoutePlan.Save(file,p);var q=QuickRoutePlan.Load(file);Check(q.NoChatCombat&&q.SkinWithInteract&&q.Clone().SkinWithInteract&&q.StartAttackKey=="1"&&q.LastTargetKey=="F8"&&q.StopAttackKey=="F9");Check(QuickCombatHotkeys.ActionKey(QuickAction.Skin,q)==70&&QuickCombatHotkeys.ActionKey(QuickAction.Loot,q)==70&&QuickCombatHotkeys.ActionKey(QuickAction.CorpseSelect,q)==119);File.WriteAllText(file,File.ReadAllText(file).Replace("\"SkinWithInteract\":true,",""));q=QuickRoutePlan.Load(file);Check(!q.SkinWithInteract&&QuickCombatHotkeys.ActionKey(QuickAction.Skin,q)==55);}finally{if(File.Exists(file))File.Delete(file);}});
+        Test("forbidden names persist and moving patrol ignores alternating excluded targets",()=>{
+            var p=Plan();p.ForbiddenTargets=" 湿地鳄鱼幼崽，杂斑迅猛龙;很长很长很长很长很长的怪物名字";
+            string path=Path.GetTempFileName();
+            try{QuickRoutePlan.Save(path,p);p=QuickRoutePlan.Load(path);p.Calibration.Confirmed=true;}finally{File.Delete(path);}
+            var o=O();Target(o);var f=new QuickRouteFollower(p,o);var e=new QuickCombat(o,750,false,f);
+            for(int i=0;i<20;i++){
+                o.TargetName=i%2==0?"湿地鳄鱼幼崽":"杂斑迅猛龙";o.TargetToken=(uint)(8+i%2);
+                Check(!e.ShouldAcquire(o,100*i));var c=Step(e,o,100*i);
+                Check(c.RouteMovement&&QuickCombat.Matches(c,o));o.X+=.0002;
+            }
+            o.TargetName="湿地鳄鱼";Check(e.ShouldAcquire(o,2100));
+            var attack=new QuickCommand{Action=QuickAction.Face,Token=o.TargetToken,RouteContext=f};
+            Check(QuickCombat.Matches(attack,o));o.TargetName="杂斑迅猛龙";Check(!QuickCombat.Matches(attack,o));
+            o.TargetName="很长很长";o.NameHashKnown=true;o.TargetNameHash=TargetCatalog.HashName("很长很长很长很长很长的怪物名字");
+            Check(!e.ShouldAcquire(o,2200));
+        });
+        Test("forbidden attacker does not trigger counter or rapid tab",()=>{
+            var p=Plan();p.ForbiddenTargets="杂斑迅猛龙";p.AttackHostile=true;var o=O();Target(o);
+            o.TargetName=p.ForbiddenTargets;o.TargetReaction=2;o.InCombat=o.TargetTargetsPlayer=o.TargetVictimKnown=true;
+            var e=new QuickCombat(o,750,false,new QuickRouteFollower(p,o));
+            for(int t=0;t<2800;t+=200){var c=Step(e,o,t);Check(c.RouteMovement&&QuickCombat.Matches(c,o));o.X+=.0002;}
+            o.TargetToken++;o.TargetName="其他怪";Check(e.ShouldAcquire(o,2900));
+        });
         Test("Loch Modan wall position ignores synthetic closing edge and walks adjacent nodes",()=>{
             var p=Plan();p.Route.Points.Clear();
             double[] xy={.57018,.18332,.57863,.22295,.58591,.26591,.59882,.26150,.59957,.24937,.60584,.21393,.61093,.18976,.60121,.17898,.58029,.20923,.61534,.26563,.63433,.29064,.66694,.34451,.70623,.37091,.75085,.38786,.75787,.41173,.57018,.18332};

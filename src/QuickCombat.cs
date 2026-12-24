@@ -164,6 +164,7 @@ namespace WoWProbe
             var scan=Cmd(QuickAction.Scan,"尸体交互中断，按Tab核验攻击者。",9);
             scan.Report=true;return scan;
         }
+        uint forbiddenToken;long skipScanUntil;
         bool urgentDefenseScan;long nextCorpseCancel;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
         // 正常打怪循环中意外满血潜行的兜底：vanish/food 与兜底共用按Q冷却，
         // 防止插件延迟反馈潜行解除时重复按Q反而重新潜行。
@@ -282,6 +283,26 @@ namespace WoWProbe
             }
             if(!hunterMode&&!rangedCombat&&!vanishLatched&&o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3&&(route==null||route.Plan.UseRogueVanish))
             {vanishLatched=true;vanishFailedBase=o.CastFailed;vanishAt=now;vanishSafeAt=-1;return Cmd(QuickAction.Vanish,"血量低于15%，优先按6尝试消失。",54);}
+            if(route!=null&&route.Plan.Forbidden(o)&&!o.TargetDead&&!looted){
+                if(token!=0){token=0;missingTarget=-1;hunterIssued=false;route.Resume();}
+                urgentDefenseScan=false;
+                if(forbiddenToken!=o.TargetToken){
+                    forbiddenToken=o.TargetToken;skipScanUntil=now+3000;nextScan=skipScanUntil;
+                }
+                if(o.InCombat){
+                    resting=foodStealth=enterStealthPending=false;initialRest=true;
+                    if(o.Casting||o.Channeling)return Cmd(QuickAction.InterruptSkin,"禁止攻击目标，取消当前施法。",27);
+                    if(now>=skipScanUntil){
+                        skipScanUntil=nextScan=now+3000;
+                        return Cmd(QuickAction.Scan,"继续巡航，检查是否有其他攻击者。",9);
+                    }
+                    var pass=route.Step(o,now);
+                    pass.PauseForward=true;
+                    if(pass.Action==QuickAction.Patrol)pass.Hold=Math.Min(pass.Hold,300);
+                    pass.Reason="跳过禁止攻击目标 "+o.TargetName+"，"+pass.Reason;
+                    return pass;
+                }
+            }else forbiddenToken=0;
             if(urgentDefenseScan)
             {
                 if(o.InCombat&&(o.Casting||o.Channeling))
@@ -482,14 +503,14 @@ namespace WoWProbe
             {
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
                 returnMotionStarted=route.Returning&&!route.SearchingNearby;
-                if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan){
+                if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan&&now>=skipScanUntil){
                     nextScan=now+500;
                     var scan=Cmd(QuickAction.Scan,"移动中扫描附近怪物；附近无目标再前往巡航点。",9);
                     scan.PatrolScan=true;scan.IgnoredTargets=new HashSet<uint>();
                     foreach(var skip in skippedTargets)if(now<skip.Value)scan.IgnoredTargets.Add(skip.Key);
                     return scan;
                 }
-                var movement=route.Step(o,now);movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
+                var movement=route.Step(o,now);if(route.Plan.Forbidden(o))movement.Reason="跳过禁止攻击目标 "+o.TargetName+"，"+movement.Reason;movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
             }
             if(!o.InCombat&&searchTurning)
             {
@@ -632,7 +653,7 @@ namespace WoWProbe
         {return GrindRecoveryPolicy.CanAttack(o)&&(o.InCombat&&(!o.TargetVictimKnown||o.TargetTargetsPlayer)||AttackingOwnPet(o)&&!(o.TargetClaimKnown&&o.TargetClaimedByOther)||(o.TargetReaction==4||includeHostile&&o.TargetReaction>=1&&o.TargetReaction<=3)&&!Contested(o));}
         public static bool Contested(FarmObservation o){return o!=null&&!(o.InCombat&&(!o.TargetVictimKnown||o.TargetTargetsPlayer))&&(o.TargetClaimKnown&&o.TargetClaimedByOther||o.TargetCombatKnown&&o.TargetInCombat&&(!o.TargetVictimKnown||!o.TargetTargetsPlayer)&&!AttackingOwnPet(o));}
         public bool ShouldAcquire(FarmObservation o,long now)
-        {long until;return CanAcquire(o)&&(o.InCombat||!skippedTargets.TryGetValue(o.TargetToken,out until)||now>=until)&&(route==null||route.MayAcquire(o));}
+        {long until;return (route==null||!route.Plan.Forbidden(o))&&CanAcquire(o)&&(o.InCombat||!skippedTargets.TryGetValue(o.TargetToken,out until)||now>=until)&&(route==null||route.MayAcquire(o));}
         public bool CanInspectCorpse(FarmObservation o)
         {return token==0&&!resting&&o!=null&&!o.InCombat&&!o.BagFull&&o.Health>=80&&(route==null||!route.Returning&&route.OnRoute(o));}
         QuickCommand AbandonChase(long now,string reason)
@@ -674,6 +695,9 @@ namespace WoWProbe
         {
             if(o==null||!o.Fresh||!o.KnownCore||o.ReadFailures!=0||o.PlayerDead||o.PlayerGhost)return false;
             if(c.RouteContext!=null&&!c.RouteContext.CanOperate(o))return false;
+            bool forbidden=c.RouteContext!=null&&c.RouteContext.Plan.Forbidden(o)&&!o.TargetDead;
+            if(forbidden&&(c.Action==QuickAction.Skill||c.Action==QuickAction.Face||c.Action==QuickAction.Defensive||
+                c.Action==QuickAction.CounterTurn||c.Action==QuickAction.CounterStep||c.Action==QuickAction.RouteProbe||c.Counterattack))return false;
             if(!ownedChat&&o.ChatOpenKnown&&o.ChatOpen)return false;
             if(c.FixedPostDeath)return o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling)&&(c.Action==QuickAction.HunterSummonPet?!o.InCombat&&o.Health==100&&(o.PowerType!=0||o.Power==100):c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterAspect);
             if(c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterSummonPet)return (!o.InCombat||c.InputStarted)&&o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling&&o.PetStateKnown&&(c.Action==QuickAction.HunterRevivePet?(o.PetDead||c.PriorityPetRecovery&&!o.PetExists):!o.PetDead));
@@ -701,12 +725,12 @@ namespace WoWProbe
             if(c.Action==QuickAction.Skill&&c.RangedSkill&&!RangedKeyAllowed(c.Key,o,c.MeleeConfirmed,c.InputStarted))return false;
             if(!o.InCombat&&Contested(o)&&(c.Action==QuickAction.Face||c.Action==QuickAction.Skill||c.Action==QuickAction.RouteProbe))return false;
             if(c.Action==QuickAction.InterruptSkin)return (c.PriorityPetRecovery?o.PetStateKnown&&o.PetDead&&o.CastingKnown:o.InCombat)&&(o.Casting||o.Channeling);
-            if(c.RouteMovement)return !o.InCombat&&!(CanAcquire(o,c.AttackHostile)&&c.RouteContext.MayAcquire(o)&&(c.IgnoredTargets==null||!c.IgnoredTargets.Contains(o.TargetToken)));
+            if(c.RouteMovement)return forbidden?(!o.InCombat||c.PauseForward&&!o.Casting&&!o.Channeling):!o.InCombat&&!(CanAcquire(o,c.AttackHostile)&&c.RouteContext.MayAcquire(o)&&(c.IgnoredTargets==null||!c.IgnoredTargets.Contains(o.TargetToken)));
             if(c.Action==QuickAction.ReturnToRoute)return c.RouteContext!=null&&c.RouteContext.Returning&&!o.InCombat;
             if(c.Action==QuickAction.RouteProbe)return c.RouteContext!=null&&!c.RouteContext.Returning&&!o.InCombat&&CanAcquire(o,c.AttackHostile)&&o.TargetToken==c.Token&&!o.TargetPositionKnown;
             if(c.RouteContext!=null&&(c.Action==QuickAction.Face||c.Action==QuickAction.Skill)&&!c.RouteContext.TargetAllowed(o))return false;
             if(c.Action==QuickAction.Scan)return !c.PatrolScan||c.InputStarted||(!o.InCombat&&
-                !(CanAcquire(o,c.AttackHostile)&&c.RouteContext.MayAcquire(o)&&!c.IgnoredTargets.Contains(o.TargetToken)));
+                !(!forbidden&&CanAcquire(o,c.AttackHostile)&&c.RouteContext.MayAcquire(o)&&!c.IgnoredTargets.Contains(o.TargetToken)));
             if(c.Action==QuickAction.CorpseSelect)return !o.InCombat;
             if(c.Action==QuickAction.Reacquire)return !o.TargetExists||o.TargetIdentityKnown&&o.TargetToken==c.Token&&!o.TargetIsPlayer;
             if(!ownedChat&&o.ChatOpenKnown&&o.ChatOpen)return false;
