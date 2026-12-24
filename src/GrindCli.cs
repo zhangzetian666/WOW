@@ -154,10 +154,10 @@ namespace WoWProbe
                     if(clockExit!=null)write(clockExit.Summary);
                     if(plan.RandomRoutes){string variants=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"random-routes");QuickRouteVariants.Export(variants,"patrol",QuickRouteVariants.For(plan,plan.Route,20));if(plan.Vendor.RouteComplete)QuickRouteVariants.Export(variants,"npc",QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,plan.Vendor),10));}
                     if(plan.RevivePetAfterDeath&&!anchor.PetCallFeedbackSupported)throw new InvalidOperationException("召唤/复活宠物需要新版状态数据，请/reload加载0.5.16插件。");
-                    if(plan.RevivePetAfterDeath)write("宠物恢复已启用：循环中宝宝死亡优先复活；角色复活后吃喝至满血，不等蓝，固定E→Q→等待11秒→8雄鹰守护，然后循环打怪；平时宝宝死亡先完成战斗，脱战复活后同样静候11秒。");
+                    if(plan.RevivePetAfterDeath)write("宠物恢复已启用：循环中宝宝死亡优先复活；角色复活后吃喝至满血满蓝，固定E→Q→等待11秒→8雄鹰守护，然后循环打怪；平时宝宝死亡先完成战斗，脱战复活后同样静候11秒。");
                     if((plan.HunterMode||plan.RangedCombat)&&!anchor.PetVictimSupported)write("近战协助宠物需要/reload加载0.5.17；当前缺少宠物受袭身份，不猜测其他玩家的怪物。");
                     if(plan.HunterMode&&(!anchor.ExtendedActionRanges||!anchor.RangeErrorSupported||!anchor.ExtendedActionStates))throw new InvalidOperationException("猎人模式需要新版射程和技能冷却数据，请在游戏输入/reload加载0.5.14插件后开始。");
-                    if(plan.HunterMode)write("猎人模式：复活后恢复满血按8雄鹰守护；战斗中实际掉血才切换1、2；正常按技能行执行，冷却等待、距离不足先接近。");
+                    if(plan.HunterMode)write("猎人模式：复活后恢复满血满蓝按8雄鹰守护；战斗中实际掉血才切换1、2；正常按技能行执行，冷却等待、距离不足先接近。");
                     if(anchor.BagFull&&!plan.Vendor.Enabled)throw new InvalidOperationException("背包已满，请先填写并启用售卖NPC坐标。");
                     if(!anchor.ChatOpenKnown||anchor.ChatOpen)throw new InvalidOperationException("请先关闭聊天输入框，并确认新版插件已加载。");
                     if(anchor.InteractBindingKnown&&!anchor.InteractBindingCorrect)throw new InvalidOperationException(GrindInputGuard.InteractBindingError);
@@ -293,7 +293,7 @@ namespace WoWProbe
                         if(completedLoots+engine.Loots!=reportedLoots){reportedLoots=completedLoots+engine.Loots;write("已确认拾取窗口完成，累计拾取="+reportedLoots);}
                         if(completedSkins+engine.Skins!=reportedSkins){reportedSkins=completedSkins+engine.Skins;write("已确认剥皮成功，累计剥皮="+reportedSkins);}
                         if(command.Action==QuickAction.Stop){searchMotion.Stop();write(command.Reason);break;}
-                        if(command.Action==QuickAction.None){if(engine.IsResting&&!restMovementStopped){Pulse(backend,QuickMovement.Forward,80);QuickRestPreparation.Wait(read,Pause);restMovementStopped=true;write("恢复等待：已停止移动，保留满血后继续的条件。");}if(command.Report)write(command.Reason);Pause(40);continue;}
+                        if(command.Action==QuickAction.None){if(engine.IsResting&&!restMovementStopped){Pulse(backend,QuickMovement.Forward,80);QuickRestPreparation.Wait(read,Pause);restMovementStopped=true;write("恢复等待：已停止移动，等待满血，法力职业同时等待满蓝。");}if(command.Report)write(command.Reason);Pause(40);continue;}
                         bool keepMoving=!command.PauseForward&&(command.Action==QuickAction.Patrol||command.Action==QuickAction.RouteProbe||command.Action==QuickAction.Scan&&!observed.InCombat||command.Action==QuickAction.Turn&&!command.MouseTurn);
                         if(!keepMoving)searchMotion.Stop();
                         if(!QuickCombat.Matches(command,read())){searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);Pause(40);continue;}

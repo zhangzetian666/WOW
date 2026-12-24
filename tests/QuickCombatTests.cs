@@ -107,11 +107,11 @@ class QuickCombatTests
             Check(c.Action==QuickAction.HunterRevivePet&&c.UsePetReviveChat&&c.Key==0);o.ChatOpen=true;
             Check(!QuickCombat.Matches(c,o)&&QuickCombat.MatchesChatCommand(c,o));o.PlayerDead=true;Check(!QuickCombat.MatchesChatCommand(c,o));
         });
-        Test("post resurrection food completes on full health and low mana then E Q quiet eleven seconds eight combat",()=>{
+        Test("post resurrection food waits for full health and mana then E Q quiet eleven seconds eight combat",()=>{
             long clock=0;var o=Observation();o.Health=30;o.PowerType=0;o.Power=10;o.FoodCount=10;var state=new QuickHunterState(()=>clock);state.Pet.Configure(true,"Q");state.Pet.PlayerDied();
             var e=new QuickCombat(o,750,false,null,"4","4",80,189,false,null,true,false,state);
             Check(Step(e,o,0).Action==QuickAction.Food);e.RestInputCompleted(0,true);clock=100;Check(Step(e,o,clock).Action==QuickAction.Drink);
-            o.Health=100;clock=200;Check(Step(e,o,clock).Action==QuickAction.None&&!e.IsResting);clock=300;var c=Step(e,o,clock);Check(c.Key==69);e.HunterInputCompleted(c);
+            o.Health=100;clock=200;Check(Step(e,o,clock).Action==QuickAction.None&&e.IsResting);o.Power=100;clock=250;Check(Step(e,o,clock).Action==QuickAction.None&&!e.IsResting);clock=300;var c=Step(e,o,clock);Check(c.Key==69);e.HunterInputCompleted(c);
             c=WaitUntil(e,o,ref clock,1800);Check(c.Key==81&&QuickCombat.Matches(c,o));e.HunterInputCompleted(c);
             c=WaitUntil(e,o,ref clock,12800);Check(c.Key==56&&!state.Pet.InputLocked);e.HunterInputCompleted(c);Check(!e.HunterRecoveryPending);
             bool resumed=false;for(int t=12900;t<16000;t+=100){c=Step(e,o,t);Check(c.Action!=QuickAction.Food&&c.Action!=QuickAction.Drink&&c.Action!=QuickAction.HunterAspect);if(c.Action==QuickAction.Skill){resumed=true;break;}}Check(resumed);
@@ -333,12 +333,18 @@ class QuickCombatTests
         Test("ranged unavailable action is skipped and last-moment cooldown or range changes cancel input",()=>{var o=Observation();o.RangedActionsMask=4;o.ActionRangeKnownMask=o.ActionsInRangeMask=4;o.KnownActionsMask=o.ReadyActionsMask=4;var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);Step(e,o,0);Step(e,o,40);Check(Step(e,o,100).Action==QuickAction.None);o.UsableActionsMask=4;var c=Step(e,o,850);Check(c.Action==QuickAction.Skill&&QuickCombat.Matches(c,o));o.ReadyActionsMask=0;Check(!QuickCombat.Matches(c,o));o.ReadyActionsMask=4;o.ActionsInRangeMask=0;Check(!QuickCombat.Matches(c,o));});
         Test("ranged mode starts configured skills without melee evidence and keeps target guards",()=>{var o=Observation();o.MeleeEventsKnown=true;var e=new QuickCombat(o,750,false,null,"","312",80,0,false,null,true);Step(e,o,0);Check(Step(e,o,40).Action==QuickAction.Face);var c=Step(e,o,350);Check(c.Action==QuickAction.Skill&&c.Key==51&&c.RangedSkill&&QuickCombat.Matches(c,o));o.TargetToken++;Check(!QuickCombat.Matches(c,o));o.TargetToken--;o.TargetIsPlayer=true;Check(!QuickCombat.Matches(c,o));o.TargetIsPlayer=false;o.TargetDead=true;Check(!QuickCombat.Matches(c,o));o.TargetDead=false;Check(Step(e,o,1100).Key==49);Check(Step(e,o,1850).Key==50);for(int t=2000;t<=9000;t+=100){c=Step(e,o,t);Check(c.Action!=QuickAction.Face&&c.Action!=QuickAction.BackOff&&c.Action!=QuickAction.DetourTurn);}Check(e.Kills==0);});
         Test("ranged skills four and five do not insert rogue builder two",()=>{var o=Observation();o.MeleeEventsKnown=o.CastEventsKnown=true;var e=new QuickCombat(o,750,false,null,"","45",80,0,false,null,true);Step(e,o,0);Step(e,o,40);Check(Step(e,o,100).Key==52);o.CastFailed++;Check(Step(e,o,850).Key==53);Check(Step(e,o,1600).Key==52);});
-        Test("ranged recovery resumes at full health before ten seconds even with low mana",()=>{
+        Test("mana only wait after eating can exceed food timeout and is interrupted by combat",()=>{
+            var o=Observation();o.Health=50;o.PowerType=0;o.Power=20;o.FoodCount=3;
+            var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);
+            o.Health=100;Check(Step(e,o,61000).Action==QuickAction.None&&e.IsResting);
+            o.InCombat=true;Step(e,o,62000);Check(!e.IsResting);
+        });
+        Test("ranged recovery waits for full mana through unknown and 99 percent",()=>{
             var o=Observation();o.Health=50;o.PowerType=0;o.Power=5;
             var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);
             Check(Step(e,o,0).Action==QuickAction.Food);e.RestInputCompleted(100,true);
             o.Health=99;Check(Step(e,o,200).Action==QuickAction.None&&e.IsResting);
-            o.Health=100;Check(Step(e,o,300).Action==QuickAction.None&&!e.IsResting);
+            o.Health=100;o.Power=255;Check(Step(e,o,260).Action==QuickAction.None&&e.IsResting);o.Power=99;Check(Step(e,o,280).Action==QuickAction.None&&e.IsResting);o.Power=100;Check(Step(e,o,300).Action==QuickAction.None&&!e.IsResting);
             Step(e,o,400);Check(Step(e,o,500).Action==QuickAction.Face);Check(Step(e,o,600).Action==QuickAction.Skill);
         });
         Test("rogue food toggles Q once after actual food input and once at full health",()=>{var o=Observation();o.PowerType=3;o.Health=50;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);e.RestInputCompleted(100,true);Check(Step(e,o,200).Action==QuickAction.StealthEnter);o.Health=99;Check(Step(e,o,10000).Action==QuickAction.None);o.Health=100;Check(Step(e,o,10100).Action==QuickAction.StealthExit);Check(Step(e,o,10200).Action!=QuickAction.StealthExit);});
@@ -347,14 +353,14 @@ class QuickCombatTests
                 var o=Observation();o.PowerType=powerType;o.Power=5;o.Health=25;o.FoodCount=10;
                 var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);e.RestInputCompleted(1500,true);
                 for(int t=1600;t<=2000;t+=200){o.Health=99;var c=Step(e,o,t);Check(c.Action==QuickAction.None&&c.Key==0&&e.IsResting&&!e.IsStealthRecovery);}
-                o.Health=100;Check(Step(e,o,2100).Action==QuickAction.None&&!e.IsResting);Step(e,o,2200);Check(Step(e,o,2300).Action==QuickAction.Face);
+                o.Health=100;if(powerType==0){Check(Step(e,o,2050).Action==QuickAction.None&&e.IsResting);o.Power=100;}Check(Step(e,o,2100).Action==QuickAction.None&&!e.IsResting);Step(e,o,2200);Check(Step(e,o,2300).Action==QuickAction.Face);
             }
         });
         Test("melee mana food and water finish without stealth and combat still interrupts recovery",()=>{
             var o=Observation();o.PowerType=0;o.Power=40;o.Health=25;o.FoodCount=10;
             var e=new QuickCombat(o,750,false,null,"","2",80,189);Check(Step(e,o,0).Action==QuickAction.Food);e.RestInputCompleted(1500,true);
             Check(Step(e,o,1600).Action==QuickAction.Drink);e.RestInputCompleted(1700);o.Health=99;
-            Check(Step(e,o,1800).Action==QuickAction.None&&e.IsResting);o.Health=100;Check(Step(e,o,1900).Action==QuickAction.None&&!e.IsResting);
+            Check(Step(e,o,1800).Action==QuickAction.None&&e.IsResting);o.Health=100;o.Power=100;Check(Step(e,o,1900).Action==QuickAction.None&&!e.IsResting);
             o.Health=25;e=new QuickCombat(o,750);Step(e,o,0);e.RestInputCompleted(1500,true);o.InCombat=true;
             Check(Step(e,o,1600).Action!=QuickAction.Food&&!e.IsResting);Check(Step(e,o,1700).Action==QuickAction.Face);
         });
@@ -454,7 +460,7 @@ class QuickCombatTests
         Test("new first person XP credit confirms only the locked full monster name",()=>{for(int i=0;i<3;i++){var o=Observation();o.KillCreditsKnown=true;o.KillCredits=5;var e=new QuickCombat(o,750);Step(e,o,0);o.TargetExists=false;o.KillCredits=i==2?5u:6u;o.KillCreditNameHash=i==1?999u:1u;Step(e,o,200);Step(e,o,400);Check(e.Kills==(i==0?1:0));}});
         Test("empty food supply still acquires and attacks a mob when healthy",()=>{var o=Observation();o.FoodCount=0;o.MeleeEventsKnown=true;var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);Check(Step(e,o,0).Action==QuickAction.None);Check(Step(e,o,40).Action==QuickAction.Face);var c=Step(e,o,200);Check(c.Action==QuickAction.Skill&&c.Key==51&&QuickCombat.Matches(c,o));});
         Test("the final food item restores health then permits the next mob",()=>{var o=Observation();o.Health=50;o.FoodCount=1;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);o.FoodCount=0;o.Health=80;Check(Step(e,o,1000).Action==QuickAction.None);o.Health=100;Check(Step(e,o,2000).Action==QuickAction.None);Check(!e.IsResting);Check(Step(e,o,2100).Action==QuickAction.None);Check(Step(e,o,2200).Action==QuickAction.Face);});
-        Test("no food and no water wait beyond one minute without item keys and resume at full",()=>{var o=Observation();o.FoodCount=0;o.Health=40;o.PowerType=0;o.Power=30;var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);var c=Step(e,o,0);Check(c.Action==QuickAction.None&&c.Report&&e.IsResting);Check(!Step(e,o,1000).Report);Check(Step(e,o,30000).Report);o.Health=80;o.Power=90;Check(Step(e,o,61000).Action==QuickAction.None&&e.IsResting);o.Health=99;o.Power=30;Check(Step(e,o,120000).Action==QuickAction.None&&e.IsResting);o.Health=100;Check(Step(e,o,130000).Action==QuickAction.None&&!e.IsResting);Step(e,o,130100);Check(Step(e,o,130200).Action==QuickAction.Face);Check(Step(e,o,130400).Action==QuickAction.Skill);});
+        Test("no food and no water wait beyond one minute without item keys and resume at full",()=>{var o=Observation();o.FoodCount=0;o.Health=40;o.PowerType=0;o.Power=30;var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);var c=Step(e,o,0);Check(c.Action==QuickAction.None&&c.Report&&e.IsResting);Check(!Step(e,o,1000).Report);Check(Step(e,o,30000).Report);o.Health=80;o.Power=90;Check(Step(e,o,61000).Action==QuickAction.None&&e.IsResting);o.Health=99;o.Power=30;Check(Step(e,o,120000).Action==QuickAction.None&&e.IsResting);o.Health=100;o.Power=100;Check(Step(e,o,130000).Action==QuickAction.None&&!e.IsResting);Step(e,o,130100);Check(Step(e,o,130200).Action==QuickAction.Face);Check(Step(e,o,130400).Action==QuickAction.Skill);});
         Test("attacks interrupt natural recovery and unknown health remains rejected",()=>{var o=Observation();o.FoodCount=0;o.Health=40;var e=new QuickCombat(o,750,false,null,"","3",80,0,false,null,true);Step(e,o,0);o.InCombat=true;Check(Step(e,o,100).Action!=QuickAction.Stop&&!e.IsResting);Check(Step(e,o,200).Action==QuickAction.Face);Check(Step(e,o,400).Action==QuickAction.Skill);o.Health=255;Check(Step(e,o,600).Action==QuickAction.Stop);});
         Test("productive searching keeps heading for twenty walks instead of cycling quarter turns",()=>{var o=Observation();o.TargetExists=false;var e=new QuickCombat(o,750);int walks=0;for(int i=0;i<40;i++){var c=Step(e,o,i*1500);Check(c.Action!=QuickAction.Turn&&c.Action!=QuickAction.Stop);if(c.Action==QuickAction.Patrol){walks++;o.Y+=.0008;}}Check(walks==20);});
         Test("search turns only after two failed walks and never walks before observing the turn",()=>{var o=Observation();o.TargetExists=false;var e=new QuickCombat(o,750);Step(e,o,0);Step(e,o,1500);Step(e,o,3000);Step(e,o,4500);var c=Step(e,o,6000);Check(c.Action==QuickAction.Turn&&c.MouseTurn);Check(Step(e,o,6200).Action==QuickAction.None);Check(Step(e,o,9000).Action==QuickAction.Stop);});
@@ -493,11 +499,11 @@ class QuickCombatTests
         Test("custom opening loop and arbitrary manual interval drive skill attempts in order",()=>{var o=Observation();o.RangeKnown=o.TargetInRange=true;o.InCombat=true;var e=new QuickCombat(o,600,false,null,"2 4","35");Step(e,o,0);var keys=new System.Text.StringBuilder();long previous=-1000;for(long t=100;t<6000;t+=100){var c=Step(e,o,t);if(c.Action==QuickAction.Skill){Check(t-previous>=600);previous=t;keys.Append((char)c.Key);}}Check(keys.Length>=8&&keys.ToString().StartsWith("24353535"));bool rejected=false;try{new QuickCombat(o,600,false,null,"24","/run");}catch(FormatException){rejected=true;}Check(rejected);});
         Test("a new attacker interrupts our skin cast and retains the selected attacker",()=>{var o=Observation();o.LootKnown=true;o.Lootable=false;o.SkinKnown=o.Skinnable=o.SkinBindingKnown=o.SkinBindingCorrect=o.SkinSuccessKnown=o.CastEventsKnown=true;var e=new QuickCombat(o,750,true);Step(e,o,0);o.TargetDead=true;o.TargetCanAttack=false;Step(e,o,100);Step(e,o,200);Check(Step(e,o,700).Action==QuickAction.Skin);o.Casting=true;o.InCombat=true;o.TargetPositionKnown=false;o.TargetToken=124;o.TargetDead=false;o.TargetCanAttack=true;var stop=Step(e,o,800);Check(stop.Action==QuickAction.InterruptSkin&&stop.Key==27&&QuickCombat.Matches(stop,o));o.TargetVictimKnown=o.TargetTargetsPlayer=true;o.Casting=false;Check(!QuickCombat.Matches(stop,o));Check(Step(e,o,900).Action==QuickAction.None);var hit=Step(e,o,1000);Check(hit.Action==QuickAction.Skill&&hit.Key==50&&QuickCombat.Matches(hit,o));o.TargetTargetsPlayer=false;Check(!QuickCombat.Matches(hit,o));Check(Step(e,o,1200).Action==QuickAction.Scan);});
         Test("claimed or already fighting mobs are skipped while actual self defense remains allowed",()=>{for(int i=0;i<2;i++){var o=Observation();if(i==0)o.TargetClaimKnown=o.TargetClaimedByOther=true;else{o.TargetCombatKnown=o.TargetInCombat=o.TargetVictimKnown=true;}var e=new QuickCombat(o,750);Step(e,o,0);Check(Step(e,o,100).Action!=QuickAction.Face);o.InCombat=true;o.TargetVictimKnown=o.TargetTargetsPlayer=true;Step(e,o,200);Check(Step(e,o,300).Action==QuickAction.Face);}var target=Observation();var engine=new QuickCombat(target,750);Step(engine,target,0);var c=Step(engine,target,100);target.TargetClaimKnown=target.TargetClaimedByOther=true;Check(!QuickCombat.Matches(c,target));});
-        Test("configured water assists low health recovery but full health resumes combat with empty mana",()=>{
+        Test("configured water waits for full mana while energy is ignored",()=>{
             var o=Observation();o.PowerType=0;o.Power=0;o.Health=50;o.FoodCount=10;
             var e=new QuickCombat(o,750,false,null,"24","2",80,53);
             Check(Step(e,o,0).Action==QuickAction.Food);var drink=Step(e,o,100);Check(drink.Action==QuickAction.Drink&&drink.Key==53);
-            o.Health=100;Check(Step(e,o,200).Action==QuickAction.None&&!e.IsResting);Step(e,o,300);Check(Step(e,o,400).Action==QuickAction.Face);
+            o.Health=100;Check(Step(e,o,200).Action==QuickAction.None&&e.IsResting);o.Power=100;Check(Step(e,o,250).Action==QuickAction.None&&!e.IsResting);Step(e,o,300);Check(Step(e,o,400).Action==QuickAction.Face);
             o=Observation();o.PowerType=3;o.Power=0;e=new QuickCombat(o,750,false,null,"24","2",80,53);Check(Step(e,o,0).Action==QuickAction.None);Check(Step(e,o,100).Action==QuickAction.Face);
         });
         Test("full health beats food timeout and skips pending stealth entry",()=>{

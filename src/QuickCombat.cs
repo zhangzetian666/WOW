@@ -312,22 +312,22 @@ namespace WoWProbe
             if(token==0)
             {
                 bool mana=o.PowerType==0;
-                if(!resting&&!o.InCombat&&o.Health<(HunterRecoveryPending||initialRest?100:restBelow))
+                if(!resting&&!o.InCombat&&(o.Health<(HunterRecoveryPending||initialRest?100:restBelow)||HunterRecoveryPending&&mana&&o.Power!=100))
                 {resting=true;foodStealthAllowed=!hunterMode&&!rangedCombat&&o.PowerType==3&&(route==null||route.Plan.UseRogueVanish);naturalRecovery=o.FoodCount==0;nextRestReport=now;restStarted=now;food=drink=false;foodProgressAt=drinkProgressAt=now;restHealth=o.Health;restPower=o.Power;foodRetries=drinkRetries=0;if(route!=null)route.Interrupt(o);}
                 if(resting&&o.InCombat){foodStealth=enterStealthPending=false;resting=false;initialRest=true;food=drink=false;if(o.Casting||o.Channeling)return Cmd(QuickAction.InterruptSkin,"吃喝期间受到攻击，停止恢复施法并优先反击。",27);}
                 if(resting)
                 {
-                    if(o.Health==100){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,"血量已满，结束吃喝，不等待蓝量，继续后续流程。",0);complete.Report=true;return complete;}
+                    if(o.Health==100&&(!mana||o.Power==100)){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,mana?"血量和法力均已恢复到100%，结束吃喝。":"血量已满，结束进食。",0);complete.Report=true;return complete;}
                     if(enterStealthPending){enterStealthPending=false;foodStealth=true;return Cmd(QuickAction.StealthEnter,"进食后按Q潜行，保持恢复。",81);}
-                    if(!naturalRecovery&&!foodStealth&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
+                    if(o.Health<100&&!naturalRecovery&&!foodStealth&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
                     if(o.Health>restHealth)foodProgressAt=now;restHealth=o.Health;
                     if(mana&&o.Power>restPower)drinkProgressAt=now;restPower=o.Power;
                     if(o.FoodCount!=0&&o.Health<100&&(!food||now-foodProgressAt>=10000&&foodRetries<3))
                     {bool retry=food;food=true;foodProgressAt=now;if(retry)foodRetries++;return Cmd(QuickAction.Food,retry?"吃食物后10秒未见回血，自动重试食物键，无需手动补按。":"血量低于恢复要求，自动按=吃食物。",0xBB);}
-                    if(mana&&drinkKey!=0&&o.Power>=0&&o.Power<99&&(!drink||now-drinkProgressAt>=10000&&drinkRetries<3))
-                    {bool retry=drink;drink=true;drinkProgressAt=now;if(retry)drinkRetries++;return Cmd(QuickAction.Drink,retry?"恢复期间饮水未生效，重试饮水键；血量满即结束。":"回血期间按配置键饮水；血量满即结束，不等待满蓝。",drinkKey);}
-                    var waiting=Cmd(QuickAction.None,naturalRecovery?"食物不足，保持原地等待自然回血：生命"+o.Health+"%；满血后继续，不等待蓝量。":"吃喝恢复中，等待血量达到100%；不等待蓝量。",0);
-                    if(naturalRecovery&&now>=nextRestReport){waiting.Report=true;nextRestReport=now+30000;}return waiting;
+                    if(mana&&drinkKey!=0&&o.Power>=0&&o.Power<100&&(!drink||now-drinkProgressAt>=10000&&drinkRetries<3))
+                    {bool retry=drink;drink=true;drinkProgressAt=now;if(retry)drinkRetries++;return Cmd(QuickAction.Drink,retry?"恢复期间法力未增长，重试饮水键。":"按配置键饮水，等待满血满蓝。",drinkKey);}
+                    var waiting=Cmd(QuickAction.None,"恢复中，生命"+o.Health+"%"+(mana?"，法力"+(o.Power>=0&&o.Power<=100?o.Power+"%":"暂不可读")+"，等待满血满蓝。":"，等待满血。"),0);
+                    if((naturalRecovery||mana)&&now>=nextRestReport){waiting.Report=true;nextRestReport=now+30000;}return waiting;
                 }
                 initialRest=false;
             }
@@ -675,7 +675,7 @@ namespace WoWProbe
             if(o==null||!o.Fresh||!o.KnownCore||o.ReadFailures!=0||o.PlayerDead||o.PlayerGhost)return false;
             if(c.RouteContext!=null&&!c.RouteContext.CanOperate(o))return false;
             if(!ownedChat&&o.ChatOpenKnown&&o.ChatOpen)return false;
-            if(c.FixedPostDeath)return o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling)&&(c.Action==QuickAction.HunterSummonPet?!o.InCombat&&o.Health==100:c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterAspect);
+            if(c.FixedPostDeath)return o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling)&&(c.Action==QuickAction.HunterSummonPet?!o.InCombat&&o.Health==100&&(o.PowerType!=0||o.Power==100):c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterAspect);
             if(c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterSummonPet)return (!o.InCombat||c.InputStarted)&&o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling&&o.PetStateKnown&&(c.Action==QuickAction.HunterRevivePet?(o.PetDead||c.PriorityPetRecovery&&!o.PetExists):!o.PetDead));
             if(c.Action==QuickAction.HunterAspect)return !o.InCombat&&o.Health==100&&o.CastingKnown&&!o.Casting&&!o.Channeling;
             if(c.HunterSkill)

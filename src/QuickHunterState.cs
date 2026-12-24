@@ -65,7 +65,7 @@ namespace WoWProbe
             if(fixedStage==1&&elapsed<1500)return Wait("复活后固定流程：E已发送，短暂等待召唤公共冷却。",now);
             if(fixedStage==2&&elapsed<11000)return Wait("复活后固定流程：Q已发送，原地保留11秒复活宠物施法时间。",now);
             if(o.Casting||o.Channeling)return Wait("复活后固定流程：等待当前读条结束。",now);
-            return new QuickCommand{FixedPostDeath=true,Action=fixedStage==0?QuickAction.HunterSummonPet:fixedStage==1?QuickAction.HunterRevivePet:QuickAction.HunterAspect,Key=(ushort)(fixedStage==0?69:fixedStage==1?81:56),Reason=fixedStage==0?"复活后血量已满：固定按E召唤宠物，不等待蓝量。":fixedStage==1?"复活后固定按Q复活宠物，接下来原地等待11秒。":"复活宠物等待已结束：固定按8施放雄鹰守护，随后继续循环打怪。"};
+            return new QuickCommand{FixedPostDeath=true,Action=fixedStage==0?QuickAction.HunterSummonPet:fixedStage==1?QuickAction.HunterRevivePet:QuickAction.HunterAspect,Key=(ushort)(fixedStage==0?69:fixedStage==1?81:56),Reason=fixedStage==0?"复活恢复完成，固定按E召唤宠物。":fixedStage==1?"复活后固定按Q复活宠物，接下来原地等待11秒。":"复活宠物等待已结束：固定按8施放雄鹰守护，随后继续循环打怪。"};
         }
         QuickCommand Wait(string reason,long now,bool report=false)
         {bool log=report||now>=nextReport;if(log)nextReport=now+5000;return new QuickCommand{Action=QuickAction.None,Reason=reason,Report=log};}
