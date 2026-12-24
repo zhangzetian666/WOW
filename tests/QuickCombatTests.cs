@@ -215,6 +215,19 @@ class QuickCombatTests
             for(int t=0;t<4000;t+=100){var c=Step(e,o,t);if(c.HunterSkill){Check(t>=2000&&c.Key==54&&QuickCombat.Matches(c,o));fired=true;break;}}
             Check(fired);
         });
+        Test("hunter rechecks facing pulses and reverses after two unsuccessful turns",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=34;
+            o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+            o.TargetPositionKnown=false;o.CastEventsKnown=o.MeleeEventsKnown=true;
+            var e=Hunter(o,null,true);Step(e,o,0);o.FacingError=true;
+            Check(Step(e,o,100).Key==39);Check(Step(e,o,400).Action!=QuickAction.CounterTurn);
+            o.FacingError=false;Step(e,o,700);o.FacingError=true;Check(Step(e,o,1000).Key==39);
+            o.CastFailed++;Check(Step(e,o,1900).Key==37);
+            o.MeleeHitToken=o.TargetToken;o.MeleeHits++;Check(Step(e,o,2700).Action!=QuickAction.CounterTurn);
+            o.FacingError=false;Check(Step(e,o,3400).Action!=QuickAction.CounterTurn);
+            o.FacingError=true;Check(Step(e,o,4200).Key==39);
+            o.CastSuccess++;Check(Step(e,o,5100).Action!=QuickAction.CounterTurn);
+        });
         Test("hunter persistent failure advances after one retry per slot",()=>{
             var o=Observation();o.ActionRangeKnownMask=o.ActionsInRangeMask=127;o.CastEventsKnown=true;
             var e=Hunter(o,null,true);string keys="";

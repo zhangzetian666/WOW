@@ -77,29 +77,51 @@ namespace WoWProbe
         long last=-1, nextSkill, nextFace, nextScan, started, lootUntil;
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
         bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
-        uint turnUnit;long nextCorrection;bool consumedFacing;
+        uint turnUnit,turnHits,turnSuccess,turnFailures;
+        long nextCorrection,lastFacingTurn;
+        int facingAttempts;
+        bool facingPending,turnCastKnown,turnHitsKnown,facingCleared;
         QuickCommand CorrectCounterFacing(FarmObservation o,long now)
         {
-            if(turnUnit!=token){turnUnit=token;consumedFacing=false;nextCorrection=0;}
-            if(!o.FacingError)consumedFacing=false;
+            if(turnUnit!=token){turnUnit=token;facingPending=false;facingAttempts=0;nextCorrection=0;}
+            if(facingPending){
+                if(!o.FacingError)facingCleared=true;
+                bool hit=turnHitsKnown&&o.MeleeEventsKnown&&o.MeleeHitToken==token&&o.MeleeHits!=turnHits;
+                bool cast=turnCastKnown&&o.CastEventsKnown&&o.CastSuccess!=turnSuccess;
+                if(hit||cast){
+                    facingAttempts=0;facingPending=false;nextCorrection=now+650;
+                    return null;
+                }
+                if(now-lastFacingTurn>6000){facingAttempts=0;facingPending=false;}
+            }
+            // A repeated UI error can refresh the 650 ms signal between observations.
+            bool freshFailure=turnCastKnown&&o.CastEventsKnown&&o.CastFailed!=turnFailures;
             if(now<nextCorrection||o.Casting||o.Channeling||!NavigationMath.Finite(o.Facing))return null;
             var cal=route==null?new NavigationCalibration{TurnRadiansPerSecond=5.85}:route.Plan.Calibration;
             bool known=o.TargetPositionKnown&&NavigationMath.InRange(o.TargetX,0,1)&&NavigationMath.InRange(o.TargetY,0,1)
                 &&NavigationMath.Distance(o.TargetX-o.X,o.TargetY-o.Y,cal.AxisScale)>.0001;
             double delta=known?NavigationMath.Normalize(Math.Atan2((o.TargetX-o.X)*cal.AxisScale,o.Y-o.TargetY)
                 -cal.FacingSign*o.Facing-cal.FacingOffset):0;
+            if(!o.FacingError&&deferredCorpses.Count==0)return null;
             if(known&&Math.Abs(delta)<.3&&o.RangeErrorActive&&!o.FacingError&&(!o.RangeKnown||!o.TargetInRange)
                 &&route!=null&&route.Plan.WithinCombatArea(o.TargetX,o.TargetY)){
                 var move=Cmd(QuickAction.CounterStep,"反击：方向已对准，距离不足，短步接近。",QuickMovement.Forward);
                 move.Hold=160;move.Report=true;nextCorrection=now+800;return move;
             }
             if(!known||Math.Abs(delta)<.55){
-                if(!o.FacingError||consumedFacing)return null;
-                delta=1.25;
+                if(!o.FacingError)return null;
+                if(facingPending&&!facingCleared&&!freshFailure&&now-lastFacingTurn<1200)return null;
+                // Probe in one direction twice, then sweep past the initial heading.
+                int phase=facingAttempts%8;
+                delta=phase<2||phase>=6?1.25:-1.25;
             }
-            consumedFacing=o.FacingError;
+            facingPending=true;facingCleared=false;lastFacingTurn=now;
+            if(o.FacingError)facingAttempts++;
+            turnHitsKnown=o.MeleeEventsKnown;turnHits=o.MeleeHits;
+            turnCastKnown=o.CastEventsKnown;turnSuccess=o.CastSuccess;turnFailures=o.CastFailed;
             var turn=Cmd(QuickAction.CounterTurn,known?"反击：按攻击者方位调整朝向。":"反击：收到朝向错误，方向键分段转向。",(ushort)(delta>0?39:37));
             turn.Hold=Math.Max(40,Math.Min(300,(int)(Math.Abs(delta)*1000/cal.TurnRadiansPerSecond)));
+            if(o.FacingError)turn.Reason+=" 第"+facingAttempts+"次校正，向"+(turn.Key==39?"右":"左")+"转。";
             turn.Report=true;nextCorrection=now+turn.Hold+450;return turn;
         }
         static bool Attacker(FarmObservation o)
@@ -329,7 +351,7 @@ namespace WoWProbe
                 deadFrames=0;
                 if(!o.TargetCanAttack)return Stop("目标不再可攻击。");
 
-                if((counter&&!hunterMode&&!rangedCombat||HunterUsingMelee&&(counter||o.FacingError))&&Attacker(o)){
+                if((counter&&!hunterMode&&!rangedCombat||HunterUsingMelee&&(counter||o.FacingError||facingPending&&turnUnit==token))&&Attacker(o)){
                     var correction=CorrectCounterFacing(o,now);if(correction!=null)return correction;
                 }
                 if(sliceRecovery==1&&o.CastEventsKnown&&o.CastSuccess!=sliceCast)sliceRecovery=0;
@@ -424,7 +446,7 @@ namespace WoWProbe
                 return Cmd(QuickAction.None,"等待下一拍技能。",0);
             }
             if(ShouldAcquire(o,now))
-            {returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;assistWait=-1;hunterRetry=hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
+            {returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;turnUnit=0;facingPending=false;assistWait=-1;hunterRetry=hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
             if(route!=null&&!o.InCombat)
             {
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
