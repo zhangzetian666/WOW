@@ -75,12 +75,30 @@ class QuickRouteTests
             o.TargetName="很长很长";o.NameHashKnown=true;o.TargetNameHash=TargetCatalog.HashName("很长很长很长很长很长的怪物名字");
             Check(!e.ShouldAcquire(o,2200));
         });
-        Test("forbidden attacker does not trigger counter or rapid tab",()=>{
+        Test("forbidden target with unknown victim does not trigger counter or rapid tab",()=>{
             var p=Plan();p.ForbiddenTargets="杂斑迅猛龙";p.AttackHostile=true;var o=O();Target(o);
-            o.TargetName=p.ForbiddenTargets;o.TargetReaction=2;o.InCombat=o.TargetTargetsPlayer=o.TargetVictimKnown=true;
+            o.TargetName=p.ForbiddenTargets;o.TargetReaction=2;o.InCombat=true;o.TargetVictimKnown=false;
             var e=new QuickCombat(o,750,false,new QuickRouteFollower(p,o));
             for(int t=0;t<2800;t+=200){var c=Step(e,o,t);Check(c.RouteMovement&&QuickCombat.Matches(c,o));o.X+=.0002;}
             o.TargetToken++;o.TargetName="其他怪";Check(e.ShouldAcquire(o,2900));
+        });
+        Test("forbidden target can be fought only while attacking player or own pet",()=>{
+            foreach(bool pet in new[]{false,true}){
+                var p=Plan();p.ForbiddenTargets="杂斑迅猛龙";p.AttackHostile=false;
+                var o=O();Target(o);o.TargetName=p.ForbiddenTargets;o.TargetReaction=2;
+                var f=new QuickRouteFollower(p,o);var e=new QuickCombat(o,750,false,f);
+                Check(!e.ShouldAcquire(o,0));Check(Step(e,o,0).RouteMovement);
+                o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetVictimKnown=o.TargetPetVictimKnown=true;
+                Check(!e.ShouldAcquire(o,100));
+                o.TargetTargetsPlayer=!pet;o.TargetTargetsPet=pet;
+                Check(e.ShouldAcquire(o,200));Step(e,o,200);
+                var attack=Step(e,o,400);Check(attack.Action==QuickAction.Face&&QuickCombat.Matches(attack,o));
+                o.TargetTargetsPlayer=o.TargetTargetsPet=false;
+                Check(!QuickCombat.Matches(attack,o)&&!e.ShouldAcquire(o,500));
+                o.TargetTargetsPet=true;o.TargetClaimKnown=o.TargetClaimedByOther=true;
+                Check(!e.ShouldAcquire(o,600));
+                o.TargetClaimedByOther=false;o.TargetIsPlayer=true;Check(!e.ShouldAcquire(o,700));
+            }
         });
         Test("Loch Modan wall position ignores synthetic closing edge and walks adjacent nodes",()=>{
             var p=Plan();p.Route.Points.Clear();

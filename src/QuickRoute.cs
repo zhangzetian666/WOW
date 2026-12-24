@@ -30,6 +30,11 @@ namespace WoWProbe
         public bool Forbidden(FarmObservation o)
         {
             if(o==null||!o.TargetExists||o.TargetIsPlayer||String.IsNullOrWhiteSpace(ForbiddenTargets))return false;
+            // A combat flag alone does not identify this mob as the attacker.
+            bool attacksPlayer=o.InCombat&&o.TargetVictimKnown&&o.TargetTargetsPlayer;
+            bool attacksPet=o.TargetCombatKnown&&o.TargetInCombat&&o.TargetPetVictimKnown&&o.TargetTargetsPet
+                &&!(o.TargetClaimKnown&&o.TargetClaimedByOther);
+            if((attacksPlayer||attacksPet)&&GrindRecoveryPolicy.CanAttack(o))return false;
             string name=(o.TargetName??"").Trim();
             foreach(string item in ForbiddenTargets.Split(new[]{'，',',',';','；','、','\r','\n'},StringSplitOptions.RemoveEmptyEntries))
                 if(!String.IsNullOrWhiteSpace(item)&&(String.Equals(item.Trim(),name,StringComparison.OrdinalIgnoreCase)
