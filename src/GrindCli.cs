@@ -300,7 +300,7 @@ namespace WoWProbe
                         if(completedLoots+engine.Loots!=reportedLoots){reportedLoots=completedLoots+engine.Loots;write("已确认拾取窗口完成，累计拾取="+reportedLoots);}
                         if(completedSkins+engine.Skins!=reportedSkins){reportedSkins=completedSkins+engine.Skins;write("已确认剥皮成功，累计剥皮="+reportedSkins);}
                         if(command.Action==QuickAction.Stop){searchMotion.Stop();write(command.Reason);break;}
-                        if(command.Action==QuickAction.None){if(engine.IsResting&&!restMovementStopped){Pulse(backend,QuickMovement.Forward,80);QuickRestPreparation.Wait(read,Pause);restMovementStopped=true;write("恢复等待：已停止移动，等待满血，法力职业同时等待满蓝。");}if(command.Report)write(command.Reason);Pause(40);continue;}
+                        if(command.Action==QuickAction.None){if(engine.IsResting&&!restMovementStopped){QuickRestPreparation.Wait(read,Pause,()=>Pulse(backend,QuickMovement.Forward,80));restMovementStopped=true;write("恢复等待：已停止移动，等待满血，法力职业同时等待满蓝。");}if(command.Report)write(command.Reason);Pause(40);continue;}
                         bool keepMoving=!command.PauseForward&&(command.Action==QuickAction.Patrol||command.Action==QuickAction.RouteProbe||command.Action==QuickAction.Scan&&!observed.InCombat||command.Action==QuickAction.Turn&&!command.MouseTurn);
                         if(!keepMoving)searchMotion.Stop();
                         if(!QuickCombat.Matches(command,read())){searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);Pause(40);continue;}
@@ -347,7 +347,7 @@ namespace WoWProbe
                             {
                                 bool detour=command.Action==QuickAction.BackOff||command.Action==QuickAction.DetourTurn||command.Action==QuickAction.DetourForward;
                                 if(detour)CancelQuickMovement(backend,hunterState.Pet);
-                                if((command.Action==QuickAction.Food||command.Action==QuickAction.Drink)&&!restMovementStopped){Pulse(backend,QuickMovement.Forward,80);write("进食准备：停止移动，等待坐标连续稳定1秒。");QuickRestPreparation.Wait(read,Pause);restMovementStopped=true;}
+                                if((command.Action==QuickAction.Food||command.Action==QuickAction.Drink)&&!restMovementStopped){write("进食准备：等待坐标连续稳定1秒。");QuickRestPreparation.Wait(read,Pause,()=>Pulse(backend,QuickMovement.Forward,80));restMovementStopped=true;}
                                 if(command.RouteMovement&&command.Action==QuickAction.Turn&&!command.PauseForward)searchMotion.Start();
                                 int hold=command.Hold>0?command.Hold:command.Action==QuickAction.Turn?260:command.Action==QuickAction.BackOff?300:command.Action==QuickAction.DetourTurn?220:command.Action==QuickAction.DetourForward?600:80;
                                 var beforeFace=command.Action==QuickAction.Face?read():null;

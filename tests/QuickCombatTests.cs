@@ -396,6 +396,13 @@ class QuickCombatTests
             o.InCombat=false;Check(Step(e,o,1000).Action==QuickAction.StealthHold);
             o.Health=100;Check(Step(e,o,2000).Action==QuickAction.StealthExit);
         });
+        Test("stationary rest never taps forward and ongoing movement stops once",()=>{
+            foreach(bool moving in new[]{false,true}){
+                var o=Observation();o.ChatOpenKnown=true;int pulses=0,elapsed=0;
+                QuickRestPreparation.Wait(()=>o,ms=>{elapsed+=ms;o.Sequence++;if(moving&&pulses==0)o.X+=.0001;},()=>pulses++);
+                Check(pulses==(moving?1:0)&&elapsed>=(moving?1400:1000));
+            }
+        });
         Test("rest preparation waits beyond delayed movement and rejects combat or frozen frames",()=>{var o=Observation();o.ChatOpenKnown=true;int elapsed=0;QuickRestPreparation.Wait(()=>o,ms=>{elapsed+=ms;o.Sequence++;if(elapsed<=500)o.X+=.0001;});Check(elapsed>=1500);foreach(bool combat in new[]{false,true}){elapsed=0;o=Observation();o.ChatOpenKnown=true;bool rejected=false;try{QuickRestPreparation.Wait(()=>o,ms=>{elapsed+=ms;if(combat){o.Sequence++;o.InCombat=true;}});}catch(InvalidOperationException){rejected=true;}Check(rejected);}});
         Test("food waits beyond ten seconds below full but ends immediately at full",()=>{
             var o=Observation();o.Health=50;var e=new QuickCombat(o,750);Check(Step(e,o,0).Action==QuickAction.Food);
