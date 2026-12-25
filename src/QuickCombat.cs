@@ -354,10 +354,10 @@ namespace WoWProbe
             }
             // 正常循环打怪中的兜底：满血却意外处于潜行、且正在行走/跑步时按一次Q脱潜，继续打怪。
             // 与消失脱战(vanishAt)、进食潜行(foodStealth)这两条脚本主动潜行恢复流程区分：
-            // 它们各自在前面处理并已返回；这里只处理非脚本主动、脱战、满血、正在移动、无零耐久红装的潜行。
-            // 修理行程中本引擎不会被调用，零耐久红装另行排除，避免干扰返修NPC流程。
+            // 它们各自在前面处理并已返回；这里只处理非脚本主动、脱战、满血、正在移动、无低耐久装备的潜行。
+            // 修理行程中本引擎不会被调用，低耐久装备另行排除，避免干扰返修NPC流程。
             if(moving&&o.StealthKnown&&o.Stealthed&&!o.InCombat&&o.Health==100&&!resting&&!foodStealth&&!vanishHolding&&vanishAt<0
-                &&!(o.GearKnown&&o.GearRed&&o.Durability==0)
+                &&!QuickVendorCheckpoint.NeedsRepair(o)
                 &&(lastStealthExitAt<0||now-lastStealthExitAt>=3000))
             {
                 lastStealthExitAt=now;

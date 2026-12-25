@@ -43,7 +43,7 @@ namespace WoWProbe
         public void PrioritizeBrokenGear(FarmObservation f)
         {
             if(f==null||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||!plan.MapMatches(f)||f.PlayerDead||f.PlayerGhost||
-                !f.GearKnown||!f.GearRed||f.Durability!=0)return;
+                !QuickVendorCheckpoint.NeedsRepair(f))return;
             if(phase==Phase.Return){
                 // A resumed return may contain only its tail. Use the full NPC-bound route.
                 var path=returnVariant??outbound;
@@ -67,7 +67,7 @@ namespace WoWProbe
         public QuickVendorEngine(QuickRoutePlan plan,OperationObservation start,bool repair=false,bool fromStart=false,bool emergencyRepair=false,bool resumeTrip=false,bool automaticSale=false)
         {
             if(plan==null)throw new ArgumentNullException("plan");plan.Validate(true);var service=repair?plan.Repair:plan.Vendor;if(!service.Enabled)throw new InvalidOperationException(repair?"请先启用并填写修理NPC坐标。":"请先启用并填写售卖NPC坐标。");if(start==null||!start.Fresh||start.Farm==null||!start.Farm.Fresh)throw new InvalidOperationException("商人及背包状态不可读，请确认配套插件已加载。");
-            this.emergencyRepair=emergencyRepair&&start.Farm.GearKnown&&start.Farm.GearRed&&start.Farm.Durability==0;this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=QuickRandom.Except(variants.Count,OutboundChoice);settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
+            this.emergencyRepair=emergencyRepair&&QuickVendorCheckpoint.NeedsRepair(start.Farm);this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=QuickRandom.Except(variants.Count,OutboundChoice);settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
             this.automaticSale=automaticSale&&!repair;sharedService=plan.Vendor.Enabled&&plan.Repair.Enabled&&plan.Vendor.X==plan.Repair.X&&plan.Vendor.Y==plan.Repair.Y;saleRequired=!repair||f.BagFull;
         }
         public QuickVendorCheckpoint Checkpoint
@@ -114,7 +114,7 @@ namespace WoWProbe
             if(plan.UseRogueVanish&&!plan.RangedCombat&&f.PowerType==3&&AvoidCombat&&!stealthExitRequested&&now>=nextStealth)
             {
                 if(phase==Phase.Outbound&&(f.StealthKnown?!f.Stealthed:!stealthRequested)&&!f.InCombat)
-                {nextStealth=now+3000;var stealth=C(QuickVendorAction.Stealth,"零耐久修理：按Q进入潜行，沿未完成路线前往NPC。");stealth.Key=81;return stealth;}
+                {nextStealth=now+3000;var stealth=C(QuickVendorAction.Stealth,"低耐久修理：按Q进入潜行，沿未完成路线前往NPC。");stealth.Key=81;return stealth;}
             }
             if(detourPhase!=0&&(phase==Phase.Outbound||phase==Phase.Return))
             {

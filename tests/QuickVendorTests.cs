@@ -36,10 +36,19 @@ class QuickVendorTests
             }finally{System.IO.File.Delete(file);}
             Check(!new QuickVendorEngine(Plan(),O()).Checkpoint.AutomaticSale);
         });
+        Test("15 percent includes boundary without red icon and retains pending repairs",()=>{
+            var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;
+            o.Farm.Durability=1500;Check(!QuickVendorCheckpoint.NeedsRepair(o.Farm));o.Farm.GearKnown=true;
+            var cp=new QuickVendorEngine(p,o,true,false,true).Checkpoint;Check(cp.Emergency);
+            foreach(int d in new[]{-1,0,1,1499,1500,1501,10000,10001}){
+                o.Farm.Durability=d;Check(QuickVendorCheckpoint.NeedsRepair(o.Farm)==(d>=0&&d<=1500));
+                Check(cp.ObsoleteEmergencyRepair(p,o.Farm)==(d>1500&&d<=10000));
+            }
+        });
         Test("repaired outbound emergency checkpoint expires without discarding manual full bag or return trips",()=>{
             var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.GearKnown=o.Farm.GearRed=true;o.Farm.Durability=0;
             var cp=new QuickVendorEngine(p,o,true,false,true).Checkpoint;o.Farm.GearRed=false;o.Farm.BagFull=false;
-            foreach(int durability in new[]{1,9375,10000}){o.Farm.Durability=durability;Check(cp.ObsoleteEmergencyRepair(p,o.Farm));}
+            foreach(int durability in new[]{1501,9375,10000}){o.Farm.Durability=durability;Check(cp.ObsoleteEmergencyRepair(p,o.Farm));}
             for(int i=0;i<13;i++){
                 var f=O().Farm;f.GearKnown=true;f.Durability=10000;f.BagFull=false;
                 switch(i){case 0:f.Fresh=false;break;case 1:f.KnownCore=false;break;case 2:f.ReadFailures=1;break;case 3:f.PlayerDead=true;break;case 4:f.PlayerGhost=true;break;case 5:f.MapId++;break;case 6:f.GearKnown=false;break;case 7:f.GearRed=true;break;case 8:f.Durability=0;break;case 9:f.Durability=-1;break;case 10:f.Durability=10001;break;case 11:f.BagFull=true;break;case 12:f=null;break;}
@@ -68,11 +77,11 @@ class QuickVendorTests
         Test("saved repair restores exact pending waypoint and ignores elapsed waypoint limit",()=>{var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=o.Farm.Stealthed=true;o.Farm.Durability=0;var e=new QuickVendorEngine(p,o,true,false,true);Step(e,o,0);Step(e,o,100);var cp=e.Checkpoint;Check(cp.Next>0);string file=System.IO.Path.GetTempFileName();try{QuickVendorCheckpoint.Save(file,cp);var loaded=QuickVendorCheckpoint.Load(file);var resumed=new QuickVendorEngine(loaded,o);Check(resumed.Checkpoint.Next==cp.Next);Check(resumed.Checkpoint.Path.Points[cp.Next].X==cp.Path.Points[cp.Next].X);Step(resumed,o,200);var c=Step(resumed,o,9000000);Check(c.Action!=QuickVendorAction.Stop);QuickVendorCheckpoint.Save(file,null);Check(!System.IO.File.Exists(file));}finally{if(System.IO.File.Exists(file))System.IO.File.Delete(file);}});
         Test("outbound resumes after long combat without expiring the whole trip",()=>{var p=Plan();p.Vendor.X=.55;p.Vendor.Points[1].X=.55;var o=O();var e=new QuickVendorEngine(p,o);Step(e,o,0);o.Farm.InCombat=true;Check(Step(e,o,400000).Action==QuickVendorAction.None);o.Farm.InCombat=false;e.ResumeAfterCombat(o,700000);Check(Step(e,o,700100).Action!=QuickVendorAction.Stop);});
         Test("return navigation starts after six minutes without the old total-trip cutoff",()=>{var p=Plan();p.Repair=p.Vendor.Clone();p.Vendor.Enabled=false;var o=O();Npc(o);o.Farm.GearKnown=true;o.Farm.Durability=10000;var e=new QuickVendorEngine(p,o,true);Check(Step(e,o,0).Key==70);o.MerchantOpen=true;o.MerchantTargetToken=9;o.MerchantNameHash=o.Farm.TargetNameHash;Check(Step(e,o,100).Key==27);o.MerchantOpen=false;o.MerchantClosed++;Step(e,o,200);FinishReturn(e,o,700000);});
-        Test("zero durability emergency travels under attack while ordinary trips still defend",()=>{foreach(bool broken in new[]{false,true}){var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.GearKnown=true;o.Farm.GearRed=broken;o.Farm.Durability=broken?0:1;var e=new QuickVendorEngine(p,o,true,false,true);Check(e.AvoidCombat==broken);o.Farm.InCombat=true;bool moved=false;for(int t=0;t<2000;t+=100){var c=Step(e,o,t);if(c.Action==QuickVendorAction.Key){Check(broken&&e.Matches(c,o,false));moved=true;break;}Check(c.Action==QuickVendorAction.None);}Check(moved==broken);}var q=Plan();q.Repair=q.Vendor.Clone();var attacked=O();attacked.Farm.InCombat=attacked.Farm.GearKnown=attacked.Farm.GearRed=true;attacked.Farm.Durability=0;Check(new QuickVendorEngine(q,attacked,true,false,true).AvoidCombat);});
+        Test("zero durability emergency travels under attack while ordinary trips still defend",()=>{foreach(bool broken in new[]{false,true}){var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.GearKnown=true;o.Farm.GearRed=broken;o.Farm.Durability=broken?0:1501;var e=new QuickVendorEngine(p,o,true,false,true);Check(e.AvoidCombat==broken);o.Farm.InCombat=true;bool moved=false;for(int t=0;t<2000;t+=100){var c=Step(e,o,t);if(c.Action==QuickVendorAction.Key){Check(broken&&e.Matches(c,o,false));moved=true;break;}Check(c.Action==QuickVendorAction.None);}Check(moved==broken);}var q=Plan();q.Repair=q.Vendor.Clone();var attacked=O();attacked.Farm.InCombat=attacked.Farm.GearKnown=attacked.Farm.GearRed=true;attacked.Farm.Durability=0;Check(new QuickVendorEngine(q,attacked,true,false,true).AvoidCombat);});
         Test("inventory changes restart idle wait and unknown inventory never implies nothing to sell",()=>{var o=O();Npc(o);var e=new QuickVendorEngine(Plan(),o);Step(e,o,0);o.MerchantOpen=true;o.MerchantTargetToken=9;o.MerchantNameHash=o.Farm.TargetNameHash;Step(e,o,100);o.InventoryRevision++;Check(Step(e,o,3000).Action==QuickVendorAction.None);Check(Step(e,o,5000).Action==QuickVendorAction.None);o.InventoryKnown=false;Check(Step(e,o,6100).Action==QuickVendorAction.None);o.InventoryKnown=true;Step(e,o,6200);Check(Step(e,o,9300).Key==27);});
         Test("blocked NPC travel backs off turns and verifies heading before trying forward",()=>{var p=Plan();p.Vendor.X=.55;p.Vendor.Points[0].X=.5;p.Vendor.Points[1].X=.55;var o=O();o.Farm.Facing=3*Math.PI/2;var e=new QuickVendorEngine(p,o);bool recovered=false;for(long t=0;t<20000;t+=500){var c=Step(e,o,t);if(c.Key==83){Check(Step(e,o,t+100).Key==39);o.Farm.Facing+=.5;Check(Step(e,o,t+200).Key==QuickMovement.Forward);recovered=true;break;}}Check(recovered);});
-        Test("red gear overrides live and restored return even when emergency flag is already set",()=>{
-            foreach(bool restored in new[]{true,false})foreach(bool emergency in new[]{true,false}){
+        Test("low gear overrides live and restored return even when emergency flag is already set",()=>{
+            foreach(int durability in new[]{0,1499,1500})foreach(bool restored in new[]{true,false})foreach(bool emergency in new[]{true,false}){
                 var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;o.Farm.GearKnown=true;o.Farm.Durability=7800;
                 var cp=new QuickVendorEngine(p,o,true).Checkpoint;
                 cp.Returning=true;cp.Emergency=emergency;cp.Next=1;
@@ -81,7 +90,7 @@ class QuickVendorTests
                 cp.Path=QuickServicePaths.Empty(p);
                 foreach(double x in new[]{.52,.53,.54})cp.Path.Points.Add(new Waypoint{X=x,Y=.5,Tolerance=.0004});
                 o.Farm.X=.524;var e=new QuickVendorEngine(cp,o);Check(e.Checkpoint.Returning&&!e.AvoidCombat);
-                o.Farm.InCombat=o.Farm.GearRed=true;o.Farm.Durability=0;
+                o.Farm.InCombat=true;o.Farm.GearRed=durability==0;o.Farm.Durability=durability;
                 if(restored)e=new QuickVendorEngine(cp,o);else e.PrioritizeBrokenGear(o.Farm);
                 var saved=e.Checkpoint;Check(e.AvoidCombat&&!saved.Returning&&saved.Repair&&saved.Emergency);
                 Check(saved.Path.Points[saved.Path.Points.Count-1].X==.5);

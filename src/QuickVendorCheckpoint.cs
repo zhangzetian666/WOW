@@ -25,8 +25,11 @@ namespace WoWProbe
                 f!=null&&f.Fresh&&f.KnownCore&&f.ReadFailures==0&&!f.PlayerDead&&!f.PlayerGhost&&
                 Plan.MapMatches(f)&&current.MapMatches(f)&&GearOperational(f)&&!f.BagFull;
         }
+        const int RepairThreshold=1500; // 10000 = 100%
+        public static bool NeedsRepair(FarmObservation f)
+        {return f!=null&&f.GearKnown&&f.Durability>=0&&f.Durability<=RepairThreshold;}
         public static bool GearOperational(FarmObservation f)
-        {return f!=null&&f.GearKnown&&!f.GearRed&&f.Durability>0&&f.Durability<=10000;}
+        {return f!=null&&f.GearKnown&&!f.GearRed&&f.Durability>RepairThreshold&&f.Durability<=10000;}
         public static QuickVendorCheckpoint Load(string path)
         {if(!File.Exists(path))return null;return new JavaScriptSerializer().Deserialize<QuickVendorCheckpoint>(File.ReadAllText(path));}
         public static void Save(string path,QuickVendorCheckpoint value)
