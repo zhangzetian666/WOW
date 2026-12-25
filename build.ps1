@@ -12,6 +12,7 @@ $common = @('/nologo','/codepage:65001','/langversion:5','/optimize+','/r:System
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter '*.cs' | ForEach-Object { $_.FullName })
 & $compiler @common /target:winexe "/win32manifest:$projectRoot\src\app.manifest" "/out:$bin\WoWProbe.exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'Application compilation failed.' }
+& "$projectRoot\Install-LevelingSettings.ps1" -Destination $bin
 if ($QuickCheck) {
     if ($Package) { throw 'QuickCheck does not produce a release package.' }
     $quickSources = @($sources | Where-Object { [System.IO.Path]::GetFileName($_) -notmatch '(^Program\.cs$|^Native\.cs$|^CampaignNative\.cs$|^GrindCli.*\.cs$|^FishingAudioNative\.cs$|^AssemblyInfo\.cs$|Form\.cs$)' })
@@ -83,6 +84,7 @@ if ($Package) {
     $release = Join-Path $dist $releaseName
     New-Item -ItemType Directory -Path $release -Force | Out-Null
     Copy-Item -LiteralPath "$bin\WoWProbe.exe" -Destination $release -Force
+    & "$projectRoot\Install-LevelingSettings.ps1" -Destination $release
     Copy-Item -LiteralPath "$projectRoot\启动自动打怪.cmd" -Destination $release -Force
     Copy-Item -LiteralPath "$projectRoot\quick-corpse-route.json" -Destination $release -Force
     Copy-Item -LiteralPath "$projectRoot\README.md" -Destination $release -Force
