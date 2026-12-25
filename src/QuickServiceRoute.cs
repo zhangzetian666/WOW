@@ -80,6 +80,42 @@ namespace WoWProbe
         }
         static void Add(RouteDocument r,Waypoint p){if(r.Points.Count==0||NavigationMath.Distance(r.Points[r.Points.Count-1].X-p.X,r.Points[r.Points.Count-1].Y-p.Y,1)>1e-8)r.Points.Add(p.Clone());}
         public static RouteDocument Empty(QuickRoutePlan p){return new RouteDocument{RouteId="recorded-service",Name="录制NPC往返",RouteType="vendor_return",MapId=p.Route.MapId,MapMode=p.Route.MapMode,Zone=p.Route.Zone};}
+        // A closing copy of A records no terrain between the last waypoint and A.
+        public static RouteDocument BagSale(QuickRoutePlan p,QuickVendorSettings service,FarmObservation start)
+        {
+            service.RequireRoute();
+            if(!p.MapMatches(start))throw new InvalidOperationException("售卖路线地图不一致。");
+            var r=Empty(p);var origin=service.Points[0];
+            Add(r,new Waypoint{X=start.X,Y=start.Y,Tolerance=.0004});
+            if(NavigationMath.Distance(start.X-origin.X,start.Y-origin.Y,p.Calibration.AxisScale)>origin.Tolerance){
+                var trail=p.Clone();trail.IgnoreClosure=true;
+                double sx,sy,ax,ay;int se,ae;
+                trail.Project(start.X,start.Y,out sx,out sy,out se);
+                trail.Project(origin.X,origin.Y,out ax,out ay,out ae);
+                var farm=p.Route.Points;
+                bool reverse=se>ae||se==ae&&((ax-sx)*(farm[se].X-farm[se-1].X)+(ay-sy)*(farm[se].Y-farm[se-1].Y))<0;
+                if(reverse&&!p.Route.AllowReverse)throw new InvalidOperationException("巡航路线不允许反向通行，无法沿录制路段接入售卖起点。");
+                Add(r,new Waypoint{X=sx,Y=sy,Tolerance=.0004});
+                if(reverse){for(int i=se-1;i>=ae;i--)Add(r,farm[i]);}
+                else {for(int i=se;i<ae;i++)Add(r,farm[i]);}
+                Add(r,new Waypoint{X=ax,Y=ay,Tolerance=.0004});
+            }
+            foreach(var point in service.Points)Add(r,point);
+            if(r.Points.Count>4999)throw new InvalidOperationException("巡航接入加NPC路线超过4999点，请缩短路线。");
+            return r;
+        }
+        public static bool PendingClosure(QuickVendorCheckpoint cp)
+        {
+            if(!cp.AutomaticSale||cp.Returning||cp.Repair||cp.Emergency||cp.Path==null)return false;
+            var farm=cp.Plan.Route.Points;var last=farm[farm.Count-2];var first=farm[0];
+            for(int i=1;i<cp.Outbound.Points.Count;i++){
+                var a=cp.Outbound.Points[i-1];var b=cp.Outbound.Points[i];
+                if(a.X!=last.X||a.Y!=last.Y||b.X!=first.X||b.Y!=first.Y)continue;
+                for(int k=cp.Next;k<cp.Path.Points.Count;k++)
+                    if(cp.Path.Points[k].X==first.X&&cp.Path.Points[k].Y==first.Y)return true;
+            }
+            return false;
+        }
         public static RouteDocument Outbound(QuickRoutePlan p,QuickVendorSettings service,FarmObservation start,bool resume=true)
         {
             service.RequireRoute();if(!p.MapMatches(start))throw new InvalidOperationException("NPC路线地图不一致。");

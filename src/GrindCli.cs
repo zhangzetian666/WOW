@@ -263,7 +263,8 @@ namespace WoWProbe
                             Pause(300);continue;
                         }
                         if(brokenGear&&plan.Vendor.Enabled){plan.Repair=plan.Vendor.Clone();plan.Repair.Enabled=true;}
-                        if(vendorTrip==null&&savedTrip!=null){vendorTrip=new QuickVendorEngine(savedTrip,ReadOperations());if(vendorTrip.AvoidCombat){autoAttackToken=uint.MaxValue;searchMotion.Stop();
+                        if(vendorTrip==null&&savedTrip!=null){vendorTrip=new QuickVendorEngine(savedTrip,ReadOperations());
+                            if(QuickServicePaths.PendingClosure(savedTrip)){savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);write("旧售卖断点包含未走完的闭合线，已改沿巡航路点前往NPC路线起点。");}if(vendorTrip.AvoidCombat){autoAttackToken=uint.MaxValue;searchMotion.Stop();
                             if(savedTrip.Returning)write("低耐久优先：取消旧返程，沿完整路线折返修理NPC。");
                             savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);}
                         write("恢复"+vendorTrip.RouteSummary);vendorFirst=repairFirst=false;write("已恢复未完成NPC行程，从保存的下一未到达路点继续，不返回起点。背包满="+observed.BagFull+"，耐久="+observed.Durability+"，当前耐久≤15%="+brokenGear+"，已在返程="+savedTrip.Returning);}
@@ -272,7 +273,7 @@ namespace WoWProbe
                         if(vendorTrip==null&&(brokenGear||!engine.HunterRecoveryPending&&!engine.IsStealthRecovery)&&(!observed.InCombat||brokenGear)&&!observed.Casting&&!observed.Channeling&&(needRepair||plan.Vendor.Enabled&&(vendorFirst||observed.BagFull&&!suppressFullBagSale)))
                         {
                             searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);routeFollower.Interrupt(observed);vendorTrip=new QuickVendorEngine(plan,ReadOperations(),needRepair,!vendorFirst&&!repairFirst,brokenGear,false,!needRepair&&!vendorFirst&&observed.BagFull);write(vendorTrip.RouteSummary);if(brokenGear)autoAttackToken=uint.MaxValue;if(needRepair)repairFirst=false;else vendorFirst=false;completedKills+=engine.Kills;completedLoots+=engine.Loots;completedSkins+=engine.Skins;
-                            engine=new QuickCombat(observed,interval,skinning,null,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),true,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);vendorDefending=!vendorTrip.AvoidCombat&&observed.Health<plan.RestBelowPercent;write(needRepair?(brokenGear?"最低耐久"+(observed.Durability/100.0).ToString("F2")+"%触发修理：前往NPC。":"手动修理请求：前往NPC。"):observed.BagFull?"背包已满触发售卖：前往NPC，装备耐久正常也需要清包。":"手动售卖请求：前往NPC。");
+                            engine=new QuickCombat(observed,interval,skinning,null,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),true,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);vendorDefending=!vendorTrip.AvoidCombat&&observed.Health<plan.RestBelowPercent;write(needRepair?(brokenGear?"最低耐久"+(observed.Durability/100.0).ToString("F2")+"%触发修理：前往NPC。":"手动修理请求：前往NPC。"):observed.BagFull?"背包已满触发售卖：沿巡航路点接入录制起点，前往NPC，途中允许反击。":"手动售卖请求：前往NPC。");
                         }
                         if(vendorTrip!=null&&(brokenGear||vendorTrip.AvoidCombat||!engine.HunterRecoveryPending))
                         {
