@@ -46,7 +46,7 @@ namespace WoWProbe
         public bool TargetVictimKnown {get;private set;}public bool TargetTargetsPlayer {get;private set;}
         public bool PetVictimSupported {get;private set;}public bool TargetPetVictimKnown {get;private set;}public bool TargetTargetsPet {get;private set;}
         public bool GossipGoodsVisible {get;private set;}public Rectangle GossipGoodsRegion {get;private set;}
-        public bool StealthKnown {get;private set;}public bool Stealthed {get;private set;}
+        public bool TrueshotKnown,TrueshotActive;public bool StealthKnown {get;private set;}public bool Stealthed {get;private set;}
         public bool InteractBindingKnown {get;private set;}public bool InteractBindingCorrect {get;private set;}
         public bool ClickToMoveKnown {get;private set;}public bool ClickToMoveEnabled {get;private set;}
         public bool GearKnown {get;private set;}public bool GearRed {get;private set;}public int Durability {get;private set;}
@@ -65,7 +65,7 @@ namespace WoWProbe
             if(b[0]!=87 || b[1]!=67 || b[2]!=51 || b[3]<1||b[3]>9||b[3]==9&&((b[125]&64)==0||(b[6]&1)==0)) throw Invalid("Unsupported WC3 signature or version.");
             int a=0,s=0;for(int i=0;i<126;i++){a=(a+b[i])%255;s=(s+a)%255;}
             if(b[126]!=a || b[127]!=s)throw Invalid("WC3 Fletcher16 checksum mismatch.");
-            if(b[118]!=0&&b[118]!=1&&b[118]!=3)throw Invalid("Invalid stealth flags.");
+            if((b[118]&~15)!=0||(b[118]&3)==2||(b[118]&12)==8)throw Invalid("Invalid stealth flags.");
             if(b[119]!=0&&b[119]!=1&&b[119]!=3)throw Invalid("Invalid interact binding flags.");
             if(b[120]!=0&&b[120]!=1&&b[120]!=3)throw Invalid("Invalid click-to-move flags.");
             int hover=b[125]&3;
@@ -119,7 +119,7 @@ namespace WoWProbe
                 TargetClaimKnown=(b[79]&1)!=0,TargetClaimedByOther=(b[79]&2)!=0,TargetCombatKnown=(b[79]&4)!=0,TargetInCombat=(b[79]&8)!=0,
                 TargetVictimKnown=(b[79]&16)!=0,TargetTargetsPlayer=(b[79]&32)!=0,PetVictimSupported=b[3]>=7,TargetPetVictimKnown=(b[79]&64)!=0,TargetTargetsPet=(b[79]&128)!=0,
                 GossipGoodsVisible=b[80]==7,GossipGoodsRegion=b[80]==7?new Rectangle(gx,gy,gw,gh):Rectangle.Empty,
-                StealthKnown=(b[118]&1)!=0,Stealthed=(b[118]&2)!=0,GearKnown=(b[89]&1)!=0,GearRed=(b[89]&2)!=0,Durability=(b[89]&1)!=0?durability:-1,RepairButtonVisible=(repair&2)!=0,RepairButtonEnabled=(repair&4)!=0,RepairRegion=(repair&2)!=0?new Rectangle(rx,ry,rw,rh):Rectangle.Empty,RepairCostKnown=(repair&8)!=0,RepairCost=U32(b,101),MoneyKnown=(repair&16)!=0,Money=U32(b,105),
+                TrueshotKnown=(b[118]&4)!=0,TrueshotActive=(b[118]&8)!=0,StealthKnown=(b[118]&1)!=0,Stealthed=(b[118]&2)!=0,GearKnown=(b[89]&1)!=0,GearRed=(b[89]&2)!=0,Durability=(b[89]&1)!=0?durability:-1,RepairButtonVisible=(repair&2)!=0,RepairButtonEnabled=(repair&4)!=0,RepairRegion=(repair&2)!=0?new Rectangle(rx,ry,rw,rh):Rectangle.Empty,RepairCostKnown=(repair&8)!=0,RepairCost=U32(b,101),MoneyKnown=(repair&16)!=0,Money=U32(b,105),
                 TargetHoverKnown=(b[125]&1)!=0,TargetHovered=(b[125]&2)!=0,Portrait=(k&1)!=0?new Rectangle(px,py,pw,ph):Rectangle.Empty };
         }
         private static void Flag(int c,int cap,int flags,int mask){if((c&cap)==0 && (flags&mask)!=0)throw Invalid("Unknown WC3 flag cannot be true.");}
@@ -153,7 +153,7 @@ namespace WoWProbe
         public bool InteractBindingKnown,InteractBindingCorrect;
         public bool ClickToMoveKnown,ClickToMoveEnabled;
         public bool GossipGoodsVisible;public Rectangle GossipGoodsRegion;
-        public bool StealthKnown,Stealthed;public bool GearKnown,GearRed,RepairButtonVisible,RepairButtonEnabled,RepairCostKnown,MoneyKnown;public int Durability=-1;public uint RepairCost,Money;public Rectangle RepairRegion;
+        public bool TrueshotKnown,TrueshotActive;public bool StealthKnown,Stealthed;public bool GearKnown,GearRed,RepairButtonVisible,RepairButtonEnabled,RepairCostKnown,MoneyKnown;public int Durability=-1;public uint RepairCost,Money;public Rectangle RepairRegion;
 
         public static FarmObservation FromPackets(ProbePacket core,CombatPacket extra,bool fresh)
         {
@@ -189,7 +189,7 @@ namespace WoWProbe
             o.InteractBindingKnown=extra.InteractBindingKnown;o.InteractBindingCorrect=extra.InteractBindingCorrect;
             o.ClickToMoveKnown=extra.ClickToMoveKnown;o.ClickToMoveEnabled=extra.ClickToMoveEnabled;
             o.GossipGoodsVisible=extra.GossipGoodsVisible;o.GossipGoodsRegion=extra.GossipGoodsRegion;
-            o.StealthKnown=extra.StealthKnown;o.Stealthed=extra.Stealthed;o.GearKnown=extra.GearKnown;o.GearRed=extra.GearRed;o.Durability=extra.Durability;o.RepairButtonVisible=extra.RepairButtonVisible;o.RepairButtonEnabled=extra.RepairButtonEnabled;o.RepairRegion=extra.RepairRegion;o.RepairCostKnown=extra.RepairCostKnown;o.RepairCost=extra.RepairCost;o.MoneyKnown=extra.MoneyKnown;o.Money=extra.Money;
+            o.TrueshotKnown=extra.TrueshotKnown;o.TrueshotActive=extra.TrueshotActive;o.StealthKnown=extra.StealthKnown;o.Stealthed=extra.Stealthed;o.GearKnown=extra.GearKnown;o.GearRed=extra.GearRed;o.Durability=extra.Durability;o.RepairButtonVisible=extra.RepairButtonVisible;o.RepairButtonEnabled=extra.RepairButtonEnabled;o.RepairRegion=extra.RepairRegion;o.RepairCostKnown=extra.RepairCostKnown;o.RepairCost=extra.RepairCost;o.MoneyKnown=extra.MoneyKnown;o.Money=extra.Money;
             if(!o.TargetExists)return o;
             o.TargetClaimKnown=extra.TargetClaimKnown;o.TargetClaimedByOther=extra.TargetClaimedByOther;o.TargetCombatKnown=extra.TargetCombatKnown;o.TargetInCombat=extra.TargetInCombat;
             o.TargetVictimKnown=extra.TargetVictimKnown;o.TargetTargetsPlayer=extra.TargetTargetsPlayer;o.PetVictimSupported=extra.PetVictimSupported;o.TargetPetVictimKnown=extra.TargetPetVictimKnown;o.TargetTargetsPet=extra.TargetTargetsPet;

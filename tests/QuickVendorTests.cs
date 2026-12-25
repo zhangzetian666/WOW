@@ -74,6 +74,16 @@ class QuickVendorTests
         });
         Test("emergency repair enters stealth once and does not toggle an already stealthed character",()=>{foreach(bool stealthed in new[]{false,true}){var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=true;o.Farm.Durability=0;o.Farm.Stealthed=stealthed;var e=new QuickVendorEngine(p,o,true,false,true);var c=Step(e,o,0);Check((c.Action==QuickVendorAction.Stealth)==!stealthed);if(!stealthed){Check(c.Key==81);e.ConfirmStealthCommand(c);o.Farm.Stealthed=true;Check(Step(e,o,100).Action!=QuickVendorAction.Stealth);}}});
         Test("NPC arrival exits stealth before interaction",()=>{var p=Plan();p.Repair=p.Vendor.Clone();var o=O();Npc(o);o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=o.Farm.Stealthed=true;o.Farm.Durability=0;var e=new QuickVendorEngine(p,o,true,false,true);var c=Step(e,o,0);Check(c.Action==QuickVendorAction.Stealth&&c.Key==81);e.ConfirmStealthCommand(c);Check(Step(e,o,100).Action==QuickVendorAction.None);o.Farm.Stealthed=false;Check(Step(e,o,200).Key==70);});
+        Test("Trueshot configuration and guard",()=>{
+            var p=Plan();p.MaintainTrueshot=true;bool rejected=false;
+            try{p.ValidateSkills();}catch(FormatException){rejected=true;}Check(rejected);
+            p.TrueshotKey="F4";p.ValidateSkills();Check(p.Clone().MaintainTrueshot&&p.Clone().TrueshotKey=="F4");
+            var f=O().Farm;Check(!QuickCombatHotkeys.MissingTrueshot(f));
+            f.TrueshotKnown=true;Check(QuickCombatHotkeys.MissingTrueshot(f));
+            f.TrueshotActive=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
+            f.TrueshotActive=false;f.Casting=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
+            f.Casting=false;f.ChatOpen=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
+        });
         Test("full bag defends then replans after combat and restart until gear becomes urgent",()=>{
             var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;
             var o=O();o.Farm.GearKnown=true;o.Farm.Durability=1501;

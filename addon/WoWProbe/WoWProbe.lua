@@ -513,6 +513,28 @@ local function portraitState()
     -- ScalePanel anchors these UI units to exact physical client pixels.
     return {832,8,64,64}
 end
+function P.ReadTrueshot()
+    if WoWProbeDB and WoWProbeDB.disableTrueshot then return 0 end
+    if type(UnitClass)~="function" then return 0 end
+    local _,class=UnitClass("player")
+    if class~="HUNTER" then return 0 end
+    local modern=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    if not modern and type(UnitBuff)~="function" then return 0 end
+    for i=1,40 do
+        local name,id
+        if modern then
+            local data=modern("player",i,"HELPFUL")
+            if not data then return 4 end
+            name,id=data.name,data.spellId
+        else
+            name=UnitBuff("player",i)
+            if name==nil then return 4 end
+        end
+        if type(name)~="string" or name=="" then return 0 end
+        if name=="强击光环" or name=="強擊光環" or name=="Trueshot Aura" or id==19506 or id==20905 or id==20906 then return 12 end
+    end
+    return 4
+end
 function P.BuildCombatPacket(core)
     local p={};for i=1,128 do p[i]=0 end
     local function put(offset,value) p[offset+1]=value end
@@ -761,6 +783,8 @@ function P.BuildCombatPacket(core)
         put(109,1);u32(110,P.meleeHitToken or 0);u32(114,P.meleeHits or 0)
     end
     if type(IsStealthed)=="function" then local ok,value=pcall(IsStealthed);if ok and type(value)=="boolean" then put(118,value and 3 or 1) end end
+    local auraOK,auraFlags=pcall(P.ReadTrueshot)
+    if auraOK then put(118,(p[119] or 0)+auraFlags) end
     -- Query the current character each frame; another character's saved bindings are not evidence.
     if type(GetBindingKey)=="function" then
         local ok,first,second=pcall(GetBindingKey,"INTERACTTARGET")
@@ -963,6 +987,11 @@ function P.ResetDiagnostics()
     readClient(); captureBindings(); captureAPIs(); if P.panel then P.ScalePanel() end
 end
 function P.Command(command)
+    if command=="aura off" or command=="aura on" then
+        WoWProbeDB=WoWProbeDB or {}
+        WoWProbeDB.disableTrueshot=command=="aura off"
+        printLine(command);return
+    end
     local argument=string.match(command or "","^%s*%S+%s+(%S+)%s*$")
     command = string.lower(string.match(command or "", "^%s*(%S*)") or "")
     if command == "riposte" then

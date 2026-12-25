@@ -947,6 +947,16 @@ test("riposte key zero requires correct spell binding readiness and range",funct
     p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[18],128),false)
     wp.Command("riposte off");p=wp.BuildCombatPacket(wp.BuildPacket());eq(p[4],7)
 end)
+test("Trueshot missing active unreadable and compatibility",function()
+    local env=environment();env.UnitClass=function() return "猎人","HUNTER" end
+    local wp=load(env)
+    local function flags() return math.floor(wp.BuildCombatPacket(wp.BuildPacket())[119]/4) end
+    env.UnitBuff=function() return nil end;eq(flags(),1)
+    env.UnitBuff=function(_,i) if i==1 then return "其他" elseif i==2 then return "强击光环" end end;eq(flags(),3)
+    env.C_UnitAuras={GetAuraDataByIndex=function() error("unavailable") end};eq(flags(),0)
+    env.C_UnitAuras.GetAuraDataByIndex=function() return {name="Trueshot Aura"} end;eq(flags(),3)
+    wp.Command("aura off");eq(flags(),0);wp.Command("aura on");eq(flags(),3)
+end)
 for _, t in ipairs(tests) do
     local ok, message = pcall(t[2])
     if ok then passed = passed + 1; print("PASS " .. t[1])

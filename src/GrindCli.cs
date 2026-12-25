@@ -122,7 +122,7 @@ namespace WoWProbe
             bool obsoleteRepair=savedTrip!=null&&savedTrip.ObsoleteEmergencyRepair(plan,anchor);
             bool obsoleteSale=savedTrip!=null&&savedTrip.ObsoleteAutomaticSale(plan,anchor);
             if(obsoleteRepair||obsoleteSale){QuickVendorCheckpoint.Save(vendorCheckpointPath,null);savedTrip=null;}
-            if(savedTrip!=null){savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.OnlineHoursMin=plan.OnlineHoursMin;savedTrip.Plan.OnlineHoursMax=plan.OnlineHoursMax;savedTrip.Plan.OfflineHoursMin=plan.OfflineHoursMin;savedTrip.Plan.OfflineHoursMax=plan.OfflineHoursMax;savedTrip.Plan.ClockExitEnabled=plan.ClockExitEnabled;savedTrip.Plan.ClockExitFrom=plan.ClockExitFrom;savedTrip.Plan.ClockExitTo=plan.ClockExitTo;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
+            if(savedTrip!=null){savedTrip.Plan.MaintainTrueshot=plan.MaintainTrueshot;savedTrip.Plan.TrueshotKey=plan.TrueshotKey;savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.OnlineHoursMin=plan.OnlineHoursMin;savedTrip.Plan.OnlineHoursMax=plan.OnlineHoursMax;savedTrip.Plan.OfflineHoursMin=plan.OfflineHoursMin;savedTrip.Plan.OfflineHoursMax=plan.OfflineHoursMax;savedTrip.Plan.ClockExitEnabled=plan.ClockExitEnabled;savedTrip.Plan.ClockExitFrom=plan.ClockExitFrom;savedTrip.Plan.ClockExitTo=plan.ClockExitTo;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
             bool skipUnavailableSkin=skinning&&(plan.SkinWithInteract?(!anchor.InteractBindingKnown||!anchor.InteractBindingCorrect):(!anchor.SkinBindingKnown||!anchor.SkinBindingCorrect));
             if(skipUnavailableSkin)skinning=false;
             var routeFollower=new QuickRouteFollower(plan,anchor);
@@ -193,6 +193,7 @@ namespace WoWProbe
                     input.Ensure();
                     long end=seconds<=0?long.MaxValue:clock.ElapsedMilliseconds+seconds*1000L;var deathRate=new QuickDeathRate();int reportedKills=0,reportedLoots=0,reportedSkins=0,frameSequence=-1,completedKills=0,completedLoots=0,completedSkins=0,recoveries=0;uint picturedToken=0,autoAttackToken=0;bool restMovementStopped=false;
                     QuickRecovery recovery=null;
+                    long nextAura=0;bool auraUnknown=false;
                     QuickVendorEngine vendorTrip=null;bool vendorDefending=false,suppressFullBagSale=false;
                     int routeRevision=0;bool breakPendingLogged=false;
                     long recoveryLoadingUntil=-1,observationLostAt=-1;
@@ -297,6 +298,19 @@ namespace WoWProbe
                                 try{if(vc.Action==QuickVendorAction.Select)ChatChecked(backend,vc.Text,null);else if(vc.Action==QuickVendorAction.Goods||vc.Action==QuickVendorAction.Repair){var point=new Point(client.X+vc.Region.X+vc.Region.Width/2,client.Y+vc.Region.Y+vc.Region.Height/2);input.Click(point,false,p=>Native.ClientBounds(target)==client&&client.Contains(p),Native.MoveMouse,Native.SendMouseButton);}else Pulse(backend,vc.Key,vc.Hold);activeVendor.ConfirmStealthCommand(vc);savedTrip=activeVendor.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);}
                                 catch(InvalidOperationException ex){if(ex.Message!="商人操作状态变化。"||safety.Faulted||backend.IsEmergencyPressed()||!backend.IsTargetForeground())throw;input=guard();try{var edit=read();if(edit.ChatOpenKnown&&edit.ChatOpen)Pulse(backend,27,60);}catch{}CancelQuickMovement(backend,hunterState.Pet);}
                                 input=guard();Pause(50);continue;
+                            }
+                        }
+                        if(plan.MaintainTrueshot&&vendorTrip==null&&!brokenGear){
+                            if(!observed.TrueshotKnown&&!auraUnknown)write("强击光环状态未知，暂不按键。请确认猎人角色及插件已重载，必要时输入 /wowprobe aura on。");
+                            auraUnknown=!observed.TrueshotKnown;
+                            if(observed.TrueshotActive)nextAura=0;
+                            if(clock.ElapsedMilliseconds>=nextAura&&!engine.IsResting&&!engine.IsStealthRecovery
+                                &&!engine.HunterRecoveryPending&&!hunterState.Pet.InputLocked
+                                &&QuickCombatHotkeys.MissingTrueshot(observed)&&QuickCombatHotkeys.MissingTrueshot(read())){
+                                input=guard();Pulse(backend,QuickCombatHotkeys.Key(plan.TrueshotKey),QuickTimings.Press());
+                                nextAura=clock.ElapsedMilliseconds+5000;
+                                write("强击光环缺失，已按 "+plan.TrueshotKey+"，等待增益反馈。");
+                                Pause(100);continue;
                             }
                         }
                         QuickCommand command=engine.Step(observed,clock.ElapsedMilliseconds);
