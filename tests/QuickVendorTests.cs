@@ -74,6 +74,25 @@ class QuickVendorTests
         });
         Test("emergency repair enters stealth once and does not toggle an already stealthed character",()=>{foreach(bool stealthed in new[]{false,true}){var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=true;o.Farm.Durability=0;o.Farm.Stealthed=stealthed;var e=new QuickVendorEngine(p,o,true,false,true);var c=Step(e,o,0);Check((c.Action==QuickVendorAction.Stealth)==!stealthed);if(!stealthed){Check(c.Key==81);e.ConfirmStealthCommand(c);o.Farm.Stealthed=true;Check(Step(e,o,100).Action!=QuickVendorAction.Stealth);}}});
         Test("NPC arrival exits stealth before interaction",()=>{var p=Plan();p.Repair=p.Vendor.Clone();var o=O();Npc(o);o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=o.Farm.Stealthed=true;o.Farm.Durability=0;var e=new QuickVendorEngine(p,o,true,false,true);var c=Step(e,o,0);Check(c.Action==QuickVendorAction.Stealth&&c.Key==81);e.ConfirmStealthCommand(c);Check(Step(e,o,100).Action==QuickVendorAction.None);o.Farm.Stealthed=false;Check(Step(e,o,200).Key==70);});
+        Test("full bag defends then replans after combat and restart until gear becomes urgent",()=>{
+            var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;
+            var o=O();o.Farm.GearKnown=true;o.Farm.Durability=1501;
+            var e=new QuickVendorEngine(p,o,false,true,false,false,true);
+            o.Farm.InCombat=true;Check(!e.AvoidCombat&&Step(e,o,0).Action==QuickVendorAction.None);
+            o.Farm.InCombat=false;o.Farm.X=.53;e.ResumeAfterCombat(o,100);
+            Check(e.Checkpoint.Path.Points[0].X==.53&&!e.AvoidCombat);
+            o.Farm.X=.54;e=new QuickVendorEngine(e.Checkpoint,o);
+            Check(e.Checkpoint.Path.Points[0].X==.54&&!e.AvoidCombat);
+            o.Farm.Durability=1500;e.PrioritizeBrokenGear(o.Farm);Check(e.AvoidCombat);
+        });
+        Test("revived repair skips stale approach and continues toward merchant",()=>{
+            var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=p.Repair.Points[1].X=.55;
+            var o=O();o.Farm.GearKnown=true;o.Farm.Durability=0;
+            var cp=new QuickVendorEngine(p,o,true,false,true).Checkpoint;
+            o.Farm.X=.53;
+            var e=new QuickVendorEngine(cp,o);var next=e.Checkpoint;
+            Check(e.AvoidCombat&&next.Path.Points[0].X==.53&&next.Path.Points[next.Next].X==.55);
+        });
         Test("saved repair restores exact pending waypoint and ignores elapsed waypoint limit",()=>{var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=.55;p.Repair.Points[1].X=.55;var o=O();o.Farm.PowerType=3;o.Farm.GearKnown=o.Farm.GearRed=o.Farm.StealthKnown=o.Farm.Stealthed=true;o.Farm.Durability=0;var e=new QuickVendorEngine(p,o,true,false,true);Step(e,o,0);Step(e,o,100);var cp=e.Checkpoint;Check(cp.Next>0);string file=System.IO.Path.GetTempFileName();try{QuickVendorCheckpoint.Save(file,cp);var loaded=QuickVendorCheckpoint.Load(file);var resumed=new QuickVendorEngine(loaded,o);Check(resumed.Checkpoint.Next==cp.Next);Check(resumed.Checkpoint.Path.Points[cp.Next].X==cp.Path.Points[cp.Next].X);Step(resumed,o,200);var c=Step(resumed,o,9000000);Check(c.Action!=QuickVendorAction.Stop);QuickVendorCheckpoint.Save(file,null);Check(!System.IO.File.Exists(file));}finally{if(System.IO.File.Exists(file))System.IO.File.Delete(file);}});
         Test("outbound resumes after long combat without expiring the whole trip",()=>{var p=Plan();p.Vendor.X=.55;p.Vendor.Points[1].X=.55;var o=O();var e=new QuickVendorEngine(p,o);Step(e,o,0);o.Farm.InCombat=true;Check(Step(e,o,400000).Action==QuickVendorAction.None);o.Farm.InCombat=false;e.ResumeAfterCombat(o,700000);Check(Step(e,o,700100).Action!=QuickVendorAction.Stop);});
         Test("return navigation starts after six minutes without the old total-trip cutoff",()=>{var p=Plan();p.Repair=p.Vendor.Clone();p.Vendor.Enabled=false;var o=O();Npc(o);o.Farm.GearKnown=true;o.Farm.Durability=10000;var e=new QuickVendorEngine(p,o,true);Check(Step(e,o,0).Key==70);o.MerchantOpen=true;o.MerchantTargetToken=9;o.MerchantNameHash=o.Farm.TargetNameHash;Check(Step(e,o,100).Key==27);o.MerchantOpen=false;o.MerchantClosed++;Step(e,o,200);FinishReturn(e,o,700000);});

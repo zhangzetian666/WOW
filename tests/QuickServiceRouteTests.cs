@@ -26,6 +26,13 @@ class QuickServiceRouteTests
         Test("starting at merchant reverses every recorded corner before patrol even after combat or rest",()=>{var p=Plan();p.Vendor=Service();var o=O(.52,.52);o.Facing=0;var f=new QuickRouteFollower(p,o);Check(f.ReturningFromService&&!f.SearchingNearby&&!f.MayAcquire(o));f.BeginNearbySearch(o,0);f.TickNearbySearch(o,4000,true);Check(!f.SearchingNearby);o.InCombat=true;f.Interrupt(o);f.Resume();o.InCombat=false;o.X=.5;o.Sequence++;Check(f.Step(o,4100).Action!=QuickAction.Stop&&f.ReturningFromService);o.Y=.5;o.Sequence++;Check(f.Step(o,4200).Action!=QuickAction.Stop&&!f.ReturningFromService);Check(QuickServicePaths.StartReturn(p,O(.59,.5))==null);p.Repair=p.Vendor;p.Vendor=new QuickVendorSettings();Check(QuickServicePaths.StartReturn(p,O(.52,.52))!=null);});
         Test("record walking corners endpoint and independent cloned settings",()=>{var p=Plan();var o=O();var r=new QuickServiceRecording(p,o,0);Check(!r.Observe(o,100));o.Y+=.001;o.Sequence++;Check(r.Observe(o,200));o.X+=.001;o.Sequence++;Check(r.Observe(o,400));var s=r.Finish(o,500,new QuickVendorSettings());Check(s.Enabled&&s.RouteComplete&&s.Points.Count==3&&s.X==o.X&&s.Y==o.Y);var c=s.Clone();c.Points[1].Y=.9;Check(s.Points[1].Y!=.9);});
         Test("stationary finish cross map and a missing section never manufacture a route",()=>{var p=Plan();var o=O();var r=new QuickServiceRecording(p,o,0);Reject(()=>r.Finish(o,100,new QuickVendorSettings()));o.MapId++;Reject(()=>r.Observe(o,200));o.MapId--;o.X+=.03;o.Sequence++;Reject(()=>r.Observe(o,400));r=new QuickServiceRecording(p,O(),0);o=O(.505,.5);Reject(()=>r.Observe(o,4000));Check(new QuickServiceRecording(p,O(.8,.8),0).Count==1);});
+        Test("emergency avoids closure and rejoins merchant road in progress",()=>{
+            var p=Plan();var s=Service();
+            var path=QuickServicePaths.FromCurrentPosition(p,s,O(.6,.59));
+            Check(path.Points[1].X==.6&&path.Points[1].Y==.5);
+            path=QuickServicePaths.FromCurrentPosition(p,s,O(.51,.52));
+            Check(path.Points.Count==2&&path.Points[1].X==.52);
+        });
         Test("full bag walks recorded corners backward to an offset origin without taking closure",()=>{
             var p=Plan();var s=Service();s.Points[0].X=.53;s.Points[0].Y=.48;
             var path=QuickServicePaths.BagSale(p,s,O(.6,.59));

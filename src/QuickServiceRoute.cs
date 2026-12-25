@@ -104,17 +104,29 @@ namespace WoWProbe
             if(r.Points.Count>4999)throw new InvalidOperationException("巡航接入加NPC路线超过4999点，请缩短路线。");
             return r;
         }
-        public static bool PendingClosure(QuickVendorCheckpoint cp)
+        public static RouteDocument FromCurrentPosition(QuickRoutePlan p,QuickVendorSettings service,FarmObservation f)
         {
-            if(!cp.AutomaticSale||cp.Returning||cp.Repair||cp.Emergency||cp.Path==null)return false;
-            var farm=cp.Plan.Route.Points;var last=farm[farm.Count-2];var first=farm[0];
-            for(int i=1;i<cp.Outbound.Points.Count;i++){
-                var a=cp.Outbound.Points[i-1];var b=cp.Outbound.Points[i];
-                if(a.X!=last.X||a.Y!=last.Y||b.X!=first.X||b.Y!=first.Y)continue;
-                for(int k=cp.Next;k<cp.Path.Points.Count;k++)
-                    if(cp.Path.Points[k].X==first.X&&cp.Path.Points[k].Y==first.Y)return true;
+            service.RequireRoute();
+            if(!p.MapMatches(f))throw new InvalidOperationException("修理路线地图不一致。");
+            var trail=p.Clone();trail.IgnoreClosure=true;
+            double x,y;int edge;
+            trail.Project(f.X,f.Y,out x,out y,out edge);
+            double scale=p.Calibration.AxisScale;
+            double distance=NavigationMath.Distance(f.X-x,f.Y-y,scale);
+            var road=QuickRouteVariants.Service(p,service);
+            if(road.Points.Count>1){
+                trail.Route=road;trail.IgnoreClosure=false;
+                trail.Project(f.X,f.Y,out x,out y,out edge);
+                double gap=NavigationMath.Distance(f.X-x,f.Y-y,scale);
+                if(gap<=.0015||gap<=distance){
+                    var result=Empty(p);
+                    Add(result,new Waypoint{X=f.X,Y=f.Y,Tolerance=.0004});
+                    Add(result,new Waypoint{X=x,Y=y,Tolerance=.0004});
+                    for(int i=edge;i<road.Points.Count;i++)Add(result,road.Points[i]);
+                    return result;
+                }
             }
-            return false;
+            return BagSale(p,service,f);
         }
         public static RouteDocument Outbound(QuickRoutePlan p,QuickVendorSettings service,FarmObservation start,bool resume=true)
         {

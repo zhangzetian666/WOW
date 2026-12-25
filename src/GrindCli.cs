@@ -264,10 +264,10 @@ namespace WoWProbe
                         }
                         if(brokenGear&&plan.Vendor.Enabled){plan.Repair=plan.Vendor.Clone();plan.Repair.Enabled=true;}
                         if(vendorTrip==null&&savedTrip!=null){vendorTrip=new QuickVendorEngine(savedTrip,ReadOperations());
-                            if(QuickServicePaths.PendingClosure(savedTrip)){savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);write("旧售卖断点包含未走完的闭合线，已改沿巡航路点前往NPC路线起点。");}if(vendorTrip.AvoidCombat){autoAttackToken=uint.MaxValue;searchMotion.Stop();
+                            if(!vendorTrip.AvoidCombat&&savedTrip.AutomaticSale&&!savedTrip.Repair&&!savedTrip.Returning){savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);write("包满售卖已按当前坐标重新接入录制路线。");}if(vendorTrip.AvoidCombat){autoAttackToken=uint.MaxValue;searchMotion.Stop();
                             if(savedTrip.Returning)write("低耐久优先：取消旧返程，沿完整路线折返修理NPC。");
                             savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);}
-                        write("恢复"+vendorTrip.RouteSummary);vendorFirst=repairFirst=false;write("已恢复未完成NPC行程，从保存的下一未到达路点继续，不返回起点。背包满="+observed.BagFull+"，耐久="+observed.Durability+"，当前耐久≤15%="+brokenGear+"，已在返程="+savedTrip.Returning);}
+                        write("恢复"+vendorTrip.RouteSummary);vendorFirst=repairFirst=false;write((vendorTrip.AvoidCombat?"紧急修理已按当前位置重算去程。":"已恢复未完成NPC行程，继续原路线。")+"背包满="+observed.BagFull+"，耐久="+observed.Durability+"，当前耐久≤15%="+brokenGear+"，已在返程="+savedTrip.Returning);}
                         bool needRepair=plan.Repair.Enabled&&(repairFirst||brokenGear);
                         if(!observed.BagFull)suppressFullBagSale=false;
                         if(vendorTrip==null&&(brokenGear||!engine.HunterRecoveryPending&&!engine.IsStealthRecovery)&&(!observed.InCombat||brokenGear)&&!observed.Casting&&!observed.Channeling&&(needRepair||plan.Vendor.Enabled&&(vendorFirst||observed.BagFull&&!suppressFullBagSale)))
@@ -284,7 +284,7 @@ namespace WoWProbe
                             }
                             if(vendorTrip.AvoidCombat){vendorDefending=false;if(!wasAvoiding||autoAttackToken!=0){input=guard();if(plan.NoChatCombat)Pulse(backend,QuickCombatHotkeys.Key(plan.StopAttackKey),QuickTimings.Press());else ChatChecked(backend,"/stopattack",null);autoAttackToken=0;write("装备耐久≤15%：停止缠斗，沿售卖路线持续前往NPC修理。");}}
                             if(observed.InCombat&&!vendorDefending&&!vendorTrip.AvoidCombat){engine=new QuickCombat(observed,interval,skinning,null,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),true,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);vendorDefending=true;write("售卖途中受到攻击，优先处理攻击者。");}
-                            if(vendorDefending&&!observed.InCombat&&!engine.HasActiveWork&&observed.Health>=plan.RestBelowPercent){completedKills+=engine.Kills;completedLoots+=engine.Loots;completedSkins+=engine.Skins;engine=new QuickCombat(observed,interval,skinning,null,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),true,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);vendorTrip.ResumeAfterCombat(ReadOperations(),clock.ElapsedMilliseconds);vendorDefending=false;}
+                            if(vendorDefending&&!observed.InCombat&&!engine.HasActiveWork&&observed.Health>=plan.RestBelowPercent){completedKills+=engine.Kills;completedLoots+=engine.Loots;completedSkins+=engine.Skins;engine=new QuickCombat(observed,interval,skinning,null,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),true,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);vendorTrip.ResumeAfterCombat(ReadOperations(),clock.ElapsedMilliseconds);savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);vendorDefending=false;}
                             if(!vendorDefending)
                             {
                                 var vc=vendorTrip.Step(ReadOperations(),clock.ElapsedMilliseconds);
