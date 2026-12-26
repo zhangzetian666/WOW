@@ -26,7 +26,7 @@ namespace WoWProbe
         public void ResumeAfterCombat(OperationObservation o,long now)
         {
             if(o==null||!o.Fresh||o.Farm==null||!plan.MapMatches(o.Farm))throw new InvalidOperationException("NPC路线恢复状态无效。");
-            inventoryQuietSince=-1;detourPhase=0;if(automaticSale&&!repair&&phase==Phase.Outbound){ReplanOutbound(o.Farm,false);sequence=-1;stateAt=now;return;}if((phase==Phase.Outbound||phase==Phase.Return)&&nav!=null){nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,o.Farm,nav.TargetIndex,emergencyRepair);stateAt=now;sequence=-1;return;}
+            inventoryQuietSince=-1;detourPhase=0;if((automaticSale&&!repair||Urgent)&&phase==Phase.Outbound){ReplanOutbound(o.Farm,Urgent);scanAt=now+1500;sequence=-1;stateAt=now;return;}if((phase==Phase.Outbound||phase==Phase.Return)&&nav!=null){nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,o.Farm,nav.TargetIndex,emergencyRepair);stateAt=now;sequence=-1;return;}
             bool done=(!TwoVisits||completedVisits>=2)&&merchantVerified&&(sharedService?o.Farm.GearKnown&&o.Farm.Durability>=10000&&(!saleRequired||o.FreeSlotsKnown&&o.InventoryEventsKnown&&o.InventoryRevision!=revision&&o.FreeSlots>free&&!o.Farm.BagFull):repair?o.Farm.GearKnown&&o.Farm.Durability>=10000:o.FreeSlotsKnown&&o.InventoryEventsKnown&&o.InventoryRevision!=revision&&o.FreeSlots>free&&!o.Farm.BagFull);
             nav=done?ReturnTravel(o.Farm):QuickServicePaths.Navigate(plan,outbound,o.Farm,outbound.Points.Count-1,emergencyRepair);phase=done?Phase.Return:nav==null?Phase.Select:Phase.Outbound;stateAt=now;sequence=-1;token=hash=0;if(done&&o.MerchantOpen){phase=Phase.Close;closed=o.MerchantClosed;closeAfterCombat=true;}if(!done){repairIssued=false;merchantVerified=false;saleAt=-1;}
         }
@@ -39,7 +39,16 @@ namespace WoWProbe
         bool closeAfterCombat;
         bool stealthRequested,stealthExitRequested;long nextStealth;
         bool emergencyRepair;readonly bool automaticSale;
-        public bool AvoidCombat {get{return emergencyRepair&&phase!=Phase.Return&&phase!=Phase.Done;}}
+        bool broken;long scanAt;
+        public bool Urgent {get{return emergencyRepair&&phase!=Phase.Return&&phase!=Phase.Done;}}
+        public bool AvoidCombat {get{return Urgent&&broken;}}
+        public bool PatrolOutbound {get{return (Urgent&&!broken||automaticSale&&!repair)&&phase==Phase.Outbound&&nav!=null;}}
+        public bool ScanDue(FarmObservation f,long now)
+        {
+            if(!PatrolOutbound||now<scanAt||detourPhase!=0||f.InCombat||!f.ChatOpenKnown||f.ChatOpen||
+                !f.CastingKnown||f.Casting||f.Channeling||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||f.PlayerDead||f.PlayerGhost)return false;
+            scanAt=now+1500;return true;
+        }
         public void PrioritizeBrokenGear(FarmObservation f)
         {
             if(f==null||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||!plan.MapMatches(f)||f.PlayerDead||f.PlayerGhost||
@@ -53,6 +62,7 @@ namespace WoWProbe
             }else if(!emergencyRepair&&nav!=null){
                 ReplanOutbound(f);
             }
+            broken=f.Durability==0;
             emergencyRepair=true;
             if(!repair){repair=true;plan.Repair=settings.Clone();plan.Repair.Enabled=true;sharedService=true;}
         }
@@ -69,7 +79,7 @@ namespace WoWProbe
         public QuickVendorEngine(QuickRoutePlan plan,OperationObservation start,bool repair=false,bool fromStart=false,bool emergencyRepair=false,bool resumeTrip=false,bool automaticSale=false)
         {
             if(plan==null)throw new ArgumentNullException("plan");plan.Validate(true);var service=repair?plan.Repair:plan.Vendor;if(!service.Enabled)throw new InvalidOperationException(repair?"请先启用并填写修理NPC坐标。":"请先启用并填写售卖NPC坐标。");if(start==null||!start.Fresh||start.Farm==null||!start.Farm.Fresh)throw new InvalidOperationException("商人及背包状态不可读，请确认配套插件已加载。");
-            this.emergencyRepair=emergencyRepair&&QuickVendorCheckpoint.NeedsRepair(start.Farm);this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes&&!this.emergencyRepair&&!automaticSale){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=QuickRandom.Except(variants.Count,OutboundChoice);settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=(this.emergencyRepair||automaticSale&&!repair)&&!resumeTrip?QuickServicePaths.FromCurrentPosition(this.plan,settings,f):QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
+            broken=start.Farm.Durability==0;this.emergencyRepair=emergencyRepair&&QuickVendorCheckpoint.NeedsRepair(start.Farm);this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes&&!this.emergencyRepair&&!automaticSale){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=QuickRandom.Except(variants.Count,OutboundChoice);settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=(this.emergencyRepair||automaticSale&&!repair)&&!resumeTrip?QuickServicePaths.FromCurrentPosition(this.plan,settings,f):QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
             this.automaticSale=automaticSale&&!repair;sharedService=plan.Vendor.Enabled&&plan.Repair.Enabled&&plan.Vendor.X==plan.Repair.X&&plan.Vendor.Y==plan.Repair.Y;saleRequired=!repair||f.BagFull;
         }
         public QuickVendorCheckpoint Checkpoint
@@ -97,6 +107,7 @@ namespace WoWProbe
         public bool Matches(QuickVendorCommand c,OperationObservation o,bool ownedChat)
         {
             if(o==null||!o.Fresh||o.Farm==null||!o.Farm.Fresh||!o.Farm.KnownCore||o.Farm.ReadFailures!=0||!plan.MapMatches(o.Farm)||o.Farm.PlayerDead||o.Farm.PlayerGhost||o.Farm.InCombat&&!AvoidCombat)return false;
+            if(PatrolOutbound&&c.Action==QuickVendorAction.Key&&!plan.Forbidden(o.Farm)&&QuickCombat.CanAcquire(o.Farm,plan.AttackHostile))return false;
             if(!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)return false;
             var f=o.Farm;if(!f.ChatOpenKnown||!ownedChat&&f.ChatOpen||!f.CastingKnown||f.Casting||f.Channeling)return false;
             if(c.Action==QuickVendorAction.Select)return true;

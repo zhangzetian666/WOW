@@ -40,7 +40,8 @@ namespace WoWProbe
         static bool RiposteReady(FarmObservation o)
         {const int bit=128;return o!=null&&o.InCombat&&o.PowerType==3&&GrindRecoveryPolicy.CanAttack(o)&&o.CastingKnown&&!o.Casting&&!o.Channeling&&(o.KnownActionsMask&o.ReadyActionsMask&o.UsableActionsMask&bit)!=0&&(o.ActionRangeKnownMask&o.ActionsInRangeMask&bit)!=0;}
         readonly int restBelow;readonly ushort drinkKey;
-        readonly bool permitFullBags;readonly bool attackHostile;
+        readonly bool permitFullBags;bool attackHostile;QuickRoutePlan servicePlan;
+        public void UseServiceCombat(QuickRoutePlan plan){servicePlan=plan;attackHostile=plan.AttackHostile;}
         readonly bool hunterMode;readonly QuickHunterState hunterState;
         bool hunterDefending,hunterPetMelee,hunterAnnounced,rangedDefenseNeeded;int hunterIndex,lastHealth=255;
         bool HunterUsingMelee {get{return hunterDefending||hunterPetMelee;}}
@@ -281,7 +282,7 @@ namespace WoWProbe
                 else if(now-vanishAt<6000){vanishSafeAt=-1;}
                 else {vanishAt=vanishSafeAt=-1;}
             }
-            if(!hunterMode&&!rangedCombat&&!vanishLatched&&o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3&&(route==null||route.Plan.UseRogueVanish))
+            if(!hunterMode&&!rangedCombat&&!vanishLatched&&o.InCombat&&o.Health>0&&o.Health<15&&o.PowerType==3&&(route==null?servicePlan==null||servicePlan.UseRogueVanish:route.Plan.UseRogueVanish))
             {vanishLatched=true;vanishFailedBase=o.CastFailed;vanishAt=now;vanishSafeAt=-1;return Cmd(QuickAction.Vanish,"血量低于15%，优先按6尝试消失。",54);}
             if(route!=null&&route.Plan.Forbidden(o)&&!o.TargetDead&&!looted){
                 if(token!=0){token=0;missingTarget=-1;hunterIssued=false;route.Resume();}
@@ -334,7 +335,7 @@ namespace WoWProbe
             {
                 bool mana=o.PowerType==0;
                 if(!resting&&!o.InCombat&&(o.Health<(HunterRecoveryPending||initialRest?100:restBelow)||HunterRecoveryPending&&mana&&o.Power!=100))
-                {resting=true;foodStealthAllowed=!hunterMode&&!rangedCombat&&o.PowerType==3&&(route==null||route.Plan.UseRogueVanish);naturalRecovery=o.FoodCount==0;nextRestReport=now;restStarted=now;food=drink=false;foodProgressAt=drinkProgressAt=now;restHealth=o.Health;restPower=o.Power;foodRetries=drinkRetries=0;if(route!=null)route.Interrupt(o);}
+                {resting=true;foodStealthAllowed=!hunterMode&&!rangedCombat&&o.PowerType==3&&(route==null?servicePlan==null||servicePlan.UseRogueVanish:route.Plan.UseRogueVanish);naturalRecovery=o.FoodCount==0;nextRestReport=now;restStarted=now;food=drink=false;foodProgressAt=drinkProgressAt=now;restHealth=o.Health;restPower=o.Power;foodRetries=drinkRetries=0;if(route!=null)route.Interrupt(o);}
                 if(resting&&o.InCombat){foodStealth=enterStealthPending=false;resting=false;initialRest=true;food=drink=false;if(o.Casting||o.Channeling)return Cmd(QuickAction.InterruptSkin,"吃喝期间受到攻击，停止恢复施法并优先反击。",27);}
                 if(resting)
                 {
@@ -371,7 +372,7 @@ namespace WoWProbe
             if(token==0&&!o.InCombat&&deferredCorpses.Count>0)
             {var pending=deferredCorpses.Pop();token=pending.Token;corpse=pending.Corpse;creditedLoots=pending.Loots;creditedSkins=pending.Skins;looted=true;corpse.Resume(o,now);return AdvanceCorpse(o,now);}
             if(token==0&&CanInspectCorpse(o)&&o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken!=0&&!o.TargetIsPlayer&&o.TargetDeadKnown&&o.TargetDead&&(o.LootKnown&&o.Lootable||skinning&&o.SkinKnown&&o.Skinnable)&&!inspectedCorpses.Contains(o.TargetToken)&&(route==null||route.TargetAllowed(o)))
-            {if(route!=null)route.Interrupt(o);token=o.TargetToken;inspectedCorpses.Add(token);looted=true;started=now;corpse=new QuickCorpse(token,skinning,o,now,true,o.TargetName,route!=null&&route.Plan.SkinWithInteract,route!=null&&route.Plan.NoChatCombat,route==null?"F8":route.Plan.LastTargetKey);creditedLoots=creditedSkins=0;return AdvanceCorpse(o,now);}
+            {if(route!=null)route.Interrupt(o);token=o.TargetToken;inspectedCorpses.Add(token);looted=true;started=now;corpse=new QuickCorpse(token,skinning,o,now,true,o.TargetName,route!=null?route.Plan.SkinWithInteract:servicePlan!=null&&servicePlan.SkinWithInteract,route!=null?route.Plan.NoChatCombat:servicePlan!=null&&servicePlan.NoChatCombat,route!=null?route.Plan.LastTargetKey:servicePlan!=null?servicePlan.LastTargetKey:"F8");creditedLoots=creditedSkins=0;return AdvanceCorpse(o,now);}
             if(token!=0)
             {
                 if(looted&&corpse!=null)return AdvanceCorpse(o,now);
@@ -512,6 +513,7 @@ namespace WoWProbe
                 }
                 var movement=route.Step(o,now);if(route.Plan.Forbidden(o))movement.Reason="跳过禁止攻击目标 "+o.TargetName+"，"+movement.Reason;movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
             }
+            if(servicePlan!=null&&!o.InCombat)return Cmd(QuickAction.None,"等待继续商人路线。",0);
             if(!o.InCombat&&searchTurning)
             {
                 if(!MouseLookInput.TurnObserved(searchFacing,o.Facing))return now<searchDeadline?Cmd(QuickAction.None,"等待寻怪脱困转向确认，不前进。",0):Stop("寻怪脱困未确认实际转向，停止。");
@@ -649,11 +651,11 @@ namespace WoWProbe
             return inputStarted||(o.KnownActionsMask&bit)==0||(o.UsableActionsMask&o.ReadyActionsMask&bit)!=0;
         }
         bool CanAcquire(FarmObservation o){return CanAcquire(o,attackHostile);}
-        static bool CanAcquire(FarmObservation o,bool includeHostile)
+        public static bool CanAcquire(FarmObservation o,bool includeHostile)
         {return GrindRecoveryPolicy.CanAttack(o)&&(o.InCombat&&(!o.TargetVictimKnown||o.TargetTargetsPlayer)||AttackingOwnPet(o)&&!(o.TargetClaimKnown&&o.TargetClaimedByOther)||(o.TargetReaction==4||includeHostile&&o.TargetReaction>=1&&o.TargetReaction<=3)&&!Contested(o));}
         public static bool Contested(FarmObservation o){return o!=null&&!(o.InCombat&&(!o.TargetVictimKnown||o.TargetTargetsPlayer))&&(o.TargetClaimKnown&&o.TargetClaimedByOther||o.TargetCombatKnown&&o.TargetInCombat&&(!o.TargetVictimKnown||!o.TargetTargetsPlayer)&&!AttackingOwnPet(o));}
         public bool ShouldAcquire(FarmObservation o,long now)
-        {long until;return (route==null||!route.Plan.Forbidden(o))&&CanAcquire(o)&&(o.InCombat||!skippedTargets.TryGetValue(o.TargetToken,out until)||now>=until)&&(route==null||route.MayAcquire(o));}
+        {long until;return (servicePlan==null||!servicePlan.Forbidden(o))&&(route==null||!route.Plan.Forbidden(o))&&CanAcquire(o)&&(o.InCombat||!skippedTargets.TryGetValue(o.TargetToken,out until)||now>=until)&&(route==null||route.MayAcquire(o));}
         public bool CanInspectCorpse(FarmObservation o)
         {return token==0&&!resting&&o!=null&&!o.InCombat&&!o.BagFull&&o.Health>=80&&(route==null||!route.Returning&&route.OnRoute(o));}
         QuickCommand AbandonChase(long now,string reason)
@@ -669,7 +671,8 @@ namespace WoWProbe
             if(!looted)
             {
                 Kills++;lastKilled=token;corpseReselections=unconfirmedLosses=0;looted=true;lootUntil=now+1600;
-                corpse=new QuickCorpse(token,skinning,o,now,false,lockedTargetName,route!=null&&route.Plan.SkinWithInteract,route!=null&&route.Plan.NoChatCombat,route==null?"F8":route.Plan.LastTargetKey);creditedLoots=creditedSkins=0;
+                if(servicePlan!=null&&o.BagFull){token=0;looted=false;corpse=null;deadFrames=0;return Cmd(QuickAction.None,"背包已满，跳过拾取剥皮，继续前往商人。",0);}
+                corpse=new QuickCorpse(token,skinning,o,now,false,lockedTargetName,route!=null?route.Plan.SkinWithInteract:servicePlan!=null&&servicePlan.SkinWithInteract,route!=null?route.Plan.NoChatCombat:servicePlan!=null&&servicePlan.NoChatCombat,route!=null?route.Plan.LastTargetKey:servicePlan!=null?servicePlan.LastTargetKey:"F8");creditedLoots=creditedSkins=0;
             }
             return AdvanceCorpse(o,now);
         }

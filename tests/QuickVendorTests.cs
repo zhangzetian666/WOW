@@ -84,6 +84,18 @@ class QuickVendorTests
             f.TrueshotActive=false;f.Casting=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
             f.Casting=false;f.ChatOpen=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
         });
+        Test("automatic sale and positive low durability scan, yield combat and resume outbound",()=>{
+            foreach(bool repair in new[]{false,true}){
+                var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;p.Repair=p.Vendor.Clone();
+                var o=O();o.Farm.GearKnown=true;o.Farm.Durability=repair?1000:9000;o.Farm.BagFull=!repair;
+                var e=new QuickVendorEngine(p,o,repair,true,repair,false,!repair);
+                Check(e.PatrolOutbound&&e.ScanDue(o.Farm,0)&&!e.ScanDue(o.Farm,100));
+                o.Farm.InCombat=true;Check(!e.ScanDue(o.Farm,2000)&&Step(e,o,2000).Action==QuickVendorAction.None);
+                o.Farm.InCombat=false;o.Farm.X=.53;e.ResumeAfterCombat(o,2100);
+                Check(e.PatrolOutbound&&e.Checkpoint.Path.Points[0].X==.53&&e.ScanDue(o.Farm,4000));
+                o.Farm.Durability=0;e.PrioritizeBrokenGear(o.Farm);Check(e.AvoidCombat&&!e.PatrolOutbound);
+            }
+        });
         Test("full bag defends then replans after combat and restart until gear becomes urgent",()=>{
             var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;
             var o=O();o.Farm.GearKnown=true;o.Farm.Durability=1501;
@@ -93,7 +105,7 @@ class QuickVendorTests
             Check(e.Checkpoint.Path.Points[0].X==.53&&!e.AvoidCombat);
             o.Farm.X=.54;e=new QuickVendorEngine(e.Checkpoint,o);
             Check(e.Checkpoint.Path.Points[0].X==.54&&!e.AvoidCombat);
-            o.Farm.Durability=1500;e.PrioritizeBrokenGear(o.Farm);Check(e.AvoidCombat);
+            o.Farm.Durability=1500;e.PrioritizeBrokenGear(o.Farm);Check(e.Urgent&&!e.AvoidCombat);
         });
         Test("revived repair skips stale approach and continues toward merchant",()=>{
             var p=Plan();p.Repair=p.Vendor.Clone();p.Repair.X=p.Repair.Points[1].X=.55;
@@ -121,11 +133,11 @@ class QuickVendorTests
                 o.Farm.X=.524;var e=new QuickVendorEngine(cp,o);Check(e.Checkpoint.Returning&&!e.AvoidCombat);
                 o.Farm.InCombat=true;o.Farm.GearRed=durability==0;o.Farm.Durability=durability;
                 if(restored)e=new QuickVendorEngine(cp,o);else e.PrioritizeBrokenGear(o.Farm);
-                var saved=e.Checkpoint;Check(e.AvoidCombat&&!saved.Returning&&saved.Repair&&saved.Emergency);
+                var saved=e.Checkpoint;Check(e.Urgent&&e.AvoidCombat==(durability==0)&&!saved.Returning&&saved.Repair&&saved.Emergency);
                 Check(saved.Path.Points[saved.Path.Points.Count-1].X==.5);
                 foreach(var pt in saved.Path.Points)Check(pt.X<=.52401);
                 Check(Step(e,o,0).Action!=QuickVendorAction.Stop);
-                var again=new QuickVendorEngine(saved,o);Check(again.AvoidCombat&&!again.Checkpoint.Returning);
+                var again=new QuickVendorEngine(saved,o);Check(again.Urgent&&again.AvoidCombat==(durability==0)&&!again.Checkpoint.Returning);
             }
         });
         Test("shared merchant waits for both automatic sale and repair before reverse return",()=>{var p=Plan();p.Repair=p.Vendor.Clone();var o=O();Npc(o);o.Farm.GearKnown=true;o.Farm.Durability=100;var e=new QuickVendorEngine(p,o);Check(Step(e,o,0).Key==70);o.MerchantOpen=true;o.MerchantTargetToken=9;o.MerchantNameHash=o.Farm.TargetNameHash;Step(e,o,100);o.FreeSlots=5;o.InventoryRevision++;o.Farm.BagFull=false;Check(Step(e,o,700).Action==QuickVendorAction.None);o.Farm.Durability=10000;Step(e,o,800);Check(Step(e,o,3100).Action==QuickVendorAction.None);Check(Step(e,o,3700).Key==27);o.MerchantOpen=false;o.MerchantClosed++;Check(Step(e,o,3800).Key==70);SecondVisit(e,o,3900);});
