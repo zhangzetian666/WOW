@@ -41,7 +41,13 @@ namespace WoWProbe
         {const int bit=128;return o!=null&&o.InCombat&&o.PowerType==3&&GrindRecoveryPolicy.CanAttack(o)&&o.CastingKnown&&!o.Casting&&!o.Channeling&&(o.KnownActionsMask&o.ReadyActionsMask&o.UsableActionsMask&bit)!=0&&(o.ActionRangeKnownMask&o.ActionsInRangeMask&bit)!=0;}
         readonly int restBelow;readonly ushort drinkKey;
         readonly bool permitFullBags;bool attackHostile;QuickRoutePlan servicePlan;
-        public void UseServiceCombat(QuickRoutePlan plan){servicePlan=plan;attackHostile=plan.AttackHostile;}
+        public void BeginPatrol(){initialRest=false;}
+        public void UseServiceCombat(QuickRoutePlan plan,bool requireRecovery=false)
+        {
+            servicePlan=plan;attackHostile=plan.AttackHostile;
+            // A new roadside target continues the trip, not a new session.
+            initialRest=requireRecovery;
+        }
         readonly bool hunterMode;readonly QuickHunterState hunterState;
         bool hunterDefending,hunterPetMelee,hunterAnnounced,rangedDefenseNeeded;int hunterIndex,lastHealth=255;
         bool HunterUsingMelee {get{return hunterDefending||hunterPetMelee;}}

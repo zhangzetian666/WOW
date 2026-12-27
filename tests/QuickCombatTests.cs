@@ -452,6 +452,16 @@ class QuickCombatTests
         Test("failed mouse turn never authorizes forward movement and stops after bounded observation",()=>{var o=Observation();var e=new QuickCombat(o,750);Step(e,o,0);Step(e,o,4500);Check(Step(e,o,4800).Action==QuickAction.DetourTurn);Check(Step(e,o,5100).Action==QuickAction.None);Check(Step(e,o,7700).Action==QuickAction.None);Check(Step(e,o,7800).Action==QuickAction.Stop);});
         Test("position or successful casts reset the stuck timer and combat prevents detours",()=>{for(int i=0;i<3;i++){var o=Observation();var e=new QuickCombat(o,750);Step(e,o,0);if(i==0)o.X+=.001;if(i==1){o.CastEventsKnown=true;o.CastSuccess++;}if(i==2)o.InCombat=true;Check(Step(e,o,4500).Action!=QuickAction.BackOff);}});
         Test("detours reject changed targets or combat before movement",()=>{var o=Observation();var e=new QuickCombat(o,750);Step(e,o,0);var c=Step(e,o,4500);Check(QuickCombat.Matches(c,o));o.InCombat=true;Check(!QuickCombat.Matches(c,o));o.InCombat=false;o.TargetToken++;Check(!QuickCombat.Matches(c,o));});
+        Test("start patrol uses configured health threshold even with low mana",()=>{
+            foreach(int threshold in new[]{40,65,90})foreach(int delta in new[]{-1,0,1}){
+                var o=Observation();o.PowerType=0;o.Power=20;o.Health=threshold+delta;o.FoodCount=5;o.TargetExists=false;
+                var e=new QuickCombat(o,750,false,null,"","3",threshold,189,false,null,true);
+                e.BeginPatrol();var c=Step(e,o,0);
+                Check(e.IsResting==(delta<0));
+                if(delta>=0)Check(c.Action!=QuickAction.Drink&&c.Action!=QuickAction.Food&&c.Action!=QuickAction.Stop);
+                else Check(c.Action==QuickAction.Food);
+            }
+        });
         Test("full health with low or unreadable mana never waits for water at startup or later patrol",()=>{
             foreach(int power in new[]{0,50,255,-1})foreach(ushort water in new ushort[]{0,189}){
                 var o=Observation();o.PowerType=0;o.Power=power;o.TargetExists=false;

@@ -84,6 +84,25 @@ class QuickVendorTests
             f.TrueshotActive=false;f.Casting=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
             f.Casting=false;f.ChatOpen=true;Check(!QuickCombatHotkeys.MissingTrueshot(f));
         });
+        Test("roadside encounters use patrol rest threshold instead of startup recovery",()=>{
+            var p=Plan();p.RestBelowPercent=65;
+            foreach(int hp in new[]{99,80,65,64}){
+                var f=O().Farm;f.Health=hp;f.PowerType=0;f.Power=30;f.FoodCount=5;f.Sequence=1;
+                var combat=new QuickCombat(f,750,false,null,"2","2",65,49,true);
+                combat.UseServiceCombat(p);
+                var cmd=combat.Step(f,0);
+                Check(combat.IsResting==(hp<65));
+                if(hp>=65)Check(cmd.Action!=QuickAction.Food&&cmd.Action!=QuickAction.Drink);
+                else{
+                    Check(cmd.Action==QuickAction.Food);
+                    f.Health=100;f.Sequence++;combat.Step(f,1000);Check(combat.IsResting);
+                    f.Power=100;f.Sequence++;combat.Step(f,2000);Check(!combat.IsResting);
+                }
+            }
+            var revived=O().Farm;revived.Health=50;revived.FoodCount=2;revived.Sequence=1;
+            var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
+            recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
+        });
         Test("automatic sale and positive low durability scan, yield combat and resume outbound",()=>{
             foreach(bool repair in new[]{false,true}){
                 var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;p.Repair=p.Vendor.Clone();
