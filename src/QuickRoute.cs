@@ -248,6 +248,12 @@ namespace WoWProbe
         public bool OnRoute(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&Plan.Contains(o.X,o.Y);}
         bool InNearbyArea(FarmObservation o){return o!=null&&Plan.MapMatches(o)&&NavigationMath.InRange(o.X,0,1)&&NavigationMath.InRange(o.Y,0,1)&&NavigationMath.Distance(o.X-nearbyX,o.Y-nearbyY,Plan.Calibration.AxisScale)<=Plan.CombatRadius;}
         public double PursuitDistance(FarmObservation o){double d=Plan.DistanceToRoute(o.X,o.Y);return SearchingNearby||suspended?Math.Min(d,NavigationMath.Distance(o.X-nearbyX,o.Y-nearbyY,Plan.Calibration.AxisScale)):d;}
+        public void FinishService(FarmObservation o,long now)
+        {
+            // Discard the approach inferred at startup, including when a saved NPC trip took precedence.
+            serviceReturn=null;serviceReturnIndex=0;legActive=false;escapeAttempts=0;
+            JoinNearest(o);BeginNearbySearch(o,now);
+        }
         public void BeginNearbySearch(FarmObservation o,long now){if(ReturningFromService)return;resumePatrol=!Joining;nearbyX=o.X;nearbyY=o.Y;SearchingNearby=true;nearbyUntil=now+2500;}
         public void TickNearbySearch(FarmObservation o,long now,bool idle)
         {

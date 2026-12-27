@@ -26,7 +26,9 @@ namespace WoWProbe
         public void ResumeAfterCombat(OperationObservation o,long now)
         {
             if(o==null||!o.Fresh||o.Farm==null||!plan.MapMatches(o.Farm))throw new InvalidOperationException("NPC路线恢复状态无效。");
-            inventoryQuietSince=-1;detourPhase=0;if((automaticSale&&!repair||Urgent)&&phase==Phase.Outbound){ReplanOutbound(o.Farm,Urgent);scanAt=now+1500;sequence=-1;stateAt=now;return;}if((phase==Phase.Outbound||phase==Phase.Return)&&nav!=null){nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,o.Farm,nav.TargetIndex,emergencyRepair);stateAt=now;sequence=-1;return;}
+            inventoryQuietSince=-1;detourPhase=0;
+            if(phase==Phase.Return&&nav!=null){nav=ReturnNavigator(nav.WorkingRoute,nav.TargetIndex);scanAt=now+1500;sequence=-1;stateAt=now;return;}
+            if((automaticSale&&!repair||Urgent)&&phase==Phase.Outbound){ReplanOutbound(o.Farm,Urgent);scanAt=now+1500;sequence=-1;stateAt=now;return;}if((phase==Phase.Outbound||phase==Phase.Return)&&nav!=null){nav=QuickServicePaths.Navigate(plan,nav.WorkingRoute,o.Farm,nav.TargetIndex,emergencyRepair);stateAt=now;sequence=-1;return;}
             bool done=(!TwoVisits||completedVisits>=2)&&merchantVerified&&(sharedService?o.Farm.GearKnown&&o.Farm.Durability>=10000&&(!saleRequired||o.FreeSlotsKnown&&o.InventoryEventsKnown&&o.InventoryRevision!=revision&&o.FreeSlots>free&&!o.Farm.BagFull):repair?o.Farm.GearKnown&&o.Farm.Durability>=10000:o.FreeSlotsKnown&&o.InventoryEventsKnown&&o.InventoryRevision!=revision&&o.FreeSlots>free&&!o.Farm.BagFull);
             nav=done?ReturnTravel(o.Farm):QuickServicePaths.Navigate(plan,outbound,o.Farm,outbound.Points.Count-1,emergencyRepair);phase=done?Phase.Return:nav==null?Phase.Select:Phase.Outbound;stateAt=now;sequence=-1;token=hash=0;if(done&&o.MerchantOpen){phase=Phase.Close;closed=o.MerchantClosed;closeAfterCombat=true;}if(!done){repairIssued=false;merchantVerified=false;saleAt=-1;}
         }
@@ -43,9 +45,10 @@ namespace WoWProbe
         public bool Urgent {get{return emergencyRepair&&phase!=Phase.Return&&phase!=Phase.Done;}}
         public bool AvoidCombat {get{return Urgent&&broken;}}
         public bool PatrolOutbound {get{return (Urgent&&!broken||automaticSale&&!repair)&&phase==Phase.Outbound&&nav!=null;}}
+        public bool PatrolTravel {get{return PatrolOutbound||phase==Phase.Return&&nav!=null;}}
         public bool ScanDue(FarmObservation f,long now)
         {
-            if(!PatrolOutbound||now<scanAt||detourPhase!=0||f.InCombat||!f.ChatOpenKnown||f.ChatOpen||
+            if(!PatrolTravel||now<scanAt||detourPhase!=0||f.InCombat||!f.ChatOpenKnown||f.ChatOpen||
                 !f.CastingKnown||f.Casting||f.Channeling||!f.Fresh||!f.KnownCore||f.ReadFailures!=0||f.PlayerDead||f.PlayerGhost)return false;
             scanAt=now+1500;return true;
         }
@@ -79,7 +82,7 @@ namespace WoWProbe
         public QuickVendorEngine(QuickRoutePlan plan,OperationObservation start,bool repair=false,bool fromStart=false,bool emergencyRepair=false,bool resumeTrip=false,bool automaticSale=false)
         {
             if(plan==null)throw new ArgumentNullException("plan");plan.Validate(true);var service=repair?plan.Repair:plan.Vendor;if(!service.Enabled)throw new InvalidOperationException(repair?"请先启用并填写修理NPC坐标。":"请先启用并填写售卖NPC坐标。");if(start==null||!start.Fresh||start.Farm==null||!start.Farm.Fresh)throw new InvalidOperationException("商人及背包状态不可读，请确认配套插件已加载。");
-            broken=start.Farm.Durability==0;this.emergencyRepair=emergencyRepair&&QuickVendorCheckpoint.NeedsRepair(start.Farm);this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes&&!this.emergencyRepair&&!automaticSale){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=QuickRandom.Except(variants.Count,OutboundChoice);settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=(this.emergencyRepair||automaticSale&&!repair)&&!resumeTrip?QuickServicePaths.FromCurrentPosition(this.plan,settings,f):QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
+            broken=start.Farm.Durability==0;this.emergencyRepair=emergencyRepair&&QuickVendorCheckpoint.NeedsRepair(start.Farm);this.plan=plan.Clone();this.repair=repair;settings=service.Clone();settings.RequireRoute();if(plan.RandomRoutes&&!this.emergencyRepair&&!automaticSale){var variants=QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,settings),10);OutboundChoice=QuickRandom.Next(variants.Count);ReturnChoice=OutboundChoice;settings.Points=variants[OutboundChoice].Clone().Points;returnVariant=variants[ReturnChoice].Clone();}var f=start.Farm;if(!plan.MapMatches(f)||f.InCombat&&!this.emergencyRepair&&!resumeTrip||f.PlayerDead||f.PlayerGhost)throw new InvalidOperationException("商人行程须在当前地图存活脱战时开始。");outbound=(this.emergencyRepair||automaticSale&&!repair)&&!resumeTrip?QuickServicePaths.FromCurrentPosition(this.plan,settings,f):QuickServicePaths.Outbound(this.plan,settings,f,!fromStart);nav=QuickServicePaths.Navigate(this.plan,outbound,f,0,this.emergencyRepair);phase=nav==null?Phase.Select:Phase.Outbound;
             this.automaticSale=automaticSale&&!repair;sharedService=plan.Vendor.Enabled&&plan.Repair.Enabled&&plan.Vendor.X==plan.Repair.X&&plan.Vendor.Y==plan.Repair.Y;saleRequired=!repair||f.BagFull;
         }
         public QuickVendorCheckpoint Checkpoint
@@ -101,13 +104,28 @@ namespace WoWProbe
         }
         public void ConfirmStealthCommand(QuickVendorCommand c)
         {if(c.Action==QuickVendorAction.Stealth){if(phase==Phase.Outbound)stealthRequested=true;else stealthExitRequested=true;}}
-        Navigator ReturnTravel(FarmObservation f){return QuickServicePaths.Navigate(plan,returnVariant==null?QuickServicePaths.TripReturn(plan,settings,outbound,f):QuickServicePaths.Return(plan,returnVariant,f),f,0,emergencyRepair);}
+        Navigator ReturnNavigator(RouteDocument path,int next)
+        {
+            return new Navigator(path,plan.Calibration,false,false,next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000};
+        }
+        Navigator ReturnTravel(FarmObservation f)
+        {
+            // Reverse every recorded service point. The patrol approach is not part of the return.
+            var road=QuickRouteVariants.Service(plan,settings);
+            if(OutboundChoice!=0&&returnVariant!=null&&ReturnChoice==OutboundChoice)road=returnVariant.Clone();
+            else if(OutboundChoice!=0&&outbound.Points.Count>=road.Points.Count){
+                road.Points=outbound.Clone().Points.GetRange(outbound.Points.Count-road.Points.Count,road.Points.Count);
+            }
+            ReturnChoice=OutboundChoice;returnVariant=road.Clone();
+            road.Points.Reverse();
+            return ReturnNavigator(road,0);
+        }
         QuickVendorCommand C(QuickVendorAction a,string reason){return new QuickVendorCommand{Action=a,Reason=reason,Token=token,Hash=hash};}
         bool Npc(FarmObservation f){return f.TargetExists&&f.TargetIdentityKnown&&f.TargetToken!=0&&!rejected.Contains(f.TargetToken)&&f.NameHashKnown&&f.AttackabilityKnown&&!f.TargetCanAttack&&!f.TargetIsPlayer&&f.TargetDeadKnown&&!f.TargetDead&&(settings.Name.Length==0||f.TargetNameHash==TargetCatalog.HashName(settings.Name));}
         public bool Matches(QuickVendorCommand c,OperationObservation o,bool ownedChat)
         {
             if(o==null||!o.Fresh||o.Farm==null||!o.Farm.Fresh||!o.Farm.KnownCore||o.Farm.ReadFailures!=0||!plan.MapMatches(o.Farm)||o.Farm.PlayerDead||o.Farm.PlayerGhost||o.Farm.InCombat&&!AvoidCombat)return false;
-            if(PatrolOutbound&&c.Action==QuickVendorAction.Key&&!plan.Forbidden(o.Farm)&&QuickCombat.CanAcquire(o.Farm,plan.AttackHostile))return false;
+            if(PatrolTravel&&c.Action==QuickVendorAction.Key&&!plan.Forbidden(o.Farm)&&QuickCombat.CanAcquire(o.Farm,plan.AttackHostile))return false;
             if(!o.CursorKnown||!o.CursorEmpty||!o.ConfirmationKnown||o.ConfirmationVisible)return false;
             var f=o.Farm;if(!f.ChatOpenKnown||!ownedChat&&f.ChatOpen||!f.CastingKnown||f.Casting||f.Channeling)return false;
             if(c.Action==QuickVendorAction.Select)return true;
@@ -144,7 +162,7 @@ namespace WoWProbe
             if(phase==Phase.Outbound||phase==Phase.Return)
             {
                 if(nav==null){phase=phase==Phase.Outbound?Phase.Select:Phase.Done;stateAt=now;}
-                else{var n=nav.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,X=f.X,Y=f.Y,Facing=f.Facing,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,Sequence=f.Sequence,BagFull=f.BagFull},now);if(n.Action==NavigationAction.Jump||n.Action==NavigationAction.StrafeLeft){detourPhase=1;var back=C(QuickVendorAction.Key,"NPC路线前进无位移：先后退，再转向绕开障碍。");back.Key=83;back.Hold=250;return back;}if(n.Action==NavigationAction.Stop)return C(QuickVendorAction.Stop,"商人行程受阻："+n.Reason);if(n.Action==NavigationAction.Completed){nav=null;phase=phase==Phase.Outbound?Phase.Select:Phase.Done;stateAt=now;}else if(n.Action!=NavigationAction.None){var c=C(QuickVendorAction.Key,phase==Phase.Outbound?"沿已录制路线前往NPC，第"+(n.TargetIndex+1)+"个路点。":"NPC返程（"+QuickRandom.Label(ReturnChoice)+"），第"+(n.TargetIndex+1)+"个路点。");c.Key=movement.For(n.Action);c.Hold=n.HoldMilliseconds;return c;}else return C(QuickVendorAction.None,n.Reason);}
+                else{var n=nav.Step(new NavigationSample{Fresh=f.Fresh,KnownCore=f.KnownCore,ReadFailures=f.ReadFailures,X=f.X,Y=f.Y,Facing=f.Facing,MapId=f.MapId,MapMode=f.MapMode,Zone=f.Zone,Sequence=f.Sequence,BagFull=f.BagFull},now);if(n.Action==NavigationAction.Jump||n.Action==NavigationAction.StrafeLeft){detourPhase=1;var back=C(QuickVendorAction.Key,"NPC路线前进无位移：先后退，再转向绕开障碍。");back.Key=83;back.Hold=250;return back;}if(n.Action==NavigationAction.Stop)return C(QuickVendorAction.Stop,"商人行程受阻："+n.Reason);if(n.Action==NavigationAction.Completed){nav=null;phase=phase==Phase.Outbound?Phase.Select:Phase.Done;stateAt=now;}else if(n.Action!=NavigationAction.None){var c=C(QuickVendorAction.Key,phase==Phase.Outbound?"沿已录制路线前往NPC，第"+(n.TargetIndex+1)+"个路点。":"NPC返程（"+QuickRandom.Label(ReturnChoice)+"），倒序前往原第"+(nav.WorkingRoute.Points.Count-n.TargetIndex)+"点。");c.Key=movement.For(n.Action);c.Hold=n.HoldMilliseconds;return c;}else return C(QuickVendorAction.None,n.Reason);}
             }
             if(phase==Phase.Select)
             {
@@ -188,8 +206,8 @@ namespace WoWProbe
                 return C(QuickVendorAction.None,"等待自动售卖产生真实背包空位变化。");
             }
             if(phase==Phase.Close&&emergencyRepair&&(!f.GearKnown||f.GearRed||f.Durability<10000))return C(QuickVendorAction.Stop,"未确认修理完成，保留修理任务，不启动返程。");
-            if(phase==Phase.Close){if(o.MerchantOpen||o.MerchantClosed==closed)return now-stateAt>5000?C(QuickVendorAction.Stop,"未确认商店关闭。"):C(QuickVendorAction.None,"等待商店关闭。");if(TwoVisits&&++completedVisits<2){if(!Npc(f)||f.TargetToken!=token||f.TargetNameHash!=hash)return C(QuickVendorAction.Stop,"第二次交互前NPC身份变化，重新核验商人。");phase=Phase.Open;stateAt=now;inventoryQuietSince=-1;saleAt=-1;var reopen=C(QuickVendorAction.Key,"再次打开同一NPC窗口，等待3秒后关闭再原路返回。");reopen.Key=70;return reopen;}nav=ReturnTravel(f);phase=Phase.Return;stateAt=now;return C(QuickVendorAction.None,"沿已走去程逆序返回巡航中断位置。");}
-            return phase==Phase.Done?C(QuickVendorAction.Complete,repair?"装备已修复并返回，继续巡航。":"自动售卖往返完成，继续巡航。"):C(QuickVendorAction.None,"等待商人行程。");
+            if(phase==Phase.Close){if(o.MerchantOpen||o.MerchantClosed==closed)return now-stateAt>5000?C(QuickVendorAction.Stop,"未确认商店关闭。"):C(QuickVendorAction.None,"等待商店关闭。");if(TwoVisits&&++completedVisits<2){if(!Npc(f)||f.TargetToken!=token||f.TargetNameHash!=hash)return C(QuickVendorAction.Stop,"第二次交互前NPC身份变化，重新核验商人。");phase=Phase.Open;stateAt=now;inventoryQuietSince=-1;saleAt=-1;var reopen=C(QuickVendorAction.Key,"再次打开同一NPC窗口，等待3秒后关闭再原路返回。");reopen.Key=70;return reopen;}nav=ReturnTravel(f);phase=Phase.Return;stateAt=now;return C(QuickVendorAction.None,"沿商人录制路线逐点倒序返回起点。");}
+            return phase==Phase.Done?C(QuickVendorAction.Complete,repair?"装备已修复，已到录制起点，继续巡航。":"自动售卖往返完成，已到录制起点，继续巡航。"):C(QuickVendorAction.None,"等待商人行程。");
         }
     }
 }

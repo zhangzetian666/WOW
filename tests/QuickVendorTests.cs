@@ -103,6 +103,19 @@ class QuickVendorTests
             var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
             recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
         });
+        Test("return preserves every outstanding point across combat and restart for both services",()=>{
+            foreach(bool repair in new[]{false,true}){
+                var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;
+                var cp=new QuickVendorEngine(p,o,repair).Checkpoint;cp.Returning=true;cp.Path=QuickServicePaths.Empty(p);
+                foreach(double x in new[]{.5,.501,.502,.503})cp.Path.Points.Add(new Waypoint{X=x,Y=.5,Tolerance=.0004});
+                cp.Next=1;var e=new QuickVendorEngine(cp,o);
+                Check(e.ScanDue(o.Farm,0));o.Farm.InCombat=true;
+                Check(Step(e,o,100).Action==QuickVendorAction.None);
+                o.Farm.InCombat=false;o.Farm.X=.504;e.ResumeAfterCombat(o,200);
+                var saved=e.Checkpoint;Check(saved.Returning&&saved.Next==1&&saved.Path.Points.Count==4&&saved.Path.Points[1].X==.501);
+                Check(new QuickVendorEngine(saved,o).Checkpoint.Next==1);
+            }
+        });
         Test("automatic sale and positive low durability scan, yield combat and resume outbound",()=>{
             foreach(bool repair in new[]{false,true}){
                 var p=Plan();p.Vendor.X=p.Vendor.Points[1].X=.55;p.Repair=p.Vendor.Clone();

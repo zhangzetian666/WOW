@@ -64,9 +64,12 @@ namespace WoWProbe
         static int NearbyServicePoint(QuickRoutePlan p,QuickVendorSettings s,FarmObservation o,out double distance)
         {distance=Double.PositiveInfinity;int index=-1;for(int i=0;i<s.Points.Count;i++){var w=s.Points[i];double d=NavigationMath.Distance(o.X-w.X,o.Y-w.Y,p.Calibration.AxisScale);if(d<distance){distance=d;index=i;}}return index;}
         public static RouteDocument StartReturn(QuickRoutePlan p,FarmObservation start)
+        {QuickVendorSettings selected;return StartReturn(p,start,out selected);}
+        public static RouteDocument StartReturn(QuickRoutePlan p,FarmObservation start,out QuickVendorSettings selected)
         {
+            selected=null;
             if(!p.MapMatches(start)||start.PlayerDead||start.PlayerGhost)return null;
-            QuickVendorSettings selected=null;double best=Double.PositiveInfinity;int selectedIndex=-1;
+            double best=Double.PositiveInfinity;int selectedIndex=-1;
             foreach(var s in new[]{p.Vendor,p.Repair})
             {
                 if(s==null||!s.RouteComplete||s.Points==null||s.Points.Count<2)continue;
@@ -76,7 +79,7 @@ namespace WoWProbe
             if(selected==null)return null;
             selected.RequireRoute();
             var outbound=Empty(p);for(int i=0;i<=selectedIndex;i++)Add(outbound,selected.Points[i]);
-            return StraightSegments(p,Return(p,outbound,start));
+            return Return(p,outbound,start);
         }
         static void Add(RouteDocument r,Waypoint p){if(r.Points.Count==0||NavigationMath.Distance(r.Points[r.Points.Count-1].X-p.X,r.Points[r.Points.Count-1].Y-p.Y,1)>1e-8)r.Points.Add(p.Clone());}
         public static RouteDocument Empty(QuickRoutePlan p){return new RouteDocument{RouteId="recorded-service",Name="录制NPC往返",RouteType="vendor_return",MapId=p.Route.MapId,MapMode=p.Route.MapMode,Zone=p.Route.Zone};}

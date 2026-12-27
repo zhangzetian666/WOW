@@ -125,6 +125,13 @@ namespace WoWProbe
             if(savedTrip!=null){savedTrip.Plan.MaintainTrueshot=plan.MaintainTrueshot;savedTrip.Plan.TrueshotKey=plan.TrueshotKey;savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.OnlineHoursMin=plan.OnlineHoursMin;savedTrip.Plan.OnlineHoursMax=plan.OnlineHoursMax;savedTrip.Plan.OfflineHoursMin=plan.OfflineHoursMin;savedTrip.Plan.OfflineHoursMax=plan.OfflineHoursMax;savedTrip.Plan.ClockExitEnabled=plan.ClockExitEnabled;savedTrip.Plan.ClockExitFrom=plan.ClockExitFrom;savedTrip.Plan.ClockExitTo=plan.ClockExitTo;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
             bool skipUnavailableSkin=skinning&&(plan.SkinWithInteract?(!anchor.InteractBindingKnown||!anchor.InteractBindingCorrect):(!anchor.SkinBindingKnown||!anchor.SkinBindingCorrect));
             if(skipUnavailableSkin)skinning=false;
+            if(savedTrip==null&&!vendorFirst&&!repairFirst&&!anchor.BagFull&&!QuickVendorCheckpoint.NeedsRepair(anchor)){
+                QuickVendorSettings service;
+                var back=QuickServicePaths.StartReturn(plan,anchor,out service);
+                if(back!=null&&back.Points.Count>1&&service.Enabled)
+                    savedTrip=new QuickVendorCheckpoint{Plan=plan.Clone(),Repair=service==plan.Repair,Returning=true,
+                        Path=back,Next=1,Outbound=QuickRouteVariants.Service(plan,service)};
+            }
             var routeFollower=new QuickRouteFollower(plan,anchor);
             var engine = new QuickCombat(anchor, interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),false,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);
             engine.BeginPatrol();
@@ -286,7 +293,7 @@ namespace WoWProbe
                                 write("低耐久优先：已保存前往修理NPC的新断点。");
                             }
                             if(vendorTrip.AvoidCombat&&!recoverForRepair){vendorDefending=false;if(!wasAvoiding||autoAttackToken!=0){input=guard();if(plan.NoChatCombat)Pulse(backend,QuickCombatHotkeys.Key(plan.StopAttackKey),QuickTimings.Press());else ChatChecked(backend,"/stopattack",null);autoAttackToken=0;write("装备耐久为0：停止缠斗，沿售卖路线持续前往NPC修理。");}}
-                            bool transit=vendorTrip.PatrolOutbound;
+                            bool transit=vendorTrip.PatrolTravel;
                             bool restForTrip=observed.Health<plan.RestBelowPercent||engine.HunterRecoveryPending;
                             bool roadside=transit&&!observed.InCombat&&!vendorDefending&&!plan.Forbidden(observed)&&QuickCombat.CanAcquire(observed,plan.AttackHostile);
                             if(!vendorDefending&&(recoverForRepair||!vendorTrip.AvoidCombat&&(observed.InCombat||roadside||transit&&restForTrip))){
@@ -303,7 +310,7 @@ namespace WoWProbe
                                 var vc=vendorTrip.Step(ReadOperations(),clock.ElapsedMilliseconds);
                                 savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);
                                 if(vc.Action==QuickVendorAction.Stop)throw new InvalidOperationException(vc.Reason);
-                                if(vc.Action==QuickVendorAction.Complete){suppressFullBagSale=observed.BagFull;vendorTrip=null;routeFollower.Resume();routeFollower.BeginNearbySearch(observed,clock.ElapsedMilliseconds);engine=new QuickCombat(observed,interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),suppressFullBagSale,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);engine.BeginPatrol();write(vc.Reason);autoAttackToken=0;continue;}
+                                if(vc.Action==QuickVendorAction.Complete){suppressFullBagSale=observed.BagFull;vendorTrip=null;routeFollower.FinishService(observed,clock.ElapsedMilliseconds);engine=new QuickCombat(observed,interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),suppressFullBagSale,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);engine.BeginPatrol();write(vc.Reason);autoAttackToken=0;continue;}
                                 if(vc.Action==QuickVendorAction.None){Pause(60);continue;}
                                 write(vc.Reason);var activeVendor=vendorTrip;
                                 input=new GrindInputGuard(backend,()=>{var f=read();if(!activeVendor.Matches(vc,ReadOperations(),vc.Action==QuickVendorAction.Select))throw new InvalidOperationException("商人操作状态变化。");return f;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);
