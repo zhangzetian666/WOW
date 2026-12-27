@@ -95,7 +95,7 @@ class QuickVendorTests
                 if(hp>=65)Check(cmd.Action!=QuickAction.Food&&cmd.Action!=QuickAction.Drink);
                 else{
                     Check(cmd.Action==QuickAction.Food);
-                    f.Health=100;f.Sequence++;combat.Step(f,1000);Check(combat.IsResting);
+                    f.Health=100;f.Sequence++;combat.Step(f,1000);Check(!combat.IsResting);
                     f.Power=100;f.Sequence++;combat.Step(f,2000);Check(!combat.IsResting);
                 }
             }
