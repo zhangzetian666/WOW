@@ -228,6 +228,33 @@ class QuickCombatTests
             o.FacingError=true;Check(Step(e,o,4200).Key==39);
             o.CastSuccess++;Check(Step(e,o,5100).Action!=QuickAction.CounterTurn);
         });
+        Test("pet attacked while player idle scans past unrelated targets and assists without health loss",()=>{
+            var o=Observation();o.PetUnderAttack=true;o.InCombat=false;o.Health=100;
+            var e=Hunter(o,null,true);Check(Step(e,o,0).Action==QuickAction.Scan);
+            o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetCombatKnown=o.TargetInCombat=true;
+            o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=2;
+            bool acted=false;
+            for(int t=500;t<3000;t+=100){var c=Step(e,o,t);if(c.HunterPetMelee&&QuickCombat.Matches(c,o)){acted=true;break;}}
+            Check(acted);
+        });
+        Test("hunter corrects false slot two reach on too close or repeated failed melee",()=>{
+            foreach(bool feedback in new[]{true,false}){
+                var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=2;
+                o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
+                o.TargetPositionKnown=false;o.CastEventsKnown=true;o.TooClose=feedback;
+                var e=Hunter(o,null,true);bool faced=false,moved=false;string keys="";
+                for(int t=0;t<8500;t+=100){
+                    var c=Step(e,o,t);
+                    if(c.CorrectReach&&c.Action==QuickAction.Face){Check(QuickCombat.Matches(c,o));faced=true;}
+                    if(c.CorrectReach&&c.Action==QuickAction.CounterStep){
+                        Check(faced&&QuickCombat.Matches(c,o));o.TargetIsPlayer=true;Check(!QuickCombat.Matches(c,o));o.TargetIsPlayer=false;
+                        moved=true;o.TooClose=false;
+                    }
+                    if(c.HunterSkill){e.HunterInputCompleted(c);if(!moved)o.CastFailed++;else keys+=(char)c.Key;}
+                }
+                Check(moved&&(keys.Contains("12")||keys.Contains("21")));
+            }
+        });
         Test("hunter assists pet across dead zone then stops and attacks in melee",()=>{
             var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=0;
             o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;

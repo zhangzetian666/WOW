@@ -785,6 +785,14 @@ function P.BuildCombatPacket(core)
     if type(IsStealthed)=="function" then local ok,value=pcall(IsStealthed);if ok and type(value)=="boolean" then put(118,value and 3 or 1) end end
     local auraOK,auraFlags=pcall(P.ReadTrueshot)
     if auraOK then put(118,(p[119] or 0)+auraFlags) end
+    local petOK,attacked=pcall(function()
+        return UnitAffectingCombat("pet") and UnitIsUnit("pettargettarget","pet")
+            and not UnitIsPlayer("pettarget") and UnitCanAttack("player","pettarget")
+    end)
+    if petOK and attacked==true then put(118,(p[119] or 0)+32) end
+    if exists and rangeClock and P.closeToken and P.closeToken==P.trackedTargetToken and rangeNow<P.closeUntil then
+        put(118,(p[119] or 0)+16)
+    end
     -- Query the current character each frame; another character's saved bindings are not evidence.
     if type(GetBindingKey)=="function" then
         local ok,first,second=pcall(GetBindingKey,"INTERACTTARGET")
@@ -1218,6 +1226,10 @@ function P.OnEvent(_, event, ...)
             local now,known=rawTime();local ok,guid=call("UnitGUID",UnitGUID,"target")
             if known and ok and guid then P.facingToken=P.HashUTF8(guid);P.facingUntil=now+0.65 end
         end
+        if type(message)=="string" and (message==SPELL_FAILED_TOO_CLOSE or message==ERR_TOO_CLOSE or message:find("目标过于接近",1,true) or message:find("目标太近",1,true) or message:find("目标过近",1,true)) then
+            local now,known=rawTime();local ok,guid=call("UnitGUID",UnitGUID,"target")
+            if known and ok and guid then P.closeToken=P.HashUTF8(guid);P.closeUntil=now+2 end
+        end
         if tooFar then
             local now,clockKnown=rawTime();local ok,guid=call("UnitGUID",UnitGUID,"target");local token=ok and P.HashUTF8(guid)
             if clockKnown and token then P.rangeErrorToken=token;P.rangeErrorUntil=now+2 end
@@ -1226,7 +1238,7 @@ function P.OnEvent(_, event, ...)
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then P.ScalePanel()
     elseif event == "PLAYER_ENTERING_WORLD" then
         P.merchantOpen, P.lootOpen, P.bagFullUntil = false, false, nil
-        P.facingToken=nil
+        P.closeToken=nil;P.facingToken=nil
         P.rangeErrorUntil,P.rangeErrorToken,P.petDeadUntil=nil,nil,nil
         P.merchantKnown, P.lootKnown = false, false
         P.ScalePanel()

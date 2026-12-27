@@ -480,6 +480,23 @@ test("facing errors belong only to the current target",function()
     env.UnitGUID=function()return "Creature-other"end
     eq(has(wp.BuildCombatPacket(wp.BuildPacket())[126],64),false)
 end)
+test("pet under attack independent of selected target excludes player",function()
+    local env=combatEnvironment();local wp=load(env)
+    env.UnitAffectingCombat=function(u)return u=="pet" end
+    env.UnitIsUnit=function(a,b)return a=="pettargettarget" and b=="pet" end
+    env.UnitCanAttack=function() return true end;env.UnitIsPlayer=function()return false end
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],32),true)
+    env.UnitIsPlayer=function() return true end
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],32),false)
+end)
+test("too close is distinct and expires on target change or timeout",function()
+    local env=combatEnvironment();local wp=load(env)
+    wp.OnEvent(nil,"UI_ERROR_MESSAGE",7,"目标过于接近。")
+    local p=wp.BuildCombatPacket(wp.BuildPacket());eq(has(p[119],16),true);eq(has(p[126],4),false)
+    env.UnitGUID=function()return "Creature-other"end;eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],16),false)
+    env.UnitGUID=function()return "Creature-0-1-2-3-456-000001"end;env.timeNow=env.timeNow+2.1
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],16),false)
+end)
 test("WC3 v3 captures actual too far UI feedback only for the current target and expires it",function()
     local env=combatEnvironment();env.SPELL_FAILED_OUT_OF_RANGE="Out of range."
     local wp=load(env);wp.OnEvent(nil,"UI_ERROR_MESSAGE",7,env.SPELL_FAILED_OUT_OF_RANGE)
