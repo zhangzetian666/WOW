@@ -103,6 +103,21 @@ class QuickVendorTests
             var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
             recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
         });
+        Test("return blends dense straight points but preserves corner and waits for actual movement",()=>{
+            foreach(double x in new[]{.50205,.5021,.5022}){
+            var p=Plan();var o=O();var cp=new QuickVendorEngine(p,o).Checkpoint;
+            cp.Returning=true;cp.Path=QuickServicePaths.Empty(p);cp.Next=0;
+            for(int i=1;i<=6;i++)cp.Path.Points.Add(new Waypoint{X=.5+i*.0005,Y=.55,Tolerance=.0004});
+            cp.Path.Points.Add(new Waypoint{X=.503,Y=.555,Tolerance=.0004});
+            o.Farm.Y=.55;o.Farm.Facing=3*Math.PI/2;o.Farm.BagFull=false;
+            var e=new QuickVendorEngine(cp,o);var go=Step(e,o,0);
+            if(go.Key!=QuickMovement.Forward||go.Hold<250||go.Hold>300||e.Checkpoint.Next!=0)throw new Exception(go.Reason+" hold="+go.Hold);
+            Step(e,o,300);Check(e.Checkpoint.Next==0);
+            o.Farm.X=x;Step(e,o,600);Check(e.Checkpoint.Next==4);
+            o.Farm.X=.503;Step(e,o,900);Step(e,o,1000);
+            Check(e.Checkpoint.Next==6);var turn=Step(e,o,1100);Check(turn.Key==37||turn.Key==39);
+            }
+        });
         Test("restored return joins current corridor only after combat for both services",()=>{
             foreach(bool repair in new[]{true,false}){
                 var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;

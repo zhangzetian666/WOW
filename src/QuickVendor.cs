@@ -97,7 +97,7 @@ namespace WoWProbe
             if(!cp.Returning&&QuickVendorCheckpoint.NeedsRepair(start.Farm)){
                 ReplanOutbound(start.Farm);emergencyRepair=true;PrioritizeBrokenGear(start.Farm);return;
             }
-            if(cp.Path!=null){cp.Path.Validate();if(cp.Next<0||cp.Next>cp.Path.Points.Count)throw new InvalidOperationException("NPC断点路点编号无效。");nav=new Navigator(cp.Path,plan.Calibration,false,false,cp.Next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000};phase=cp.Returning?Phase.Return:Phase.Outbound;}
+            if(cp.Path!=null){cp.Path.Validate();if(cp.Next<0||cp.Next>cp.Path.Points.Count)throw new InvalidOperationException("NPC断点路点编号无效。");nav=new Navigator(cp.Path,plan.Calibration,false,false,cp.Next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000};nav.SmoothReturn=cp.Returning;phase=cp.Returning?Phase.Return:Phase.Outbound;}
             else {nav=null;phase=Phase.Select;}
             if(automaticSale&&!repair&&!cp.Returning)ReplanOutbound(start.Farm,false);
             PrioritizeBrokenGear(start.Farm);
@@ -106,7 +106,7 @@ namespace WoWProbe
         {if(c.Action==QuickVendorAction.Stealth){if(phase==Phase.Outbound)stealthRequested=true;else stealthExitRequested=true;}}
         Navigator ReturnNavigator(RouteDocument path,int next)
         {
-            return new Navigator(path,plan.Calibration,false,false,next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000};
+            return new Navigator(path,plan.Calibration,false,false,next,NavigationPurpose.VendorReturn,emergencyRepair?long.MaxValue:120000){ForwardPulseLimit=3000,SmoothReturn=true};
         }
         Navigator ReturnTravel(FarmObservation f)
         {

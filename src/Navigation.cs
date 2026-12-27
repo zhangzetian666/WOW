@@ -53,6 +53,27 @@ namespace WoWProbe
     public sealed class Navigator
     {
         public int ForwardPulseLimit=200;
+        public bool SmoothReturn;
+        private int previewEnd=-1;
+        private double previewX,previewY;
+        // Only combine ordered intermediate points on a short, nearly straight segment.
+        private int StraightEnd(double x,double y,int limit,double tolerance)
+        {
+            int end=TargetIndex;
+            for(int i=end+1;i<=limit&&i<=TargetIndex+16;i++){
+                var b=route.Points[i];
+                double dx=(b.X-x)*calibration.AxisScale,dy=b.Y-y,len=dx*dx+dy*dy;
+                if(len<1e-12||len>.000025)break;
+                double previous=0;
+                for(int j=TargetIndex;j<i;j++){
+                    var w=route.Points[j];double a=(w.X-x)*calibration.AxisScale,c=w.Y-y,t=(a*dx+c*dy)/len;
+                    if(w.WaitMilliseconds!=0||t<previous||t>1||Math.Abs(a*dy-c*dx)>Math.Min(tolerance,w.Tolerance)*Math.Sqrt(len))return end;
+                    previous=t;
+                }
+                end=i;
+            }
+            return end;
+        }
         private readonly RouteDocument route;
         private readonly NavigationCalibration calibration;
         private readonly bool loop;
@@ -104,6 +125,19 @@ namespace WoWProbe
             if (hasForwardAnchor && NavigationMath.Distance(sample.X - anchorX, sample.Y - anchorY, calibration.AxisScale) >= 0.0001)
                 ResetForwardWindow();
 
+            bool smooth=SmoothReturn&&!retreating&&purpose==NavigationPurpose.VendorReturn;
+            if(smooth&&previewEnd>TargetIndex){
+                // Commit progress only on new position feedback, never on a key press.
+                double dx=(sample.X-previewX)*calibration.AxisScale,dy=sample.Y-previewY,len=dx*dx+dy*dy;
+                double previous=0;
+                while(TargetIndex<previewEnd&&len>1e-12&&len<.000064){
+                    var w=route.Points[TargetIndex];
+                    double a=(w.X-previewX)*calibration.AxisScale,b=w.Y-previewY,t=(a*dx+b*dy)/len;
+                    if(t<previous||t>1||Math.Abs(a*dy-b*dx)>w.Tolerance*Math.Sqrt(len))break;
+                    previous=t;lastReached=TargetIndex++;arrivalCount=0;targetStarted=nowMs;
+                }
+            }
+            if(!smooth||TargetIndex>=previewEnd)previewEnd=-1;
             Waypoint target = route.Points[retreating ? lastReached : TargetIndex];
             double distance = NavigationMath.Distance(target.X - sample.X, target.Y - sample.Y, calibration.AxisScale);
             if (distance <= target.Tolerance)
@@ -136,6 +170,7 @@ namespace WoWProbe
                 targetStarted = nowMs; arrivalCount = 0; Status = "Navigating";
                 return Command(NavigationAction.None, 0, "Waypoint verified; awaiting a new frame for the next target.");
             }
+            previewEnd=-1;
             arrivalCount = 0;
             if (forwardMs >= 2000)
             {
@@ -154,15 +189,22 @@ namespace WoWProbe
                 // Retreat is planned through the same calibrated steering; it cannot skip the blocked target.
             }
             if (!retreating) Status = "Navigating";
+            int aim=TargetIndex;
+            if(smooth&&!retreating){
+                aim=StraightEnd(sample.X,sample.Y,route.Points.Count-1,.00012);
+                target=route.Points[aim];
+                distance=NavigationMath.Distance(target.X-sample.X,target.Y-sample.Y,calibration.AxisScale);
+            }
             double bearing = Math.Atan2((target.X - sample.X) * calibration.AxisScale, -(target.Y - sample.Y));
             double facing = NavigationMath.Normalize(NavigationMath.Normalize(calibration.FacingSign * sample.Facing) + NavigationMath.Normalize(calibration.FacingOffset));
             double delta = NavigationMath.Normalize(bearing - facing);
-            if (Math.Abs(delta) > 0.12)
+            if (Math.Abs(delta) > (smooth&&!retreating ? .19 : .12))
                 return Command(delta > 0 ? NavigationAction.TurnRight : NavigationAction.TurnLeft,
-                    NavigationMath.Pulse(Math.Abs(delta) / calibration.TurnRadiansPerSecond * 1000, 60, 250),
+                    smooth&&!retreating ? NavigationMath.Pulse(Math.Abs(delta)/calibration.TurnRadiansPerSecond*750,40,220) : NavigationMath.Pulse(Math.Abs(delta) / calibration.TurnRadiansPerSecond * 1000, 60, 250),
                     retreating ? "Turning toward the previous verified waypoint." : "Correcting calibrated heading.");
             int hold = NavigationMath.Pulse((distance - target.Tolerance * 0.5) / calibration.ForwardUnitsPerSecond * 1000, 60, Math.Max(60,Math.Min(3000,ForwardPulseLimit)));
             if (!hasForwardAnchor) { hasForwardAnchor = true; anchorX = sample.X; anchorY = sample.Y; }
+            if(smooth&&!retreating){previewX=sample.X;previewY=sample.Y;previewEnd=aim;hold=Math.Min(hold,700);}
             pendingForwardMs = hold; pendingIssued = nowMs;
             return Command(NavigationAction.Forward, hold, retreating ? "Returning to the previous verified waypoint." : "Approaching waypoint with a bounded forward pulse.");
         }
