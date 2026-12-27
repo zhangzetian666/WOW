@@ -307,10 +307,10 @@ namespace WoWProbe
                                 if(!hunterState.Pet.InputLocked&&vendorTrip.ScanDue(observed,clock.ElapsedMilliseconds)){
                                     input=guard();Pulse(backend,9,QuickTimings.Press());Pause(120);continue;
                                 }
-                                var vc=vendorTrip.Step(ReadOperations(),clock.ElapsedMilliseconds);
+                                var serviceFrame=ReadOperations();var vc=vendorTrip.Step(serviceFrame,clock.ElapsedMilliseconds,routeFollower.Plan);
                                 savedTrip=vendorTrip.Checkpoint;QuickVendorCheckpoint.Save(vendorCheckpointPath,savedTrip);
                                 if(vc.Action==QuickVendorAction.Stop)throw new InvalidOperationException(vc.Reason);
-                                if(vc.Action==QuickVendorAction.Complete){suppressFullBagSale=observed.BagFull;vendorTrip=null;routeFollower.FinishService(observed,clock.ElapsedMilliseconds);engine=new QuickCombat(observed,interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),suppressFullBagSale,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);engine.BeginPatrol();write(vc.Reason);autoAttackToken=0;continue;}
+                                if(vc.Action==QuickVendorAction.Complete){observed=serviceFrame.Farm;suppressFullBagSale=observed.BagFull;vendorTrip=null;routeFollower.FinishService(observed,clock.ElapsedMilliseconds);engine=new QuickCombat(observed,interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),suppressFullBagSale,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);engine.BeginPatrol();write(vc.Reason+" 接入巡航点第"+routeFollower.TargetIndex+"点。");autoAttackToken=0;continue;}
                                 if(vc.Action==QuickVendorAction.None){Pause(60);continue;}
                                 write(vc.Reason);var activeVendor=vendorTrip;
                                 input=new GrindInputGuard(backend,()=>{var f=read();if(!activeVendor.Matches(vc,ReadOperations(),vc.Action==QuickVendorAction.Select))throw new InvalidOperationException("商人操作状态变化。");return f;},()=>clock.ElapsedMilliseconds,ms=>Thread.Sleep(ms),safety,anchor.MapId,anchor.MapMode,anchor.Zone);

@@ -103,6 +103,21 @@ class QuickVendorTests
             var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
             recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
         });
+        Test("restored return joins current corridor only after combat for both services",()=>{
+            foreach(bool repair in new[]{true,false}){
+                var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;
+                var cp=new QuickVendorEngine(p,o,repair).Checkpoint;cp.Returning=true;cp.Path=QuickServicePaths.Empty(p);
+                foreach(double x in new[]{.5,.501,.502})cp.Path.Points.Add(new Waypoint{X=x,Y=.5,Tolerance=.0004});
+                cp.Next=1;var e=new QuickVendorEngine(cp,o);
+                var current=Plan();foreach(var w in current.Route.Points)w.Y=.6;
+                o.Sequence=o.Farm.Sequence=1;
+                Check(e.Step(o,0,current).Action!=QuickVendorAction.Complete&&e.Checkpoint.Returning);
+                o.Farm.Y=.6;o.Farm.X=.519;o.Farm.InCombat=true;o.Sequence=o.Farm.Sequence=2;
+                Check(e.Step(o,100,current).Action==QuickVendorAction.None&&e.Checkpoint.Returning);
+                o.Farm.InCombat=false;o.Sequence=o.Farm.Sequence=3;
+                Check(e.Step(o,200,current).Action==QuickVendorAction.Complete&&e.Checkpoint==null);
+            }
+        });
         Test("return preserves every outstanding point across combat and restart for both services",()=>{
             foreach(bool repair in new[]{false,true}){
                 var p=Plan();p.Repair=p.Vendor.Clone();var o=O();o.Farm.BagFull=false;

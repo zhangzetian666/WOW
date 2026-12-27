@@ -134,7 +134,7 @@ namespace WoWProbe
             if(c.Action==QuickVendorAction.Goods)return f.GossipGoodsVisible&&f.GossipGoodsRegion==c.Region;
             return true;
         }
-        public QuickVendorCommand Step(OperationObservation o,long now)
+        public QuickVendorCommand Step(OperationObservation o,long now,QuickRoutePlan activePatrol=null)
         {
             if(started<0){started=stateAt=now;}
             if(now<started)return C(QuickVendorAction.Stop,"NPC行程时钟异常。");
@@ -146,6 +146,13 @@ namespace WoWProbe
             if(o.Farm.InCombat&&!AvoidCombat)return C(QuickVendorAction.None,"先处理攻击者，暂缓售卖行程。");
             if(sequence==o.Sequence)return C(QuickVendorAction.None,"等待商人状态更新。");sequence=o.Sequence;
             var f=o.Farm;
+            // A restored trip can carry a different patrol from the one selected now.
+            var patrol=activePatrol??plan;
+            if(phase==Phase.Return&&!f.InCombat&&o.MerchantKnown&&!o.MerchantOpen&&
+                patrol.MapMatches(f)&&patrol.Contains(f.X,f.Y)){
+                nav=null;detourPhase=0;phase=Phase.Done;
+                return C(QuickVendorAction.Complete,"NPC返程已进入当前巡航范围，结束返程并接入最近巡航点。");
+            }
             if(plan.UseRogueVanish&&!plan.RangedCombat&&f.PowerType==3&&AvoidCombat&&!stealthExitRequested&&now>=nextStealth)
             {
                 if(phase==Phase.Outbound&&(f.StealthKnown?!f.Stealthed:!stealthRequested)&&!f.InCombat)
