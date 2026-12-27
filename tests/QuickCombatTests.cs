@@ -237,23 +237,34 @@ class QuickCombatTests
             for(int t=500;t<3000;t+=100){var c=Step(e,o,t);if(c.HunterPetMelee&&QuickCombat.Matches(c,o)){acted=true;break;}}
             Check(acted);
         });
-        Test("hunter corrects false slot two reach on too close or repeated failed melee",()=>{
-            foreach(bool feedback in new[]{true,false}){
+        Test("hunter holds melee range despite shot errors and failed casts",()=>{
+            foreach(bool pet in new[]{true,false}){
                 var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=2;
-                o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=true;
-                o.TargetPositionKnown=false;o.CastEventsKnown=true;o.TooClose=feedback;
-                var e=Hunter(o,null,true);bool faced=false,moved=false;string keys="";
+                o.InCombat=o.TargetCombatKnown=o.TargetInCombat=o.TargetPetVictimKnown=o.TargetTargetsPet=o.TargetVictimKnown=pet;
+                o.TargetPositionKnown=false;o.CastEventsKnown=true;o.TooClose=true;
+                var e=Hunter(o,null,true);string keys="";
                 for(int t=0;t<8500;t+=100){
                     var c=Step(e,o,t);
-                    if(c.CorrectReach&&c.Action==QuickAction.Face){Check(QuickCombat.Matches(c,o));faced=true;}
-                    if(c.CorrectReach&&c.Action==QuickAction.CounterStep){
-                        Check(faced&&QuickCombat.Matches(c,o));o.TargetIsPlayer=true;Check(!QuickCombat.Matches(c,o));o.TargetIsPlayer=false;
-                        moved=true;o.TooClose=false;
-                    }
-                    if(c.HunterSkill){e.HunterInputCompleted(c);if(!moved)o.CastFailed++;else keys+=(char)c.Key;}
+                    Check(c.Action!=QuickAction.Face&&c.Action!=QuickAction.CounterStep);
+                    if(c.HunterSkill){Check(QuickCombat.Matches(c,o));keys+=(char)c.Key;e.HunterInputCompleted(c);o.CastFailed++;}
+                    if(t>500)o.TooClose=false;
                 }
-                Check(moved&&(keys.Contains("12")||keys.Contains("21")));
+                Check(keys.Contains("1")&&keys.Contains("2")&&!keys.Contains("3"));
             }
+        });
+        Test("too close before aggro approaches until slot two reaches then cancels pending step",()=>{
+            var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=0;
+            o.TooClose=true;o.TargetX=o.X;o.TargetY=o.Y-.002;o.Facing=0;
+            var e=Hunter(o,null,true);Step(e,o,0);var move=Step(e,o,100);
+            Check(move.Action==QuickAction.CounterStep&&QuickCombat.Matches(move,o));
+            o.ActionsInRangeMask=2;o.TooClose=false;
+            Check(!QuickCombat.Matches(move,o));Check(Step(e,o,200).Action==QuickAction.RangedStop);
+            string keys="";
+            for(int t=300;t<5000;t+=100){
+                var c=Step(e,o,t);Check(c.Action!=QuickAction.Face&&c.Action!=QuickAction.CounterStep);
+                if(c.HunterSkill){keys+=(char)c.Key;e.HunterInputCompleted(c);}
+            }
+            Check(keys.StartsWith("12")&&!keys.Contains("3"));
         });
         Test("hunter assists pet across dead zone then stops and attacks in melee",()=>{
             var o=Observation();o.MeleeActionsMask=1;o.RangedActionsMask=12;o.ActionRangeKnownMask=126;o.ActionsInRangeMask=0;
