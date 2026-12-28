@@ -219,7 +219,7 @@ namespace WoWProbe
         public bool ReturningFromService {get{return serviceReturn!=null;}}
         double returnX,returnY,progressX,progressY,defenseRadius;long last=-1,progressAt=-1,targetAt=-1;int sequence=-1;bool suspended;
         int escapePhase,escapeAttempts;double escapeFacing;long escapeDeadline;
-        public QuickRouteFollower(QuickRoutePlan plan,FarmObservation start)
+        public QuickRouteFollower(QuickRoutePlan plan,FarmObservation start,bool directPatrol=false)
         {
             plan.Validate(true);Plan=plan.Clone();RouteRevision=1;
             double longest=0;
@@ -232,7 +232,7 @@ namespace WoWProbe
             nearbyX=start.X;nearbyY=start.Y;SearchingNearby=true;
             if(start.PlayerDead||start.PlayerGhost){returnX=Plan.Route.Points[0].X;returnY=Plan.Route.Points[0].Y;SetTarget(1);Returning=true;return;}
             if(!NavigationMath.InRange(start.X,0,1)||!NavigationMath.InRange(start.Y,0,1))throw new InvalidOperationException("当前角色位置不可读。");
-            serviceReturn=QuickServicePaths.StartReturn(Plan,start);
+            serviceReturn=directPatrol?null:QuickServicePaths.StartReturn(Plan,start);
             if(serviceReturn!=null){serviceReturnIndex=1;returnX=serviceReturn.Points[1].X;returnY=serviceReturn.Points[1].Y;TargetIndex=1;Returning=Joining=true;SearchingNearby=false;return;}
             if(!Plan.Contains(start.X,start.Y))
             {

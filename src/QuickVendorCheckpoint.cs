@@ -30,6 +30,21 @@ namespace WoWProbe
         {return f!=null&&f.GearKnown&&f.Durability>=0&&f.Durability<=RepairThreshold;}
         public static bool GearOperational(FarmObservation f)
         {return f!=null&&f.GearKnown&&!f.GearRed&&f.Durability>RepairThreshold&&f.Durability<=10000;}
+        public static string LocalPath {get{return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-npc-progress.json");}}
+        public static void ResetStage(string path)
+        {
+            Save(path,null);
+            File.WriteAllText(path+".patrol","1");
+        }
+        public bool MatchesService(QuickRoutePlan current)
+        {
+            if(Plan==null||Plan.Route.MapId!=current.Route.MapId||Plan.Route.MapMode!=current.Route.MapMode)return false;
+            var a=Repair?Plan.Repair:Plan.Vendor;var b=Repair?current.Repair:current.Vendor;
+            if(a==null||b==null||a.Points.Count!=b.Points.Count)return false;
+            for(int i=0;i<a.Points.Count;i++)
+                if(Math.Abs(a.Points[i].X-b.Points[i].X)>1e-8||Math.Abs(a.Points[i].Y-b.Points[i].Y)>1e-8)return false;
+            return true;
+        }
         public static QuickVendorCheckpoint Load(string path)
         {if(!File.Exists(path))return null;return new JavaScriptSerializer().Deserialize<QuickVendorCheckpoint>(File.ReadAllText(path));}
         public static void Save(string path,QuickVendorCheckpoint value)

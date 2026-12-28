@@ -30,6 +30,20 @@ class QuickServiceRouteTests
             Check(!f.ReturningFromService&&f.SearchingNearby&&f.MayAcquire(arrived));
             f.TickNearbySearch(arrived,4000,true);Check(!f.ReturningFromService);
         });
+        Test("reset at merchant bypasses inferred return and preserves recorded settings",()=>{
+            var p=Plan();p.Vendor=Service();p.Repair=p.Vendor.Clone();var o=O(.52,.52);
+            var cp=new QuickVendorCheckpoint{Plan=p.Clone(),Returning=true};
+            var path=System.IO.Path.GetTempFileName();
+            try{
+                QuickVendorCheckpoint.Save(path,cp);Check(QuickVendorCheckpoint.Load(path).MatchesService(p));
+                QuickVendorCheckpoint.ResetStage(path);
+                Check(QuickVendorCheckpoint.Load(path)==null&&System.IO.File.Exists(path+".patrol"));
+                var direct=new QuickRouteFollower(p,o,true);
+                Check(!direct.ReturningFromService&&direct.SearchingNearby&&new QuickRouteFollower(p,o).ReturningFromService);
+                p.Vendor.Points[1].X+=.0002;Check(!cp.MatchesService(p));
+                cp.Repair=true;Check(cp.MatchesService(p));p.Repair.Points.RemoveAt(0);Check(!cp.MatchesService(p));
+            }finally{System.IO.File.Delete(path);System.IO.File.Delete(path+".patrol");}
+        });
         Test("starting at merchant reverses every recorded corner before patrol even after combat or rest",()=>{var p=Plan();p.Vendor=Service();var o=O(.52,.52);o.Facing=0;var f=new QuickRouteFollower(p,o);Check(f.ReturningFromService&&!f.SearchingNearby&&!f.MayAcquire(o));f.BeginNearbySearch(o,0);f.TickNearbySearch(o,4000,true);Check(!f.SearchingNearby);o.InCombat=true;f.Interrupt(o);f.Resume();o.InCombat=false;o.X=.5;o.Sequence++;Check(f.Step(o,4100).Action!=QuickAction.Stop&&f.ReturningFromService);o.Y=.5;o.Sequence++;Check(f.Step(o,4200).Action!=QuickAction.Stop&&!f.ReturningFromService);Check(QuickServicePaths.StartReturn(p,O(.59,.5))==null);p.Repair=p.Vendor;p.Vendor=new QuickVendorSettings();Check(QuickServicePaths.StartReturn(p,O(.52,.52))!=null);});
         Test("NPC recording thins straight samples but preserves corner reversal and exact finish",()=>{
             var o=O();var r=new QuickServiceRecording(Plan(),o,0);

@@ -52,7 +52,7 @@ namespace WoWProbe
         void EndRecording()
         {
             if(recording==null)throw new InvalidOperationException("请先开始录制。");timer.Stop();
-            try{var result=recording.Finish(current(),clock.ElapsedMilliseconds,settings());apply(result);save();recording=null;backup=null;SetActive();}
+            try{var result=recording.Finish(current(),clock.ElapsedMilliseconds,settings());apply(result);save();if(desktop&&!ghost)QuickVendorCheckpoint.Save(QuickVendorCheckpoint.LocalPath,null);recording=null;backup=null;SetActive();}
             catch{timer.Start();throw;}
         }
         void CancelRecording(){if(recording==null)return;timer.Stop();apply(backup);recording=null;backup=null;if(!ghost)save();SetActive();}

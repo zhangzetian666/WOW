@@ -114,8 +114,13 @@ namespace WoWProbe
             int intervalMax=plan==null?0:plan.SkillIntervalMaxEffective;
             if(killCounter==null)killCounter=new QuickKillCounter();killCounter.BeginRun();
             if(plan==null)throw new InvalidOperationException("请先手动配置固定打怪巡航路线，再点击开始。");plan.Validate(true);plan=plan.Clone();hunterState.Pet.Configure(plan.RevivePetAfterDeath,plan.RevivePetKey,plan.SummonPetKey,plan.RevivePetWithCommand);
-            string vendorCheckpointPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-npc-progress.json");
+            string vendorCheckpointPath=QuickVendorCheckpoint.LocalPath;
+            bool directPatrol=!vendorFirst&&!repairFirst&&File.Exists(vendorCheckpointPath+".patrol");
             var savedTrip=QuickVendorCheckpoint.Load(vendorCheckpointPath);
+            if(savedTrip!=null&&(directPatrol||!savedTrip.MatchesService(plan))){
+                QuickVendorCheckpoint.Save(vendorCheckpointPath,null);savedTrip=null;
+                report("旧NPC行程已清除，使用当前保存路线。");
+            }
             WindowInfo window = OpenTelemetry();Native.RequireInputIntegrity(window.ProcessId);
             Action<string> nativeReport=report;var backend = new WindowsInputBackend(window, message=>nativeReport(message));
             FarmObservation anchor = Snapshot();
@@ -125,14 +130,14 @@ namespace WoWProbe
             if(savedTrip!=null){savedTrip.Plan.MaintainTrueshot=plan.MaintainTrueshot;savedTrip.Plan.TrueshotKey=plan.TrueshotKey;savedTrip.Plan.HunterMode=plan.HunterMode;savedTrip.Plan.RevivePetAfterDeath=plan.RevivePetAfterDeath;savedTrip.Plan.RevivePetWithCommand=plan.RevivePetWithCommand;savedTrip.Plan.RevivePetKey=plan.RevivePetKey;savedTrip.Plan.SummonPetKey=plan.SummonPetKey;savedTrip.Plan.UseRogueVanish=plan.UseRogueVanish;savedTrip.Plan.NoChatCombat=plan.NoChatCombat;savedTrip.Plan.SkinWithInteract=plan.SkinWithInteract;savedTrip.Plan.StartAttackKey=plan.StartAttackKey;savedTrip.Plan.LastTargetKey=plan.LastTargetKey;savedTrip.Plan.StopAttackKey=plan.StopAttackKey;savedTrip.Plan.RangedCombat=plan.RangedCombat;savedTrip.Plan.SkillRows=plan.SkillRows;savedTrip.Plan.RandomRoutes=plan.RandomRoutes;savedTrip.Plan.RouteVariation=plan.RouteVariation;savedTrip.Plan.RandomRouteSeed=plan.RandomRouteSeed;savedTrip.Plan.TimedBreaks=plan.TimedBreaks;savedTrip.Plan.OnlineHoursMin=plan.OnlineHoursMin;savedTrip.Plan.OnlineHoursMax=plan.OnlineHoursMax;savedTrip.Plan.OfflineHoursMin=plan.OfflineHoursMin;savedTrip.Plan.OfflineHoursMax=plan.OfflineHoursMax;savedTrip.Plan.ClockExitEnabled=plan.ClockExitEnabled;savedTrip.Plan.ClockExitFrom=plan.ClockExitFrom;savedTrip.Plan.ClockExitTo=plan.ClockExitTo;savedTrip.Plan.Validate(true);plan=savedTrip.Plan.Clone();}
             bool skipUnavailableSkin=skinning&&(plan.SkinWithInteract?(!anchor.InteractBindingKnown||!anchor.InteractBindingCorrect):(!anchor.SkinBindingKnown||!anchor.SkinBindingCorrect));
             if(skipUnavailableSkin)skinning=false;
-            if(savedTrip==null&&!vendorFirst&&!repairFirst&&!anchor.BagFull&&!QuickVendorCheckpoint.NeedsRepair(anchor)){
+            if(!directPatrol&&savedTrip==null&&!vendorFirst&&!repairFirst&&!anchor.BagFull&&!QuickVendorCheckpoint.NeedsRepair(anchor)){
                 QuickVendorSettings service;
                 var back=QuickServicePaths.StartReturn(plan,anchor,out service);
                 if(back!=null&&back.Points.Count>1&&service.Enabled)
                     savedTrip=new QuickVendorCheckpoint{Plan=plan.Clone(),Repair=service==plan.Repair,Returning=true,
                         Path=back,Next=1,Outbound=QuickRouteVariants.Service(plan,service)};
             }
-            var routeFollower=new QuickRouteFollower(plan,anchor);
+            var routeFollower=new QuickRouteFollower(plan,anchor,directPatrol);
             var engine = new QuickCombat(anchor, interval,skinning,routeFollower,plan.OpeningKeys,plan.LoopKeys,plan.RestBelowPercent,QuickCombat.ConfiguredKey(plan.DrinkKey),false,plan.SkillRows,plan.RangedCombat,plan.HunterMode,hunterState,intervalMax);
             engine.BeginPatrol();
             var meleeApproach=new MeleeApproach();
@@ -199,6 +204,9 @@ namespace WoWProbe
                         write(i+"秒后开始，保持游戏前台，F12急停。");Thread.Sleep(1000);
                     }
                     input.Ensure();
+                    if(cancelled())return;
+                    if(directPatrol||vendorFirst||repairFirst)File.Delete(vendorCheckpointPath+".patrol");
+                    if(directPatrol)write("重置所属阶段生效，跳过NPC断点和位置推断，直接开始巡航。");
                     long end=seconds<=0?long.MaxValue:clock.ElapsedMilliseconds+seconds*1000L;var deathRate=new QuickDeathRate();int reportedKills=0,reportedLoots=0,reportedSkins=0,frameSequence=-1,completedKills=0,completedLoots=0,completedSkins=0,recoveries=0;uint picturedToken=0,autoAttackToken=0;bool restMovementStopped=false;
                     QuickRecovery recovery=null;
                     long nextAura=0;bool auraUnknown=false;
