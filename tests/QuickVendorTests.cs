@@ -127,7 +127,7 @@ class QuickVendorTests
             var e=new QuickVendorEngine(cp,o);var go=Step(e,o,0);
             if(go.Key!=QuickMovement.Forward||go.Hold<250||go.Hold>300||e.Checkpoint.Next!=0)throw new Exception(go.Reason+" hold="+go.Hold);
             Step(e,o,300);Check(e.Checkpoint.Next==0);
-            o.Farm.X=x;Step(e,o,600);Check(e.Checkpoint.Next==4);
+            o.Farm.X=x;Step(e,o,600);Check(e.Checkpoint.Next==5); // approach the corner, never skip it
             o.Farm.X=.503;Step(e,o,900);Step(e,o,1000);
             Check(e.Checkpoint.Next==6);var turn=Step(e,o,1100);Check(turn.Key==37||turn.Key==39);
             }

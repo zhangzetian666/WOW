@@ -59,6 +59,15 @@ namespace WoWProbe
         private int previewEnd=-1;
         private double previewX,previewY;
         // Only combine ordered intermediate points on a short, nearly straight segment.
+        private bool StraightPoint(int index)
+        {
+            var b=route.Points[index];
+            if(index==0||index+1>=route.Points.Count||b.WaitMilliseconds!=0)return false;
+            var a=route.Points[index-1];var c=route.Points[index+1];
+            double x=(b.X-a.X)*calibration.AxisScale,y=b.Y-a.Y,u=(c.X-b.X)*calibration.AxisScale,v=c.Y-b.Y;
+            double dot=x*u+y*v;
+            return dot>0&&Math.Abs(x*v-y*u)<dot*1.2;
+        }
         private int StraightEnd(double x,double y,int limit,double tolerance)
         {
             int end=TargetIndex;
@@ -69,7 +78,7 @@ namespace WoWProbe
                 double previous=0;
                 for(int j=TargetIndex;j<i;j++){
                     var w=route.Points[j];double a=(w.X-x)*calibration.AxisScale,c=w.Y-y,t=(a*dx+c*dy)/len;
-                    if(w.WaitMilliseconds!=0||t<previous||t>1||Math.Abs(a*dy-c*dx)>Math.Min(tolerance,w.Tolerance)*Math.Sqrt(len))return end;
+                    if(w.WaitMilliseconds!=0||j>0&&!StraightPoint(j)||t<previous||t>1||Math.Abs(a*dy-c*dx)>Math.Min(tolerance,w.Tolerance)*Math.Sqrt(len))return end;
                     previous=t;
                 }
                 end=i;
@@ -150,7 +159,17 @@ namespace WoWProbe
             if(!smooth||TargetIndex>=previewEnd)previewEnd=-1;
             Waypoint target = route.Points[retreating ? lastReached : TargetIndex];
             double distance = NavigationMath.Distance(target.X - sample.X, target.Y - sample.Y, calibration.AxisScale);
-            if (distance <= target.Tolerance)
+            // Keep the recorded tolerance at the NPC, final point and mandatory stops.
+            bool through=smooth&&lastReached>=0&&StraightPoint(TargetIndex);
+            double arrival=through?Math.Max(.0011,target.Tolerance):target.Tolerance;
+            while(through&&distance<=arrival){
+                lastReached=TargetIndex++;arrivalCount=0;targetStarted=nowMs;ResetForwardWindow();
+                target=route.Points[TargetIndex];
+                distance=NavigationMath.Distance(target.X-sample.X,target.Y-sample.Y,calibration.AxisScale);
+                through=StraightPoint(TargetIndex);
+                arrival=through?Math.Max(.0011,target.Tolerance):target.Tolerance;
+            }
+            if (distance <= arrival)
             {
                 ResetForwardWindow();
                 if (arrivalCount < 2) arrivalCount++;
@@ -201,7 +220,7 @@ namespace WoWProbe
             if (!retreating) Status = "Navigating";
             int aim=TargetIndex;
             if(smooth&&!retreating){
-                aim=StraightEnd(sample.X,sample.Y,route.Points.Count-1,.00022);
+                aim=StraightEnd(sample.X,sample.Y,route.Points.Count-1,.0004);
                 target=route.Points[aim];
                 distance=NavigationMath.Distance(target.X-sample.X,target.Y-sample.Y,calibration.AxisScale);
             }
@@ -209,9 +228,9 @@ namespace WoWProbe
             double facing = NavigationMath.Normalize(NavigationMath.Normalize(calibration.FacingSign * sample.Facing) + NavigationMath.Normalize(calibration.FacingOffset));
             double delta = NavigationMath.Normalize(bearing - facing);
             if(smooth&&!retreating){
-                double slack=Math.Min(.39,.17+target.Tolerance*.56/Math.Max(distance,.0001));
+                double slack=Math.Min(.49,.20+target.Tolerance*.64/Math.Max(distance,.0001));
                 if(Math.Abs(delta)>slack){
-                    int turn=NavigationMath.Pulse((Math.Abs(delta)-slack*.45)*650/calibration.TurnRadiansPerSecond,35,240);
+                    int turn=NavigationMath.Pulse((Math.Abs(delta)-slack*.32)*600/calibration.TurnRadiansPerSecond,35,240);
                     steeringReady=nowMs+turn+155;
                     return Command(delta>0?NavigationAction.TurnRight:NavigationAction.TurnLeft,turn,"Adjusting NPC route heading.");
                 }
@@ -226,6 +245,7 @@ namespace WoWProbe
                 previewX=sample.X;previewY=sample.Y;previewEnd=aim;
                 double speed=Math.Max(calibration.ForwardUnitsPerSecond*.25,observedSpeed>0?observedSpeed:calibration.ForwardUnitsPerSecond);
                 double stride=distance-target.Tolerance*.5;
+                if(!StraightPoint(aim))stride-=speed*.03;
                 if(Math.Abs(delta)>.1)stride=Math.Min(stride,Math.Max(.00065,target.Tolerance)/Math.Abs(Math.Sin(delta)));
                 hold=NavigationMath.Pulse(stride/speed*1000,60,Math.Min(700,ForwardPulseLimit));
             }
