@@ -117,12 +117,13 @@ namespace WoWProbe
         public bool IsResting {get{return resting;}}
         public bool IsMoving {get{return moving;}}
         public bool HasActiveWork {get{return token!=0||resting||vanishHolding||HunterRecoveryPending;}}
-        public static ushort ConfiguredKey(string text){string v=CleanKeys(text,true);if(v.Length>1)throw new FormatException("饮水键只能填一个按键，盗贼可留空。");return (ushort)(v.Length==0?0:v[0]=='='?187:v[0]=='-'?189:v[0]);}
+        public static ushort ConfiguredKey(string text){string v=(text??"").Trim();return v.Length==0?(ushort)0:v=="="?(ushort)187:v=="-"?(ushort)189:QuickCombatHotkeys.Key(v,"回蓝快捷键");}
         public static string CleanKeys(string keys,bool allowEmpty)
         {if(keys==null)throw new FormatException("技能序列不能为空值。");var b=new System.Text.StringBuilder();foreach(char c in keys){if(Char.IsWhiteSpace(c))continue;if(!(c>='0'&&c<='9')&&c!='-'&&c!='=')throw new FormatException("技能序列只支持0–9、-、=键，可用空格分隔。");b.Append(c);}if(b.Length>64||!allowEmpty&&b.Length==0)throw new FormatException("循环技能须为1至64个按键，开场可以留空。");return b.ToString();}
         sealed class DeferredCorpse {public uint Token;public QuickCorpse Corpse;public int Loots,Skins;}
         readonly Stack<DeferredCorpse> deferredCorpses=new Stack<DeferredCorpse>();
         long last=-1, nextSkill, nextFace, nextScan, started, lootUntil;
+        bool manaRest,healthRest;
         bool stopped, looted,initialRest=true,resting,food,drink,reacquired;
         bool foodStealth,foodStealthAllowed,enterStealthPending,vanishHolding;
         uint turnUnit,turnHits,turnSuccess,turnFailures;
@@ -211,7 +212,7 @@ namespace WoWProbe
             this.skillRows=skillRows==null?null:new QuickSkillRows(skillRows);this.openingKeys=CleanKeys(openingKeys,true);this.loopKeys=CleanKeys(loopKeys,false);
             this.rangedCombat=rangedCombat;this.permitFullBags=permitFullBags;this.attackHostile=route!=null&&route.Plan.AttackHostile;
             this.hunterMode=hunterMode||route!=null&&route.Plan.HunterMode;this.hunterState=hunterState??new QuickHunterState();this.hunterState.Observe(initial);lastHealth=initial.Health;
-            if(restBelow<30||restBelow>95)throw new ArgumentOutOfRangeException("restBelow");if(drinkKey!=0&&!((drinkKey>=48&&drinkKey<=57)||drinkKey==187||drinkKey==189))throw new ArgumentException("Invalid drink key.");this.restBelow=restBelow;this.drinkKey=drinkKey;
+            if(restBelow<30||restBelow>95)throw new ArgumentOutOfRangeException("restBelow");if(drinkKey!=0&&!((drinkKey>=48&&drinkKey<=57)||(drinkKey>=65&&drinkKey<=90)||(drinkKey>=112&&drinkKey<=122)||drinkKey==187||drinkKey==189))throw new ArgumentException("Invalid drink key.");this.restBelow=restBelow;this.drinkKey=drinkKey;
             map=initial.MapId;mode=initial.MapMode;zone=initial.Zone;x=initial.X;y=initial.Y;this.interval=interval;this.skinning=skinning;this.route=route;
         }
         QuickCommand Cmd(QuickAction a,string r,ushort k)
@@ -258,7 +259,7 @@ namespace WoWProbe
             else if(Double.IsNaN(o.X)||Double.IsNaN(o.Y)||Math.Abs(o.X-x)>0.04||Math.Abs(o.Y-y)>0.04)return Stop("离开启动位置四坐标点范围，停止追击。");
             if(token!=0&&!looted&&!o.InCombat&&now-started>=45000)return route!=null?AbandonChase(now,"45秒仍未进入战斗，放弃当前目标并继续巡航。"):Stop("单怪45秒未确认击杀，停止并检查朝向、距离和伤害。");
             if(resting&&o.FoodCount==0)naturalRecovery=true;
-            if(resting&&o.Health<100&&!naturalRecovery&&!foodStealth&&!o.InCombat&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
+            if(resting&&healthRest&&o.Health<100&&!naturalRecovery&&!foodStealth&&!o.InCombat&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
             if(sequence==o.Sequence)return Cmd(QuickAction.None,"等待新一帧状态。",0);sequence=o.Sequence;
             TrackMovement(o,now);
             // A ranged pull can set player combat before the mob acquires its victim.
@@ -368,21 +369,27 @@ namespace WoWProbe
             if(token==0)
             {
                 bool mana=o.PowerType==0;
-                if(!resting&&!o.InCombat&&!helpPet&&o.Health<(HunterRecoveryPending||initialRest?100:restBelow))
-                {resting=true;foodStealthAllowed=!hunterMode&&!rangedCombat&&o.PowerType==3&&(route==null?servicePlan==null||servicePlan.UseRogueVanish:route.Plan.UseRogueVanish);naturalRecovery=o.FoodCount==0;nextRestReport=now;restStarted=now;food=drink=false;foodProgressAt=drinkProgressAt=now;restHealth=o.Health;restPower=o.Power;foodRetries=drinkRetries=0;if(route!=null)route.Interrupt(o);}
+                var recoveryPlan=route==null?servicePlan:route.Plan;
+                bool lowMana=recoveryPlan!=null&&recoveryPlan.LowMana(o);
+                bool lowHealth=o.Health<(HunterRecoveryPending||initialRest?100:restBelow);
+                int goal=recoveryPlan==null?100:recoveryPlan.ManaResumePercent;
+                if(!resting&&!o.InCombat&&!helpPet&&(lowHealth||lowMana))
+                {manaRest=lowMana;healthRest=lowHealth;resting=true;foodStealthAllowed=!hunterMode&&!rangedCombat&&o.PowerType==3&&(route==null?servicePlan==null||servicePlan.UseRogueVanish:route.Plan.UseRogueVanish);naturalRecovery=o.FoodCount==0;nextRestReport=now;restStarted=now;food=drink=false;foodProgressAt=drinkProgressAt=now;restHealth=o.Health;restPower=o.Power;foodRetries=drinkRetries=0;if(route!=null)route.Interrupt(o);}
                 if(resting&&o.InCombat){foodStealth=enterStealthPending=false;resting=false;initialRest=true;food=drink=false;if(o.Casting||o.Channeling)return Cmd(QuickAction.InterruptSkin,"吃喝期间受到攻击，停止恢复施法并优先反击。",27);}
                 if(resting)
                 {
-                    if(o.Health==100){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,"血量已满，结束吃喝。",0);complete.Report=true;return complete;}
+                    manaRest|=lowMana;healthRest|=lowHealth;
+                    bool needMana=manaRest&&!(mana&&o.Power>=goal&&o.Power<=100);
+                    if((!healthRest||o.Health==100)&&!needMana){resting=initialRest=enterStealthPending=false;if(route!=null)route.BeginNearbySearch(o,now);if(foodStealth){foodStealth=false;lastStealthExitAt=now;return Cmd(QuickAction.StealthExit,"满血后按Q退出潜行。",81);}var complete=Cmd(QuickAction.None,manaRest?"蓝量已恢复至"+o.Power+"%，继续循环。":"血量已满，结束吃喝。",0);complete.Report=true;return complete;}
                     if(enterStealthPending){enterStealthPending=false;foodStealth=true;return Cmd(QuickAction.StealthEnter,"进食后按Q潜行，保持恢复。",81);}
-                    if(o.Health<100&&!naturalRecovery&&!foodStealth&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
+                    if(healthRest&&o.Health<100&&!naturalRecovery&&!foodStealth&&now-restStarted>=60000)return Stop("60秒内血量未恢复满，检查食物绑定。");
                     if(o.Health>restHealth)foodProgressAt=now;restHealth=o.Health;
                     if(mana&&o.Power>restPower)drinkProgressAt=now;restPower=o.Power;
-                    if(o.FoodCount!=0&&o.Health<100&&(!food||now-foodProgressAt>=10000&&foodRetries<3))
+                    if(healthRest&&o.FoodCount!=0&&o.Health<100&&(!food||now-foodProgressAt>=10000&&foodRetries<3))
                     {bool retry=food;food=true;foodProgressAt=now;if(retry)foodRetries++;return Cmd(QuickAction.Food,retry?"吃食物后10秒未见回血，自动重试食物键，无需手动补按。":"血量低于恢复要求，自动按=吃食物。",0xBB);}
-                    if(mana&&drinkKey!=0&&o.Power>=0&&o.Power<100&&(!drink||now-drinkProgressAt>=10000&&drinkRetries<3))
-                    {bool retry=drink;drink=true;drinkProgressAt=now;if(retry)drinkRetries++;return Cmd(QuickAction.Drink,retry?"恢复期间法力未增长，重试饮水键。":"按配置键饮水，等待满血。",drinkKey);}
-                    var waiting=Cmd(QuickAction.None,"恢复中，生命"+o.Health+"%"+(mana?"，法力"+(o.Power>=0&&o.Power<=100?o.Power+"%":"暂不可读")+"，等待满血。":"，等待满血。"),0);
+                    if(mana&&drinkKey!=0&&o.Power>=0&&o.Power<100&&(!manaRest||needMana)&&!(drinkKey==187&&food&&now-foodProgressAt<10000)&&(!drink||now-drinkProgressAt>=10000&&drinkRetries<3))
+                    {bool retry=drink;drink=true;drinkProgressAt=now;if(retry)drinkRetries++;return Cmd(QuickAction.Drink,retry?"恢复期间法力未增长，重试饮水键。":manaRest?"低蓝恢复，按回蓝键等待法力达到"+goal+"%。":"按配置键饮水，等待满血。",drinkKey);}
+                    var waiting=Cmd(QuickAction.None,"恢复中，生命"+o.Health+"%"+(mana?"，法力"+(o.Power>=0&&o.Power<=100?o.Power+"%":"暂不可读")+(needMana?"，等待蓝量达到"+goal+"%。":"，等待满血。"):"，等待恢复。"),0);
                     if((naturalRecovery||mana)&&now>=nextRestReport){waiting.Report=true;nextRestReport=now+30000;}return waiting;
                 }
                 initialRest=false;

@@ -19,6 +19,21 @@ class QuickRouteTests
     static int Main()
     {
         QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
+        Test("mana thresholds persist, only mana users rest below trigger and resume at goal",()=>{
+            var p=Plan();p.ManaBelowPercent=30;p.ManaResumePercent=75;
+            Reject(()=>p.ValidateSkills());p.DrinkKey="F6";p.ManaResumePercent=30;Reject(()=>p.ValidateSkills());p.ManaResumePercent=75;
+            var file=Path.GetTempFileName();try{QuickRoutePlan.Save(file,p);var loaded=QuickRoutePlan.Load(file);Check(loaded.ManaBelowPercent==30&&loaded.ManaResumePercent==75&&loaded.DrinkKey=="F6");}finally{File.Delete(file);}
+            var o=O();o.Power=10;Check(!p.LowMana(o));o.PowerType=0;o.Power=30;Check(!p.LowMana(o));o.Power=29;
+            foreach(int health in new[]{100,90,50}){
+                o.Health=health;o.Power=29;
+                var engine=new QuickCombat(o,750,false,new QuickRouteFollower(p,o),"","2",80,QuickCombat.ConfiguredKey(p.DrinkKey));engine.BeginPatrol();
+                if(health==50)Check(Step(engine,o,0).Action==QuickAction.Food);
+                var c=Step(engine,o,100);Check(c.Action==QuickAction.Drink&&c.Key==117&&engine.IsResting);
+                o.Power=74;Step(engine,o,200);Check(engine.IsResting);
+                o.Power=75;Step(engine,o,300);Check(engine.IsResting==(health==50));
+                if(health==50){o.Health=100;Step(engine,o,400);Check(!engine.IsResting);}
+            }
+        });
         Test("command pet revival needs only summon key while legacy defaults keep key mode",()=>{
             var p=Plan();Check(!p.RevivePetWithCommand);p.RevivePetAfterDeath=p.RevivePetWithCommand=true;p.RevivePetKey="";p.SummonPetKey="E";p.ValidateSkills();Check(p.Clone().RevivePetWithCommand);
             string file=Path.GetTempFileName();try{QuickRoutePlan.Save(file,p);var loaded=QuickRoutePlan.Load(file);Check(loaded.RevivePetWithCommand&&loaded.RevivePetKey==""&&loaded.SummonPetKey=="E");}finally{File.Delete(file);}
