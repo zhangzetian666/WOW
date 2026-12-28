@@ -103,6 +103,20 @@ class QuickVendorTests
             var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
             recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
         });
+        Test("both NPC legs settle steering then adapt stride to measured movement",()=>{
+            foreach(bool returning in new[]{false,true}){
+                var p=Plan();var o=O();var cp=new QuickVendorEngine(p,o).Checkpoint;
+                cp.Returning=returning;cp.Path=QuickServicePaths.Empty(p);cp.Next=0;
+                foreach(double x in new[]{.504,.505})cp.Path.Points.Add(new Waypoint{X=x,Y=.55,Tolerance=.0004});
+                o.Farm.Y=.55;o.Farm.Facing=0;o.Farm.BagFull=false;
+                var e=new QuickVendorEngine(cp,o);var turn=Step(e,o,0);
+                Check(turn.Key==39&&Step(e,o,turn.Hold+80).Action==QuickVendorAction.None);
+                o.Farm.Facing=3*Math.PI/2;
+                var go=Step(e,o,500);Check(go.Key==QuickMovement.Forward);
+                o.Farm.X=.501;var next=Step(e,o,500+go.Hold+100);
+                Check(next.Key==QuickMovement.Forward&&next.Hold>go.Hold&&next.Hold<=700);
+            }
+        });
         Test("return blends dense straight points but preserves corner and waits for actual movement",()=>{
             foreach(double x in new[]{.50205,.5021,.5022}){
             var p=Plan();var o=O();var cp=new QuickVendorEngine(p,o).Checkpoint;
