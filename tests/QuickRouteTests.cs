@@ -176,12 +176,23 @@ class QuickRouteTests
             f.TickNearbySearch(o,2700,true);Check(!f.Joining&&!f.Returning&&goal==f.TargetIndex);
         });
         Test("self defense on route resumes patrol without nearest point reversal",()=>{var o=O();var f=new QuickRouteFollower(Plan(),o);f.Interrupt(o);o.Y=.53;o.InCombat=true;Target(o);o.TargetReaction=2;var e=new QuickCombat(O(),750,false,f);Step(e,o,0);Check(Step(e,o,100).Action==QuickAction.Face);o.TargetDead=true;o.TargetCanAttack=false;o.InCombat=false;Step(e,o,200);Step(e,o,300);o.LootEventsKnown=true;o.LootOpened=o.LootClosed=1;Step(e,o,1000);o.TargetExists=false;Step(e,o,1100);var c=Step(e,o,3700);if(c.PatrolScan)c=Step(e,o,3800);Check(e.Kills==1&&!f.Joining&&c.RouteMovement&&QuickCombat.Matches(c,o));});
+        Test("faster patrol scans yield to movement and immediately reserve a live target",()=>{
+            var o=O();var e=new QuickCombat(o,750,false,new QuickRouteFollower(Plan(),o));
+            Target(o);o.TargetDead=true;
+            Check(Step(e,o,0).PatrolScan);Check(!Step(e,o,150).PatrolScan);
+            Check(Step(e,o,280).PatrolScan);Check(!Step(e,o,600).PatrolScan);
+            Check(Step(e,o,700).PatrolScan);Step(e,o,800);
+            var scan=Step(e,o,1000);Check(scan.PatrolScan&&scan.Reason.Contains("同一尸体"));
+            o.TargetDead=false;o.TargetToken=123;Check(!QuickCombat.Matches(scan,o));
+            Check(Step(e,o,1050).Reason.Contains("锁定怪物"));
+        });
         Test("patrol Tab reserves fresh candidates and skips contested mobs",()=>{
             var o=O();var f=new QuickRouteFollower(Plan(),o);var e=new QuickCombat(o,750,false,f);
             var scan=Step(e,o,0);Check(scan.PatrolScan&&QuickCombat.Matches(scan,o));
             Target(o);Check(!QuickCombat.Matches(scan,o));
             o.TargetClaimKnown=o.TargetClaimedByOther=true;
             Check(QuickCombat.Matches(scan,o)&&!e.ShouldAcquire(o,100));
+            Check(!Step(e,o,150).PatrolScan);
             Check(Step(e,o,500).PatrolScan);
             o.TargetClaimedByOther=false;Check(e.ShouldAcquire(o,600));
             Step(e,o,600);Check(Step(e,o,700).Action==QuickAction.Face);

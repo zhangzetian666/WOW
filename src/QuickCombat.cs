@@ -182,7 +182,9 @@ namespace WoWProbe
             var scan=Cmd(QuickAction.Scan,"尸体交互中断，按Tab核验攻击者。",9);
             scan.Report=true;return scan;
         }
-        uint forbiddenToken;long skipScanUntil;
+        uint forbiddenToken,scanCorpse;long skipScanUntil;
+        int corpseScans;
+        bool patrolMotionDue;
         bool urgentDefenseScan;long nextCorpseCancel;uint vanishFailedBase;bool vanishLatched;long vanishAt=-1,vanishSafeAt=-1;
         // 正常打怪循环中意外满血潜行的兜底：vanish/food 与兜底共用按Q冷却，
         // 防止插件延迟反馈潜行解除时重复按Q反而重新潜行。
@@ -540,19 +542,24 @@ namespace WoWProbe
                 return Cmd(QuickAction.None,"等待下一拍技能。",0);
             }
             if(ShouldAcquire(o,now))
-            {returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;turnUnit=0;facingPending=false;assistWait=-1;hunterRetry=hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
+            {patrolMotionDue=false;corpseScans=0;returnMotionStarted=false;if(route!=null)route.Interrupt(o);token=o.TargetToken;turnUnit=0;facingPending=false;assistWait=-1;hunterRetry=hunterRangeBlocked=hunterIssued=false;hunterErrorSeen=o.RangeErrorActive;if(skillRows!=null){skillRows.Choose();this.openingKeys="";this.loopKeys=skillRows.Keys;}lockedTargetName=o.TargetName;deathBase=o.TargetDeaths;creditBase=o.KillCredits;lockedName=o.NameHashKnown?o.TargetNameHash:0;missingTarget=missingCombatTarget=-1;reacquired=false;meleeConfirmed=false;contactHealth=o.Health;meleeBaseline=o.MeleeHits;openingPending=false;sliceRecovery=0;opening=loopIndex=deadFrames=escapes=escapePhase=combatEscapes=0;escapeCombat=false;combatCastAt=now;combatCasts=o.CastSuccess;patrolPending=searchTurning=false;blockedWalks=searchEscapes=0;looted=false;started=nextFace=nextSkill=progressAt=now;progressX=o.X;progressY=o.Y;progressCasts=o.CastSuccess;scans=0;return Cmd(QuickAction.None,"锁定怪物："+o.TargetName+(skillRows==null?"":"；随机技能行"+(skillRows.Selected+1)+"="+skillRows.Keys),0);}
             if(route!=null&&!o.InCombat)
             {
                 bool scanReturn=returnMotionStarted&&route.ScanOnReturn(o);
                 returnMotionStarted=route.Returning&&!route.SearchingNearby;
-                if((route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan&&now>=skipScanUntil){
-                    nextScan=now+500;
+                if(!patrolMotionDue&&(route.SearchingNearby||!route.Returning||scanReturn)&&now>=nextScan&&now>=skipScanUntil){
+                    // Give steering a frame between TAB requests even when telemetry is slow.
+                    nextScan=now+280;patrolMotionDue=true;
+                    if(o.TargetExists&&o.TargetDeadKnown&&o.TargetDead&&o.TargetIdentityKnown){
+                        corpseScans=scanCorpse==o.TargetToken?corpseScans+1:1;scanCorpse=o.TargetToken;
+                    }else corpseScans=0;
                     var scan=Cmd(QuickAction.Scan,"移动中扫描附近怪物；附近无目标再前往巡航点。",9);
+                    if(corpseScans>=4&&corpseScans%4==0)scan.Reason="巡航连续"+corpseScans+"次扫描仍选中同一尸体："+o.TargetName+"，继续移动并按TAB寻找活怪。";
                     scan.PatrolScan=true;scan.IgnoredTargets=new HashSet<uint>();
                     foreach(var skip in skippedTargets)if(now<skip.Value)scan.IgnoredTargets.Add(skip.Key);
                     return scan;
                 }
-                var movement=route.Step(o,now);if(route.Plan.Forbidden(o))movement.Reason="跳过禁止攻击目标 "+o.TargetName+"，"+movement.Reason;movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
+                patrolMotionDue=false;var movement=route.Step(o,now);if(route.Plan.Forbidden(o))movement.Reason="跳过禁止攻击目标 "+o.TargetName+"，"+movement.Reason;movement.AttackHostile=attackHostile;movement.IgnoredTargets=new HashSet<uint>();foreach(var skip in skippedTargets)if(now<skip.Value)movement.IgnoredTargets.Add(skip.Key);return movement;
             }
             if(servicePlan!=null&&!o.InCombat)return Cmd(QuickAction.None,"等待继续商人路线。",0);
             if(!o.InCombat&&searchTurning)
