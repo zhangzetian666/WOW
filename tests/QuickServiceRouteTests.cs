@@ -31,6 +31,17 @@ class QuickServiceRouteTests
             f.TickNearbySearch(arrived,4000,true);Check(!f.ReturningFromService);
         });
         Test("starting at merchant reverses every recorded corner before patrol even after combat or rest",()=>{var p=Plan();p.Vendor=Service();var o=O(.52,.52);o.Facing=0;var f=new QuickRouteFollower(p,o);Check(f.ReturningFromService&&!f.SearchingNearby&&!f.MayAcquire(o));f.BeginNearbySearch(o,0);f.TickNearbySearch(o,4000,true);Check(!f.SearchingNearby);o.InCombat=true;f.Interrupt(o);f.Resume();o.InCombat=false;o.X=.5;o.Sequence++;Check(f.Step(o,4100).Action!=QuickAction.Stop&&f.ReturningFromService);o.Y=.5;o.Sequence++;Check(f.Step(o,4200).Action!=QuickAction.Stop&&!f.ReturningFromService);Check(QuickServicePaths.StartReturn(p,O(.59,.5))==null);p.Repair=p.Vendor;p.Vendor=new QuickVendorSettings();Check(QuickServicePaths.StartReturn(p,O(.52,.52))!=null);});
+        Test("NPC recording thins straight samples but preserves corner reversal and exact finish",()=>{
+            var o=O();var r=new QuickServiceRecording(Plan(),o,0);
+            for(int i=1;i<=12;i++){o.X+=.00045;o.Sequence++;Check(r.Observe(o,i*200));}
+            Check(r.Count<=5);double corner=o.X,baseY=o.Y;
+            o.Y+=.0005;o.Sequence++;r.Observe(o,2600);
+            o.Y-=.00045;o.Sequence++;r.Observe(o,2800);
+            o.Y-=.0001;var saved=r.Finish(o,2900,new QuickVendorSettings());
+            Check(saved.Points.Exists(w=>w.X==corner&&w.Y==baseY));
+            Check(saved.Points.Exists(w=>w.Y==baseY+.0005));
+            Check(saved.Points[saved.Points.Count-1].Y==o.Y);
+        });
         Test("record walking corners endpoint and independent cloned settings",()=>{var p=Plan();var o=O();var r=new QuickServiceRecording(p,o,0);Check(!r.Observe(o,100));o.Y+=.001;o.Sequence++;Check(r.Observe(o,200));o.X+=.001;o.Sequence++;Check(r.Observe(o,400));var s=r.Finish(o,500,new QuickVendorSettings());Check(s.Enabled&&s.RouteComplete&&s.Points.Count==3&&s.X==o.X&&s.Y==o.Y);var c=s.Clone();c.Points[1].Y=.9;Check(s.Points[1].Y!=.9);});
         Test("stationary finish cross map and a missing section never manufacture a route",()=>{var p=Plan();var o=O();var r=new QuickServiceRecording(p,o,0);Reject(()=>r.Finish(o,100,new QuickVendorSettings()));o.MapId++;Reject(()=>r.Observe(o,200));o.MapId--;o.X+=.03;o.Sequence++;Reject(()=>r.Observe(o,400));r=new QuickServiceRecording(p,O(),0);o=O(.505,.5);Reject(()=>r.Observe(o,4000));Check(new QuickServiceRecording(p,O(.8,.8),0).Count==1);});
         Test("emergency avoids closure and rejoins merchant road in progress",()=>{

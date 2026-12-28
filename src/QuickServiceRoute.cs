@@ -22,6 +22,23 @@ namespace WoWProbe
             if(!NavigationMath.InRange(o.X,0,1)||!NavigationMath.InRange(o.Y,0,1))throw new InvalidOperationException("当前坐标超出有效范围，已录点保留，请等待坐标恢复。");
         }
         void Add(FarmObservation o){if(points.Count>=4990)throw new InvalidOperationException("NPC路线已达到4990点，请结束录制。");points.Add(new Waypoint{X=o.X,Y=o.Y,Tolerance=.0004});}
+        // Keep every accepted sample of the current short leg so a gradual bend cannot drift.
+        readonly List<Waypoint> leg=new List<Waypoint>();
+        bool ExtendStraightLeg(FarmObservation o)
+        {
+            if(points.Count<2||leg.Count>=32)return false;
+            var a=points[points.Count-2];double scale=plan.Calibration.AxisScale;
+            double dx=(o.X-a.X)*scale,dy=o.Y-a.Y,len=dx*dx+dy*dy;
+            if(len<1e-12||len>.0025*.0025)return false;
+            double previous=0;
+            foreach(var w in leg){
+                double x=(w.X-a.X)*scale,y=w.Y-a.Y,t=(x*dx+y*dy)/len;
+                if(t<previous||t>1||Math.Abs(x*dy-y*dx)>.00008*Math.Sqrt(len))return false;
+                previous=t;
+            }
+            var end=new Waypoint{X=o.X,Y=o.Y,Tolerance=.0004};
+            points[points.Count-1]=end;leg.Add(end);return true;
+        }
         public bool Observe(FarmObservation o,long now,bool endpoint=false)
         {
             if(now<0||now<lastTime)throw new InvalidOperationException("录制时钟异常。");lastTime=now;Check(o);
@@ -33,7 +50,11 @@ namespace WoWProbe
             if(gap>3000&&sampleDistance>.001)throw new InvalidOperationException("连续"+(gap/1000.0).ToString("F1")+"秒未收到有效采样，期间移动"+(sampleDistance*100).ToString("F3")+"坐标点。"+location+"请露出游戏色块，回到最后有效坐标继续补录；到NPC后站定再结束。");
             if(!endpoint&&sequence==o.Sequence)return false;sequence=o.Sequence;lastGood=now;sampleX=o.X;sampleY=o.Y;
             if(ghost&&!endpoint&&now-lastPoint<6000)return false;
-            if(distance<(endpoint?1e-8:.00035))return false;Add(o);lastPoint=now;return true;
+            if(distance<(endpoint?1e-8:.00035))return false;
+            if(ghost||!ExtendStraightLeg(o)){
+                Add(o);leg.Clear();leg.Add(points[points.Count-1]);
+            }
+            lastPoint=now;return true;
         }
         public List<Waypoint> Snapshot(){var c=new List<Waypoint>();foreach(var p in points)c.Add(p.Clone());return c;}
         public QuickVendorSettings Finish(FarmObservation o,long now,QuickVendorSettings settings)
