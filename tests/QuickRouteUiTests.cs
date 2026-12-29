@@ -41,6 +41,14 @@ class QuickRouteUiTests
                 observation.X+=.001;observation.Sequence++;
                 observation.PlayerDead=observation.PlayerGhost=false;typeof(QuickServiceRoutePanel).GetMethod("EndRecording",flags).Invoke(ghostPanel,null);
                 var ghostFile=Path.Combine(Path.GetDirectoryName(recording),"quick-corpse-route.json");var ghostSaved=RouteStore.Load(ghostFile);
+                var bundle=recording+".portable.json";
+                QuickRoutePlan.SavePortable(bundle,recorder.ReadPlan(false),ghostFile);
+                var empty=Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(recording),Guid.NewGuid().ToString())).FullName;
+                using(var fresh=new QuickRouteEditor(()=>observation,Path.Combine(empty,"draft.json"))){
+                    fresh.ImportPlan(bundle);var copy=fresh.ReadPlan(false);
+                    var ghostCopy=RouteStore.Load(Path.Combine(empty,"quick-corpse-route.json"));
+                    if(copy.Route.Points.Count!=5||copy.Vendor.Points.Count!=3||copy.Repair.Points.Count!=3||ghostCopy.Points.Count!=ghostSaved.Points.Count)throw new Exception("Incomplete portable import.");
+                }
                 if(ghostSaved.RouteType!="corpse_run"||ghostSaved.RouteId!="recorded-ghost"||ghostSaved.Points.Count!=2||recorder.RecordingServiceRoute)throw new Exception("Ghost route recording did not save or unlock controls.");
                 observation.PlayerDead=observation.PlayerGhost=false;File.Delete(ghostFile);
                 before=File.ReadAllText(recording);observation.Fresh=false;rejected=false;try{capture.Invoke(recorder,null);}catch(TargetInvocationException){rejected=true;}

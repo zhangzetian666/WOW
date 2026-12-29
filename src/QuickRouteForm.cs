@@ -71,7 +71,7 @@ namespace WoWProbe
             var restTab=new TabPage("恢复设置");tabs.TabPages.Add(restTab);var restPanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10)};restTab.Controls.Add(restPanel);var restRow=Row();restRow.AutoSize=true;L(restRow,"脱战血量低于（%）");restRow.Controls.Add(restBelow);L(restRow,"回蓝快捷键（饮水或食物）");restRow.Controls.Add(drinkKey);restPanel.Controls.Add(restRow);
             var manaRow=Row();manaRow.AutoSize=true;L(manaRow,"脱战蓝量低于（%，0关闭）");manaRow.Controls.Add(manaBelow);L(manaRow,"恢复至（%）");manaRow.Controls.Add(manaResume);restPanel.Controls.Add(manaRow);restPanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(780,0),Text="启用宠物恢复时，角色复活等满血，固定E、Q、等待11秒、8雄鹰守护后继续。\n自动吃喝已启用。把食物放在主动作条第12格（=键）。\n低蓝时按回蓝键，达到目标即可继续。若同时触发回血，还需等满血。\n回蓝键支持数字、字母、-、= 或 F1–F11。非蓝量职业不触发。\n吃喝期间受到攻击优先反击，脱战后重新恢复。食物耗尽时原地自然回血；有食物但60秒未恢复会提示重试。"});
             tabs.TabPages.Add(ServiceTab(true));
-            var corpseTab=new TabPage("跑尸路线");var corpsePanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10),AutoScroll=true};corpseTab.Controls.Add(corpsePanel);corpsePanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(760,0),Text="在墓地点击开始录制，绕过障碍走到打怪区后点击结束录制即可保存；存活或灵魂状态均可，中途复活不影响录制。\n录制期间不会自动移动。死亡后沿此路线跑尸，不与灵魂医者复活。路线单独保存在 quick-corpse-route.json。"});corpsePanel.Controls.Add(corpseRoute);tabs.TabPages.Add(corpseTab);
+            var corpseTab=new TabPage("跑尸路线");var corpsePanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10),AutoScroll=true};corpseTab.Controls.Add(corpsePanel);corpsePanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(760,0),Text="在墓地点击开始录制，绕过障碍走到打怪区后点击结束录制即可保存；存活或灵魂状态均可，中途复活不影响录制。\n录制期间不会自动移动。死亡后沿此路线跑尸，不与灵魂医者复活。保存方案会包含本地图的跑尸路线，载入后自动恢复。"});corpsePanel.Controls.Add(corpseRoute);tabs.TabPages.Add(corpseTab);
             if(File.Exists(CorpsePath)){try{var r=RouteStore.Load(CorpsePath);if(r.RouteType=="corpse_run"){corpseSettings=new QuickVendorSettings{Enabled=true,RouteComplete=true,Points=r.Points,X=r.Points[r.Points.Count-1].X,Y=r.Points[r.Points.Count-1].Y};corpseRoute.Bind(corpseSettings);}}catch(Exception ex){corpsePanel.Controls.Add(new Label{AutoSize=true,Text="旧跑尸路线未载入："+ex.Message});}}
             for(int i=0;i<5;i++){var row=Row();row.AutoSize=true;L(row,"技能行"+(i+1)+"（按键顺序）");row.Controls.Add(i==0?openingKeys:extraSkillRows[i-1]);skillPanel.Controls.Add(row);}
             var sk2=Row();sk2.AutoSize=true;L(sk2,"技能间隔下限（秒）");sk2.Controls.Add(skillSeconds);L(sk2,"上限（秒）");sk2.Controls.Add(skillSecondsMax);skillPanel.Controls.Add(sk2);
@@ -222,9 +222,26 @@ namespace WoWProbe
             foreach(var r in rows)grid.Rows.Remove(r);
             QuickRoutePlan.SaveRecording(recordingPath,ReadEditor());Preview();
         }
-        void LoadSavedRoute(){string directory=Path.Combine(Path.GetDirectoryName(recordingPath),"patrol-routes");Directory.CreateDirectory(directory);using(var d=new OpenFileDialog{Filter="已保存巡航路线|*.json",InitialDirectory=directory})if(d.ShowDialog()==DialogResult.OK){var p=QuickRoutePlan.Import(d.FileName);Bind(p);QuickRoutePlan.SaveRecording(recordingPath,p);}}
-        void LoadPlanFile(){using(var d=new OpenFileDialog{Filter="巡航方案、旧路线或录点草稿|*.json"})if(d.ShowDialog()==DialogResult.OK){var p=QuickRoutePlan.Import(d.FileName);Bind(p);QuickRoutePlan.SaveRecording(recordingPath,p);}}
-        void Save(){var p=ReadPlan(false);using(var d=new SaveFileDialog{Filter="巡航方案|*.json",FileName="我的巡航路线.json"})if(d.ShowDialog()==DialogResult.OK){QuickRoutePlan.Save(d.FileName,p);AutoExport();}}
+        public void ImportPlan(string path)
+        {
+            if(RecordingServiceRoute)throw new InvalidOperationException("请先结束或取消录制。");
+            var p=QuickRoutePlan.Import(path);
+            var c=p.CorpseRoute;
+            p.CorpseRoute=null;
+            Bind(p);
+            if(c!=null){
+                if(File.Exists(CorpsePath))File.Copy(CorpsePath,CorpsePath+".bak",true);
+                RouteStore.Save(CorpsePath,c);
+                var end=c.Points[c.Points.Count-1];
+                corpseSettings=new QuickVendorSettings{Enabled=true,RouteComplete=true,Points=c.Points,X=end.X,Y=end.Y};
+                corpseRoute.Bind(corpseSettings);
+            }
+            QuickRoutePlan.SaveRecording(recordingPath,p);
+            info.Text=c==null?"已载入方案。文件不含跑尸路线，本机跑尸文件未更改。":"已载入方案，包含跑尸路线 "+c.Points.Count+" 点。";
+        }
+        void LoadSavedRoute(){string directory=Path.Combine(Path.GetDirectoryName(recordingPath),"patrol-routes");Directory.CreateDirectory(directory);using(var d=new OpenFileDialog{Filter="已保存巡航路线|*.json",InitialDirectory=directory})if(d.ShowDialog()==DialogResult.OK){ImportPlan(d.FileName);}}
+        void LoadPlanFile(){using(var d=new OpenFileDialog{Filter="巡航方案、旧路线或录点草稿|*.json"})if(d.ShowDialog()==DialogResult.OK){ImportPlan(d.FileName);}}
+        void Save(){var p=ReadPlan(false);using(var d=new SaveFileDialog{Filter="巡航方案|*.json",FileName="我的完整巡航方案.json"})if(d.ShowDialog()==DialogResult.OK){int n=QuickRoutePlan.SavePortable(d.FileName,p,CorpsePath);AutoExport();info.Text=n==0?"已保存方案，当前没有跑尸路线。":"已保存单文件方案，包含跑尸路线 "+n+" 点。";}}
         void ImportRoute(){LoadPlanFile();}
         void ImportCalibration(){using(var d=new OpenFileDialog{Filter="地图标定|*.json"})if(d.ShowDialog()==DialogResult.OK){if(new FileInfo(d.FileName).Length>65536)throw new FormatException("标定文件过大。");var c=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<NavigationCalibration>(File.ReadAllText(d.FileName));c.Validate();var p=ReadPlan(false);if(!MapIdentity.Matches(c.MapId,c.MapMode,c.Zone,p.Route.MapId,p.Route.MapMode,p.Route.Zone))throw new FormatException("标定与路线地图不同。");p.Calibration=c;Bind(p);}}
     }
