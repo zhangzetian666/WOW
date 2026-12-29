@@ -19,6 +19,17 @@ class QuickRouteTests
     static int Main()
     {
         QuickCorpse.SettleDelayOverride=500;QuickCorpse.LootHoldOverride=80;QuickTimings.PressOverride=80;QuickTimings.LootToSkinOverride=600;
+        Test("ordered patrol follows ABCDA twice, keeps next point after combat and persists",()=>{
+            var p=Plan();Check(!p.OrderedPatrol);p.OrderedPatrol=true;p.RandomRoutes=true;
+            var file=Path.GetTempFileName();try{QuickRoutePlan.Save(file,p);Check(QuickRoutePlan.Load(file).OrderedPatrol);}finally{File.Delete(file);}
+            var o=O();var f=new QuickRouteFollower(p,o);
+            for(int i=0;i<8;i++){
+                Check(f.Hop==(i+1)%4);
+                if(i==1){f.Interrupt(o);f.Resume();Step(f,o,150);Check(f.Hop==2);}
+                o.X=f.TargetX;o.Y=f.TargetY;Step(f,o,100+i*100);
+            }
+            Check(f.Hop==1&&f.Laps==2);
+        });
         Test("mana thresholds persist, only mana users rest below trigger and resume at goal",()=>{
             var p=Plan();p.ManaBelowPercent=30;p.ManaResumePercent=75;
             Reject(()=>p.ValidateSkills());p.DrinkKey="F6";p.ManaResumePercent=30;Reject(()=>p.ValidateSkills());p.ManaResumePercent=75;

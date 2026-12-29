@@ -55,6 +55,11 @@ class QuickRouteUiTests
                 foreach(var p in new[]{new[]{.50,.50},new[]{.52,.50},new[]{.52,.52},new[]{.50,.52},new[]{.50,.50}})route.Points.Add(new Waypoint{X=p[0],Y=p[1],Tolerance=.001});
                 editor.Bind(new QuickRoutePlan{Route=route,Calibration=new NavigationCalibration{MapId=42,MapMode=2,Zone="SIMULATION",AxisScale=1.5,TurnRadiansPerSecond=5.85}});
                 var grid=(DataGridView)typeof(QuickRouteEditor).GetField("grid",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(editor);
+                var mode=(ComboBox)typeof(QuickRouteEditor).GetField("patrolMode",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(editor);
+                if(mode.SelectedIndex!=0)throw new Exception("Expected default shuffle.");
+                mode.SelectedIndex=1;var ordered=editor.ReadPlan(false);mode.SelectedIndex=0;editor.Bind(ordered);
+                if(!ordered.OrderedPatrol||mode.SelectedIndex!=1)throw new Exception("Ordered patrol did not bind.");
+                mode.SelectedIndex=0;
                 grid.Rows[1].Cells[1].Value="51.25";var plan=editor.ReadPlan(false);
                 if(plan.Route.Points.Count!=5||plan.Route.Points[1].X!=.5125||!plan.Route.Loop)throw new Exception("Manual percent coordinates did not round-trip.");
                 // Delete must work from a single selected cell, not only a fully selected row.
