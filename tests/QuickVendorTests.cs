@@ -103,6 +103,16 @@ class QuickVendorTests
             var recovery=new QuickCombat(revived,750,false,null,"2","2",40,0,true);
             recovery.UseServiceCombat(p,true);Check(recovery.Step(revived,0).Action==QuickAction.Food);
         });
+        Test("straight NPC travel extends forward to 1250ms without advancing past a corner",()=>{
+            var p=Plan();p.Calibration.ForwardUnitsPerSecond=.003;
+            var path=QuickServicePaths.Empty(p);
+            for(int i=0;i<4;i++)path.Points.Add(new Waypoint{X=.5+i*.002,Y=.55,Tolerance=.0004});
+            path.Points.Add(new Waypoint{X=.506,Y=.56,Tolerance=.0004});
+            var n=new Navigator(path,p.Calibration,false,false,1,NavigationPurpose.VendorReturn){SmoothService=true,ForwardPulseLimit=3000};
+            var s=new NavigationSimulator(path,p.Calibration,false,false,1).Sample();s.Facing=3*Math.PI/2;
+            var c=n.Step(s,0);Check(c.Action==NavigationAction.Forward&&c.HoldMilliseconds==1250&&n.TargetIndex==1);
+            s.Sequence++;s.X=.5058;s.Y=.5506;n.Step(s,1400);Check(n.TargetIndex==3);
+        });
         Test("both NPC legs settle steering then adapt stride to measured movement",()=>{
             foreach(bool returning in new[]{false,true}){
                 var p=Plan();var o=O();var cp=new QuickVendorEngine(p,o).Checkpoint;

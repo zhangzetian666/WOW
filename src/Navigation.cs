@@ -74,11 +74,11 @@ namespace WoWProbe
             for(int i=end+1;i<=limit&&i<=TargetIndex+16;i++){
                 var b=route.Points[i];
                 double dx=(b.X-x)*calibration.AxisScale,dy=b.Y-y,len=dx*dx+dy*dy;
-                if(len<1e-12||len>.000025)break;
+                if(len<1e-12||len>.000049)break;
                 double previous=0;
                 for(int j=TargetIndex;j<i;j++){
                     var w=route.Points[j];double a=(w.X-x)*calibration.AxisScale,c=w.Y-y,t=(a*dx+c*dy)/len;
-                    if(w.WaitMilliseconds!=0||j>0&&!StraightPoint(j)||t<previous||t>1||Math.Abs(a*dy-c*dx)>Math.Min(tolerance,w.Tolerance)*Math.Sqrt(len))return end;
+                    if(w.WaitMilliseconds!=0||j>0&&!StraightPoint(j)||t<previous||t>1||Math.Abs(a*dy-c*dx)>tolerance*Math.Sqrt(len))return end;
                     previous=t;
                 }
                 end=i;
@@ -152,7 +152,7 @@ namespace WoWProbe
                 while(TargetIndex<previewEnd&&len>1e-12&&len<.000064){
                     var w=route.Points[TargetIndex];
                     double a=(w.X-previewX)*calibration.AxisScale,b=w.Y-previewY,t=(a*dx+b*dy)/len;
-                    if(t<previous||t>1||Math.Abs(a*dy-b*dx)>w.Tolerance*Math.Sqrt(len))break;
+                    if(t<previous||t>1||Math.Abs(a*dy-b*dx)>Math.Max(.0009,w.Tolerance)*Math.Sqrt(len))break;
                     previous=t;lastReached=TargetIndex++;arrivalCount=0;targetStarted=nowMs;
                 }
             }
@@ -220,7 +220,7 @@ namespace WoWProbe
             if (!retreating) Status = "Navigating";
             int aim=TargetIndex;
             if(smooth&&!retreating){
-                aim=StraightEnd(sample.X,sample.Y,route.Points.Count-1,.0004);
+                aim=StraightEnd(sample.X,sample.Y,route.Points.Count-1,.00065);
                 target=route.Points[aim];
                 distance=NavigationMath.Distance(target.X-sample.X,target.Y-sample.Y,calibration.AxisScale);
             }
@@ -247,7 +247,7 @@ namespace WoWProbe
                 double stride=distance-target.Tolerance*.5;
                 if(!StraightPoint(aim))stride-=speed*.03;
                 if(Math.Abs(delta)>.1)stride=Math.Min(stride,Math.Max(.00065,target.Tolerance)/Math.Abs(Math.Sin(delta)));
-                hold=NavigationMath.Pulse(stride/speed*1000,60,Math.Min(700,ForwardPulseLimit));
+                hold=NavigationMath.Pulse(stride/speed*1000,60,Math.Min(1250,ForwardPulseLimit));
             }
             pendingForwardMs = hold; pendingIssued = nowMs;
             return Command(NavigationAction.Forward, hold, retreating ? "Returning to the previous verified waypoint." : "Approaching waypoint with a bounded forward pulse.");
