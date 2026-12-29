@@ -568,6 +568,10 @@ function P.BuildCombatPacket(core)
         local attack,player=section("attack",function()
             local a=combatBool("UnitCanAttack",UnitCanAttack,"player","target")
             local b=combatBool("UnitIsPlayer",UnitIsPlayer,"target")
+            if b==false and type(UnitPlayerControlled)=="function" then
+                b=combatBool("UnitPlayerControlled",UnitPlayerControlled,"target")
+            end
+            if type(guid)=="string" and (guid:match("^Player%-") or guid:match("^Pet%-")) then b=true end
             if a~=nil and b~=nil then return a,b end
         end)
         if attack~=nil then caps=caps+2;if attack then flags=flags+1 end;if player then flags=flags+2 end end
@@ -790,6 +794,11 @@ function P.BuildCombatPacket(core)
             and not UnitIsPlayer("pettarget") and UnitCanAttack("player","pettarget")
     end)
     if petOK and attacked==true then put(118,(p[119] or 0)+32) end
+    local safe,protected=pcall(function()
+        if not UnitExists("pettarget") or not UnitCanAttack("player","pettarget") then return false end
+        return UnitIsPlayer("pettarget") or (type(UnitPlayerControlled)=="function" and UnitPlayerControlled("pettarget"))
+    end)
+    if safe and protected then put(118,(p[119] or 0)+64) end
     if exists and rangeClock and P.closeToken and P.closeToken==P.trackedTargetToken and rangeNow<P.closeUntil then
         put(118,(p[119] or 0)+16)
     end

@@ -755,6 +755,12 @@ namespace WoWProbe
             else if(corpse.Done){inspectedCorpses.Add(token);token=0;corpse=null;nextScan=now;if(route!=null)route.BeginNearbySearch(o,now);}
             c.RouteContext=route;return c;
         }
+        public static bool HostilePlayerSelected(FarmObservation o)
+        {
+            return o!=null&&o.Fresh&&o.KnownCore&&o.ReadFailures==0&&!o.PlayerDead&&!o.PlayerGhost&&
+                o.TargetExists&&o.TargetIdentityKnown&&o.TargetToken!=0&&o.AttackabilityKnown&&o.TargetIsPlayer&&
+                o.TargetCanAttack&&o.TargetDeadKnown&&!o.TargetDead;
+        }
         public static bool Matches(QuickCommand c,FarmObservation o)
         {return Matches(c,o,false);}
         public static bool MatchesChatCommand(QuickCommand c,FarmObservation o)
@@ -762,6 +768,9 @@ namespace WoWProbe
         static bool Matches(QuickCommand c,FarmObservation o,bool ownedChat)
         {
             if(o==null||!o.Fresh||!o.KnownCore||o.ReadFailures!=0||o.PlayerDead||o.PlayerGhost)return false;
+            if(o.PetTargetsPlayer)return false;
+            if((c.Action==QuickAction.Face||c.Action==QuickAction.Skill||c.Action==QuickAction.CounterStep||c.Action==QuickAction.CounterTurn||c.Counterattack)
+                &&(!GrindRecoveryPolicy.CanAttack(o)||c.Token!=o.TargetToken))return false;
             if(c.RouteContext!=null&&!c.RouteContext.CanOperate(o))return false;
             bool forbidden=c.RouteContext!=null&&c.RouteContext.Plan.Forbidden(o)&&!o.TargetDead;
             if(forbidden&&(c.Action==QuickAction.Skill||c.Action==QuickAction.Face||c.Action==QuickAction.Defensive||

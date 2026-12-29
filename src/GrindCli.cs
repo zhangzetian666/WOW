@@ -155,7 +155,7 @@ namespace WoWProbe
             {
                 nativeReport=message=>{journal.WriteLine(DateTimeOffset.Now.ToString("HH:mm:ss.fff")+" [input] "+message);journal.Flush();};
                 Action<string> write=message=>{journal.WriteLine(DateTimeOffset.Now.ToString("HH:mm:ss.fff")+" "+message);journal.Flush();report(message);};
-                frames.WriteLine("time\tsequence\thealth\tcombat\tdead\tghost\ttargetExists\ttargetToken\ttargetName\ttargetDeadKnown\ttargetDead\tattackable\tcastSuccess\tdeathToken\tdeathCount\tx\ty\tkillCreditNameHash\tkillCredits\tlootOpened\tchatOpen\tlootClosed\tskinKnown\tskinnable\tskinSuccess\tcastFailed\tfoodCount\ttargetReaction\tfacing\tclaimKnown\tclaimedByOther\ttargetCombatKnown\ttargetCombat\tvictimKnown\ttargetsPlayer\tgearKnown\tgearRed\tdurability\tactionKnown\tactionReady\tactionUsable\trangeKnown\tinRange\trangeError\tpetKnown\tpetExists\tpetDead\ttargetPetVictimKnown\ttargetTargetsPet\tcastingKnown\tcasting\tchanneling\tpetInputLocked\ttooClose\tpetUnderAttack");
+                frames.WriteLine("time\tsequence\thealth\tcombat\tdead\tghost\ttargetExists\ttargetToken\ttargetName\ttargetDeadKnown\ttargetDead\tattackable\tcastSuccess\tdeathToken\tdeathCount\tx\ty\tkillCreditNameHash\tkillCredits\tlootOpened\tchatOpen\tlootClosed\tskinKnown\tskinnable\tskinSuccess\tcastFailed\tfoodCount\ttargetReaction\tfacing\tclaimKnown\tclaimedByOther\ttargetCombatKnown\ttargetCombat\tvictimKnown\ttargetsPlayer\tgearKnown\tgearRed\tdurability\tactionKnown\tactionReady\tactionUsable\trangeKnown\tinRange\trangeError\tpetKnown\tpetExists\tpetDead\ttargetPetVictimKnown\ttargetTargetsPet\tcastingKnown\tcasting\tchanneling\tpetInputLocked\ttooClose\tpetUnderAttack\ttargetIsPlayer\tattackabilityKnown\tpetTargetsPlayer");
 
                 try
                 {
@@ -207,7 +207,7 @@ namespace WoWProbe
                     if(cancelled())return;
                     if(directPatrol||vendorFirst||repairFirst)File.Delete(vendorCheckpointPath+".patrol");
                     if(directPatrol)write("重置所属阶段生效，跳过NPC断点和位置推断，直接开始巡航。");
-                    long end=seconds<=0?long.MaxValue:clock.ElapsedMilliseconds+seconds*1000L;var deathRate=new QuickDeathRate();int reportedKills=0,reportedLoots=0,reportedSkins=0,frameSequence=-1,completedKills=0,completedLoots=0,completedSkins=0,recoveries=0;uint picturedToken=0,autoAttackToken=0;bool restMovementStopped=false;
+                    long end=seconds<=0?long.MaxValue:clock.ElapsedMilliseconds+seconds*1000L;var deathRate=new QuickDeathRate();int reportedKills=0,reportedLoots=0,reportedSkins=0,frameSequence=-1,completedKills=0,completedLoots=0,completedSkins=0,recoveries=0;bool petRecallSent=false;uint picturedToken=0,autoAttackToken=0,protectedPlayer=0;bool restMovementStopped=false;
                     QuickRecovery recovery=null;
                     long nextAura=0;bool auraUnknown=false;
                     QuickVendorEngine vendorTrip=null;bool vendorDefending=false,suppressFullBagSale=false;
@@ -241,8 +241,31 @@ namespace WoWProbe
                         if(observed.Sequence!=frameSequence)
                         {
                             frameSequence=observed.Sequence;
-                            frames.WriteLine(String.Join("\t",new object[]{DateTimeOffset.Now.ToString("HH:mm:ss.fff"),observed.Sequence,observed.Health,observed.InCombat,observed.PlayerDead,observed.PlayerGhost,observed.TargetExists,observed.TargetToken,observed.TargetName,observed.TargetDeadKnown,observed.TargetDead,observed.TargetCanAttack,observed.CastSuccess,observed.DeathToken,observed.TargetDeaths,observed.X,observed.Y,observed.KillCreditNameHash,observed.KillCredits,observed.LootOpened,observed.ChatOpen,observed.LootClosed,observed.SkinKnown,observed.Skinnable,observed.SkinSuccess,observed.CastFailed,observed.FoodCount,observed.TargetReaction,observed.Facing,observed.TargetClaimKnown,observed.TargetClaimedByOther,observed.TargetCombatKnown,observed.TargetInCombat,observed.TargetVictimKnown,observed.TargetTargetsPlayer,observed.GearKnown,observed.GearRed,observed.Durability,observed.KnownActionsMask,observed.ReadyActionsMask,observed.UsableActionsMask,observed.ActionRangeKnownMask,observed.ActionsInRangeMask,observed.RangeErrorActive,observed.PetStateKnown,observed.PetExists,observed.PetDead,observed.TargetPetVictimKnown,observed.TargetTargetsPet,observed.CastingKnown,observed.Casting,observed.Channeling,hunterState.Pet.InputLocked,observed.TooClose,observed.PetUnderAttack}));frames.Flush();
-                            if(observed.TargetExists&&observed.TargetToken!=picturedToken){picturedToken=observed.TargetToken;write("观察目标："+observed.TargetName+" token="+picturedToken+" reaction="+observed.TargetReaction);}
+                            frames.WriteLine(String.Join("\t",new object[]{DateTimeOffset.Now.ToString("HH:mm:ss.fff"),observed.Sequence,observed.Health,observed.InCombat,observed.PlayerDead,observed.PlayerGhost,observed.TargetExists,observed.TargetToken,observed.TargetName,observed.TargetDeadKnown,observed.TargetDead,observed.TargetCanAttack,observed.CastSuccess,observed.DeathToken,observed.TargetDeaths,observed.X,observed.Y,observed.KillCreditNameHash,observed.KillCredits,observed.LootOpened,observed.ChatOpen,observed.LootClosed,observed.SkinKnown,observed.Skinnable,observed.SkinSuccess,observed.CastFailed,observed.FoodCount,observed.TargetReaction,observed.Facing,observed.TargetClaimKnown,observed.TargetClaimedByOther,observed.TargetCombatKnown,observed.TargetInCombat,observed.TargetVictimKnown,observed.TargetTargetsPlayer,observed.GearKnown,observed.GearRed,observed.Durability,observed.KnownActionsMask,observed.ReadyActionsMask,observed.UsableActionsMask,observed.ActionRangeKnownMask,observed.ActionsInRangeMask,observed.RangeErrorActive,observed.PetStateKnown,observed.PetExists,observed.PetDead,observed.TargetPetVictimKnown,observed.TargetTargetsPet,observed.CastingKnown,observed.Casting,observed.Channeling,hunterState.Pet.InputLocked,observed.TooClose,observed.PetUnderAttack,observed.TargetIsPlayer,observed.AttackabilityKnown,observed.PetTargetsPlayer}));frames.Flush();
+                            if(observed.TargetExists&&observed.TargetToken!=picturedToken){picturedToken=observed.TargetToken;write("观察目标："+observed.TargetName+" token="+picturedToken+" reaction="+observed.TargetReaction+" 玩家="+(observed.AttackabilityKnown?observed.TargetIsPlayer.ToString():"未知"));}
+                        }
+                        if(!observed.PetTargetsPlayer)petRecallSent=false;
+                        if(observed.PetTargetsPlayer&&!observed.PlayerDead&&!observed.PlayerGhost&&!hunterState.Pet.InputLocked){
+                            searchMotion.Stop();
+                            if(!petRecallSent&&observed.ChatOpenKnown&&!observed.ChatOpen){
+                                input=guard();
+                                if(plan.NoChatCombat)Pulse(backend,QuickCombatHotkeys.Key(plan.StopAttackKey),QuickTimings.Press());
+                                else ChatChecked(backend,"/petfollow",null);
+                                write("宠物目标为玩家或玩家控制单位，暂停攻击。已请求召回，请核对停攻宏包含 /petfollow。");
+                                petRecallSent=true;
+                            }
+                            Pause(100);continue;
+                        }
+                        if(!QuickCombat.HostilePlayerSelected(observed))protectedPlayer=0;
+                        else if(protectedPlayer!=observed.TargetToken&&observed.ChatOpenKnown&&!observed.ChatOpen&&!hunterState.Pet.InputLocked){
+                            searchMotion.Stop();input=guard();
+                            var verify=read();
+                            if(!QuickCombat.HostilePlayerSelected(verify)||verify.TargetToken!=observed.TargetToken||!verify.ChatOpenKnown||verify.ChatOpen)continue;
+                            if(plan.NoChatCombat)Pulse(backend,QuickCombatHotkeys.Key(plan.StopAttackKey),QuickTimings.Press());
+                            else ChatChecked(backend,"/stopattack",null);
+                            protectedPlayer=observed.TargetToken;autoAttackToken=0;
+                            write("跳过敌对玩家 "+observed.TargetName+"，已发送停攻指令，不对玩家反击。");
+                            continue;
                         }
                         if(recovery!=null||observed.PlayerDead||observed.PlayerGhost)
                         {

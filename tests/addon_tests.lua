@@ -423,6 +423,17 @@ local function combatEnvironment()
     env.CanLootUnit=function(guid) eq(guid,env.UnitGUID()); return false,false end
     return env
 end
+test("WC3 pet targeting a player or controlled unit is reported independently",function()
+    local env=combatEnvironment()
+    env.UnitExists=function(unit)return unit=="pettarget" end
+    env.UnitIsPlayer=function(unit)return unit=="pettarget" end
+    local wp=load(env)
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],64),true)
+    env.UnitIsPlayer=function()return false end
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],64),false)
+    env.UnitPlayerControlled=function(unit)return unit=="pettarget" end
+    eq(has(wp.BuildCombatPacket(wp.BuildPacket())[119],64),true)
+end)
 test("WC3 pet state is passive and independent of target with unavailable APIs preserved",function()
     local env=combatEnvironment();local exists,dead=true,false
     env.UnitExists=function(unit)if unit=="pet" then return exists end;return false end
