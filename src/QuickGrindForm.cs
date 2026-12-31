@@ -8,7 +8,7 @@ namespace WoWProbe
     public sealed class QuickGrindForm:Form
     {
         readonly QuickHunterState hunterState=new QuickHunterState();
-        readonly QuickKillCounter killCounter=new QuickKillCounter();
+        readonly LootMeter sessionLoot=new LootMeter();readonly QuickKillCounter killCounter=new QuickKillCounter();
         readonly Label killTotal=new Label{Text="窗口累计击杀：0",AutoSize=true};
         readonly Button start=new Button{Text="开始自动打怪",AutoSize=true};
         readonly Button stop=new Button{Text="停止",AutoSize=true,Enabled=false};
@@ -33,7 +33,7 @@ namespace WoWProbe
         public QuickGrindForm(bool autoStart,bool passivePreview=false)
         {
             this.passivePreview=passivePreview;
-            Text="固定路线自动打怪 · 随机路线与定时休息版 0.8.136";Size=new Size(1080,820);MinimumSize=new Size(960,700);Font=new Font("Microsoft YaHei UI",10);StartPosition=FormStartPosition.CenterScreen;
+            Text="固定路线自动打怪 · 随机路线与定时休息版 0.8.137";Size=new Size(1080,820);MinimumSize=new Size(960,700);Font=new Font("Microsoft YaHei UI",10);StartPosition=FormStartPosition.CenterScreen;
             if(passivePreview){StartPosition=FormStartPosition.Manual;Location=new Point(-20000,-20000);}
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=4,ColumnCount=1,Padding=new Padding(12)};
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,70));layout.RowStyles.Add(new RowStyle(SizeType.Percent,70));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,112));layout.RowStyles.Add(new RowStyle(SizeType.Percent,30));Controls.Add(layout);
@@ -58,7 +58,7 @@ namespace WoWProbe
             Shown+=delegate{string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-patrol.json"),draft=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-patrol-recording.json");try{if(File.Exists(draft)&&( !File.Exists(path)||File.GetLastWriteTimeUtc(draft)>=File.GetLastWriteTimeUtc(path))){routeEditor.Bind(QuickRoutePlan.LoadRecording(draft));Append("已恢复上次录点草稿；可以继续保存当前巡航点，闭合后再开始。");}else if(File.Exists(path)){routeEditor.Bind(QuickRoutePlan.Load(path));Append(autoStart?"已载入本机上次巡航方案；已准备按当前路线自动开始。":"已载入本机上次方案；可录制路线或手动点击开始。");}else Append("走到A点点击“保存当前巡航点”，再走到B、C、D依次保存，最后闭合到起点。");}catch(Exception e){Append("方案未载入："+e.Message);return;}if(autoStart&&!passivePreview&&(File.Exists(path)||File.Exists(draft)))BeginInvoke((Action)(()=>{if(IsDisposed||closeWhenStopped||cancelled||(Native.GetAsyncKeyState((int)Keys.F12)&0x8000)!=0)return;Append("自动启动：读取已保存方案，倒计时后开始运行。");BeginRun();}));};
         }
         void CancelClockExitPlan(){if(clockExit==null||clockExit.Done)return;clockExit.Cancel();try{clockExit.Save(clockExitPath);}catch{}Append("定时退出计划已取消。");}
-        void Append(string message){if(IsDisposed||message.StartsWith("KeyDown")||message.StartsWith("KeyUp"))return;if(InvokeRequired){BeginInvoke((Action)(()=>Append(message)));return;}killTotal.Text="窗口累计击杀："+killCounter.Total;if(log.TextLength>70000)log.Text=log.Text.Substring(log.TextLength-40000);log.AppendText(DateTime.Now.ToString("HH:mm:ss")+" "+message+Environment.NewLine);}
+        void Append(string message){if(IsDisposed||message.StartsWith("KeyDown")||message.StartsWith("KeyUp"))return;if(InvokeRequired){BeginInvoke((Action)(()=>Append(message)));return;}if(message.StartsWith("拾取估值")){Text="练级 0.8.137 · "+message;return;}killTotal.Text="窗口累计击杀："+killCounter.Total;if(log.TextLength>70000)log.Text=log.Text.Substring(log.TextLength-40000);log.AppendText(DateTime.Now.ToString("HH:mm:ss")+" "+message+Environment.NewLine);}
         void BeginRun(bool vendorFirst=false,bool repairFirst=false)
         {
             if(worker!=null&&worker.IsAlive)return;
@@ -72,7 +72,8 @@ namespace WoWProbe
             }
             else clockExit=null;
             cancelled=false;start.Enabled=vendor.Enabled=repair.Enabled=resetStage.Enabled=cadence.Enabled=skinning.Enabled=routeEditor.Enabled=false;stop.Enabled=true;int interval=plan.SkillIntervalMs;bool useSkin=skinning.Checked;
-            worker=new Thread(()=>{string failure=null;try{var schedule=plan.TimedBreaks?breakSchedule:null;if(schedule!=null){schedule.Configure(plan);schedule.Activate(QuickBreakSchedule.ClockNow);}do{GrindCli.FocusGameWindow();if(schedule!=null&&schedule.Phase!="Online")GrindCli.ResumeScheduledBreak(schedule,plan,()=>cancelled,Append,breakPath,exit);if(cancelled||(exit!=null&&exit.Done))break;GrindCli.RunQuick(0,interval,()=>cancelled,Append,useSkin,plan,vendorFirst,repairFirst,killCounter,schedule,hunterState,exit);vendorFirst=repairFirst=false;}while(!cancelled&&(exit==null||!exit.Done)&&schedule!=null&&schedule.Phase!="Online");}catch(Exception ex){failure=ex.Message;if(failure.IndexOf("Emergency",StringComparison.OrdinalIgnoreCase)>=0)CancelClockExitPlan();Append("中断："+ex.Message);}finally{if(breakSchedule!=null){breakSchedule.Pause(QuickBreakSchedule.ClockNow);try{breakSchedule.Save(breakPath,true);}catch(Exception ex){Append("休息计时保存失败："+ex.Message);}}if(exit!=null&&exit.Done)try{exit.Save(clockExitPath);}catch{}if(!IsDisposed)BeginInvoke((Action)(()=>{worker=null;start.Enabled=vendor.Enabled=repair.Enabled=resetStage.Enabled=cadence.Enabled=skinning.Enabled=routeEditor.Enabled=true;bool exited=exit!=null&&exit.Done;if(!cancelled&&!closeWhenStopped&&!exited&&autoResume.Checked)resume.Interrupted(failure,resumeClock.ElapsedMilliseconds);stop.Enabled=resume.Pending;if(resume.Pending)Append("已进入自动监测，30秒后重试；人为操作中断需空闲"+idleSeconds.Value+"秒。停止/F12取消。");if(closeWhenStopped)Close();}));}});worker.IsBackground=true;worker.Start();
+            worker=new Thread(()=>{string failure=null;try{var schedule=plan.TimedBreaks?breakSchedule:null;if(schedule!=null){schedule.Configure(plan);schedule.Activate(QuickBreakSchedule.ClockNow);}do{GrindCli.FocusGameWindow();if(schedule!=null&&schedule.Phase!="Online")GrindCli.ResumeScheduledBreak(schedule,plan,()=>cancelled,Append,breakPath,exit);if(cancelled||(exit!=null&&exit.Done))break;GrindCli.RunQuick(0,interval,()=>cancelled,Append,useSkin,plan,vendorFirst,repairFirst,killCounter,schedule,hunterState,exit,sessionLoot);vendorFirst=repairFirst=false;}while(!cancelled&&(exit==null||!exit.Done)&&schedule!=null&&schedule.Phase!="Online");}catch(Exception ex){failure=ex.Message;if(failure.IndexOf("Emergency",StringComparison.OrdinalIgnoreCase)>=0)CancelClockExitPlan();Append("中断："+ex.Message);}finally{if(breakSchedule!=null){breakSchedule.Pause(QuickBreakSchedule.ClockNow);try{breakSchedule.Save(breakPath,true);}catch(Exception ex){Append("休息计时保存失败："+ex.Message);}}if(exit!=null&&exit.Done)try{exit.Save(clockExitPath);}catch{}if(!IsDisposed)BeginInvoke((Action)(()=>{worker=null;start.Enabled=vendor.Enabled=repair.Enabled=resetStage.Enabled=cadence.Enabled=skinning.Enabled=routeEditor.Enabled=true;bool exited=exit!=null&&exit.Done;if(!cancelled&&!closeWhenStopped&&!exited&&autoResume.Checked)resume.Interrupted(failure,resumeClock.ElapsedMilliseconds);stop.Enabled=resume.Pending;if(resume.Pending)Append("已进入自动监测，30秒后重试；人为操作中断需空闲"+idleSeconds.Value+"秒。停止/F12取消。");if(closeWhenStopped)Close();}));}});worker.IsBackground=true;worker.Start();
         }
     }
 }
+

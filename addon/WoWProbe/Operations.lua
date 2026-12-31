@@ -299,3 +299,59 @@ function P.CreateOperationsPanel()
     for i=0,383 do local t=panel:CreateTexture(nil,"OVERLAY");t:SetWidth(8);t:SetHeight(8);t:SetPoint("TOPLEFT",panel,"TOPLEFT",(i%32)*8,-floor(i/32)*8);P.operationsCells[i+1]=t end
     local label=panel:CreateFontString(nil,"OVERLAY","GameFontNormalSmall");label:SetPoint("TOPLEFT",panel,"TOPLEFT",0,-100);label:SetText("WoWProbe WO4 | passive operations")
 end
+
+-- LootMeter v1: cumulative personal loot, little-endian, two rows below WO4.
+do
+    local total, incomplete, dots = 0, 0, {}
+    local listener = CreateFrame("Frame")
+    local function render()
+        local panel = _G.WoWProbeOperationsPanel
+        if not panel then return end
+        local bytes = {total%256,math.floor(total/256)%256,math.floor(total/65536)%256,
+            math.floor(total/16777216)%256,incomplete%256,math.floor(incomplete/256)%256,173}
+        local sum=0
+        for i=1,7 do sum=(sum*31+bytes[i])%251 end
+        bytes[8]=sum
+        for i=0,63 do
+            local t=dots[i]
+            if not t then
+                t=panel:CreateTexture(nil,"OVERLAY")
+                t:SetSize(8,8)
+                t:SetPoint("TOPLEFT",panel,"TOPLEFT",8*(i%32),-128-8*math.floor(i/32))
+                dots[i]=t
+            end
+            local bit=math.floor(bytes[1+math.floor(i/8)]/2^(i%8))%2
+            t:SetColorTexture(bit,0,1-bit,1)
+        end
+    end
+    local function record(id,count,link,retry)
+        local info=C_Item and C_Item.GetItemInfo or GetItemInfo
+        local price=info and select(11,info(link))
+        if not price and retry<4 and C_Timer then
+            C_Timer.After(.5,function() record(id,count,link,retry+1) end)
+            return
+        end
+        local api=Auctionator and Auctionator.API and Auctionator.API.v1
+        local ok,ah=pcall(api and api.GetAuctionPriceByItemID,"WoWProbe",id)
+        if not ok or type(ah)~="number" or ah<=0 then ah=0 end
+        if ah==0 or not price then incomplete=incomplete+count end
+        total=total+math.floor(math.max(price or 0,ah)*count)
+        render()
+    end
+    listener:RegisterEvent("PLAYER_ENTERING_WORLD")
+    listener:RegisterEvent("CHAT_MSG_LOOT")
+    listener:SetScript("OnEvent",function(_,event,msg,_,_,_,_,_,_,_,_,_,_,guid)
+        if event=="PLAYER_ENTERING_WORLD" then render() return end
+        if guid and guid~="" and guid~=UnitGUID("player") then return end
+        local link=msg:match("(|Hitem:.-|h.-|h)")
+        if not link then return end
+        for _,fmt in pairs({LOOT_ITEM_SELF,LOOT_ITEM_SELF_MULTIPLE,LOOT_ITEM_PUSHED_SELF,LOOT_ITEM_PUSHED_SELF_MULTIPLE}) do
+            local prefix=fmt:match("^(.-)%%")
+            if prefix and #prefix>0 and msg:sub(1,#prefix)==prefix then
+                local id=tonumber(link:match("item:(%d+)"))
+                if id then record(id,tonumber(msg:match("[xX×]%s*(%d+)%D*$")) or 1,link,0) end
+                return
+            end
+        end
+    end)
+end

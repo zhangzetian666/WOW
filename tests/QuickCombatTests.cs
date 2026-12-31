@@ -116,7 +116,21 @@ class QuickCombatTests
             c=WaitUntil(e,o,ref clock,12800);Check(c.Key==56&&!state.Pet.InputLocked);e.HunterInputCompleted(c);Check(!e.HunterRecoveryPending);
             bool resumed=false;for(int t=12900;t<16000;t+=100){c=Step(e,o,t);Check(c.Action!=QuickAction.Food&&c.Action!=QuickAction.Drink&&c.Action!=QuickAction.HunterAspect);if(c.Action==QuickAction.Skill){resumed=true;break;}}Check(resumed);
         });
-        Test("fixed E Q eight ignores living dead missing unknown pet and configured alternate keys",()=>{
+        Test("pet first holds Q then eats before aspect",()=>{
+            long clock=0;var o=Observation();o.Health=55;o.FoodCount=2;
+            var state=new QuickHunterState(()=>clock);state.Pet.Configure(true,"Q");state.Pet.PetFirst=true;state.Pet.PlayerDied();
+            var e=Hunter(o,state,true);var c=Step(e,o,0);Check(c.Key==69&&QuickCombat.Matches(c,o));e.HunterInputCompleted(c);
+            c=WaitUntil(e,o,ref clock,1500);Check(c.Key==81);e.HunterInputCompleted(c);
+            Check(WaitUntil(e,o,ref clock,12400).Action==QuickAction.None);
+            Check(WaitUntil(e,o,ref clock,12500).Action==QuickAction.Food);
+            o.Health=100;Step(e,o,12600);Check(Step(e,o,12700).Key==56);
+        });
+        Test("loot excludes ghost time and inactive deltas",()=>{
+            var m=new LootMeter();Action<string> log=s=>{};
+            m.Tick(0,true,0,log);m.Tick(1000,true,100,log);m.Tick(2000,false,100,log);
+            m.Tick(60000,true,500,log);m.Tick(61000,true,550,log);
+            Check(m.ActiveMs==2000&&m.Copper==150);
+        });        Test("fixed E Q eight ignores living dead missing unknown pet and configured alternate keys",()=>{
             for(int kind=0;kind<4;kind++){
                 long clock=0;var o=Observation();o.PetStateKnown=kind!=0;o.PetExists=kind>=2;o.PetDead=kind==3;
                 var state=new QuickHunterState(()=>clock);state.Pet.Configure(true,"R","T",true);state.Pet.PlayerDied();var e=Hunter(o,state,true);
@@ -626,3 +640,4 @@ class QuickCombatTests
         Console.WriteLine("Quick combat tests: "+passed+" passed, "+failed+" failed. Fake observations only.");return failed==0?0:1;
     }
 }
+

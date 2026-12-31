@@ -26,7 +26,7 @@ namespace WoWProbe
         static Heartbeat heartbeat = new Heartbeat();
         static WindowInfo target; static Rectangle client;
         static int cell = 8; static Point firstCenter; static bool located;
-        static long capturedAt = -1; static string logPath;
+        static long goldFrame=-1; static long capturedAt = -1; static string logPath;
         static object gate = new object();
         static StreamWriter logFile;
 
@@ -108,12 +108,12 @@ namespace WoWProbe
             MouseLookInput.Run(dx,dy,ensure,held,()=>Native.SendMouseButton(true,false),()=>Native.SendMouseButton(true,true),Native.MoveMouseRelative,ms=>Pause(ms));
         }
 
-        internal static void RunQuick(int seconds, int interval, Func<bool> cancelled, Action<string> report,bool skinning=false,QuickRoutePlan plan=null,bool vendorFirst=false,bool repairFirst=false,QuickKillCounter killCounter=null,QuickBreakSchedule breakSchedule=null,QuickHunterState hunterState=null,QuickClockExit clockExit=null)
+        internal static void RunQuick(int seconds, int interval, Func<bool> cancelled, Action<string> report,bool skinning=false,QuickRoutePlan plan=null,bool vendorFirst=false,bool repairFirst=false,QuickKillCounter killCounter=null,QuickBreakSchedule breakSchedule=null,QuickHunterState hunterState=null,QuickClockExit clockExit=null,LootMeter sessionLoot=null)
         {
             if(hunterState==null)hunterState=new QuickHunterState();
             int intervalMax=plan==null?0:plan.SkillIntervalMaxEffective;
             if(killCounter==null)killCounter=new QuickKillCounter();killCounter.BeginRun();
-            if(plan==null)throw new InvalidOperationException("请先手动配置固定打怪巡航路线，再点击开始。");plan.Validate(true);plan=plan.Clone();hunterState.Pet.Configure(plan.RevivePetAfterDeath,plan.RevivePetKey,plan.SummonPetKey,plan.RevivePetWithCommand);
+            if(plan==null)throw new InvalidOperationException("请先手动配置固定打怪巡航路线，再点击开始。");plan.Validate(true);plan=plan.Clone();hunterState.Pet.PetFirst=plan.PetFirst;hunterState.Pet.Configure(plan.RevivePetAfterDeath,plan.RevivePetKey,plan.SummonPetKey,plan.RevivePetWithCommand);
             string vendorCheckpointPath=QuickVendorCheckpoint.LocalPath;
             bool directPatrol=!vendorFirst&&!repairFirst&&File.Exists(vendorCheckpointPath+".patrol");
             var savedTrip=QuickVendorCheckpoint.Load(vendorCheckpointPath);
@@ -167,7 +167,7 @@ namespace WoWProbe
                     if(clockExit!=null)write(clockExit.Summary);
                     if(plan.RandomRoutes){string variants=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"random-routes");QuickRouteVariants.Export(variants,"patrol",QuickRouteVariants.For(plan,plan.Route,20));if(plan.Vendor.RouteComplete)QuickRouteVariants.Export(variants,"npc",QuickRouteVariants.For(plan,QuickRouteVariants.Service(plan,plan.Vendor),10));}
                     if(plan.RevivePetAfterDeath&&!anchor.PetCallFeedbackSupported)throw new InvalidOperationException("召唤/复活宠物需要新版状态数据，请/reload加载0.5.16插件。");
-                    if(plan.RevivePetAfterDeath)write("宠物恢复已启用：循环中宝宝死亡优先复活；角色复活后吃喝至满血，固定E→Q→等待11秒→8雄鹰守护，然后循环打怪；平时宝宝死亡先完成战斗，脱战复活后同样静候11秒。");
+                    if(plan.RevivePetAfterDeath)write(plan.PetFirst?"角色复活后E→Q→静候11秒→吃喝→8→巡航":"宠物恢复已启用：循环中宝宝死亡优先复活；角色复活后吃喝至满血，固定E→Q→等待11秒→8雄鹰守护，然后循环打怪；平时宝宝死亡先完成战斗，脱战复活后同样静候11秒。");
                     if((plan.HunterMode||plan.RangedCombat)&&!anchor.PetVictimSupported)write("近战协助宠物需要/reload加载0.5.17；当前缺少宠物受袭身份，不猜测其他玩家的怪物。");
                     if(plan.HunterMode&&(!anchor.ExtendedActionRanges||!anchor.RangeErrorSupported||!anchor.ExtendedActionStates))throw new InvalidOperationException("猎人模式需要新版射程和技能冷却数据，请在游戏输入/reload加载0.5.14插件后开始。");
                     if(plan.HunterMode)write("猎人模式：复活后恢复满血按8雄鹰守护；战斗中实际掉血才切换1、2；正常按技能行执行，冷却等待、距离不足先接近。");
@@ -210,7 +210,7 @@ namespace WoWProbe
                     long end=seconds<=0?long.MaxValue:clock.ElapsedMilliseconds+seconds*1000L;var deathRate=new QuickDeathRate();int reportedKills=0,reportedLoots=0,reportedSkins=0,frameSequence=-1,completedKills=0,completedLoots=0,completedSkins=0,recoveries=0;bool petRecallSent=false;uint picturedToken=0,autoAttackToken=0,protectedPlayer=0;bool restMovementStopped=false;
                     QuickRecovery recovery=null;
                     long nextAura=0;bool auraUnknown=false;
-                    QuickVendorEngine vendorTrip=null;bool vendorDefending=false,suppressFullBagSale=false;
+                    var meter=sessionLoot??new LootMeter();meter.Resume();QuickVendorEngine vendorTrip=null;bool vendorDefending=false,suppressFullBagSale=false;
                     int routeRevision=0;bool breakPendingLogged=false;
                     long recoveryLoadingUntil=-1,observationLostAt=-1;
                     while((clock.ElapsedMilliseconds<end||vendorTrip!=null||recovery!=null)&&!cancelled())
@@ -235,7 +235,7 @@ namespace WoWProbe
                             input=guard();Thread.Sleep(80);continue;
                         }
                         if(observationLostAt>=0){observationLostAt=-1;write("游戏状态已恢复，继续核验当前动作。");}
-                        hunterState.Observe(observed);
+                        meter.Tick(clock.ElapsedMilliseconds,!observed.PlayerDead&&!observed.PlayerGhost&&recovery==null&&vendorTrip==null&&savedTrip==null,goldFrame,write);hunterState.Observe(observed);
                         searchMotion.Observe(observed);
                         if(breakSchedule!=null&&breakSchedule.RequestLogout(observed.InCombat,observed.PlayerDead||observed.PlayerGhost||recovery!=null||hunterState.Pet.Required,observed.Casting||observed.Channeling)){searchMotion.Stop();CancelQuickMovement(backend,hunterState.Pet);breakSchedule.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-session.json"),true);write("已脱战，转入定时下线流程；NPC断点保留。");return;}
                         if(observed.Sequence!=frameSequence)
@@ -1039,7 +1039,7 @@ namespace WoWProbe
                 long moment = clock.ElapsedMilliseconds;
                 using (var image = Native.Capture(wide))
                 {
-                    var bytes = PixelCodec.Decode(image, cell / 2, cell / 2, cell);
+                    goldFrame=LootMeter.Decode(image,cell);var bytes = PixelCodec.Decode(image, cell / 2, cell / 2, cell);
                     var parsed = ProbePacket.Decode(bytes);
                     CombatPacket extra = null;
                     OperationsPacket ops=null;
@@ -1174,3 +1174,4 @@ namespace WoWProbe
         }
     }
 }
+

@@ -8,7 +8,7 @@ namespace WoWProbe
     {
         public bool CorrectReach,PetApproach;public bool PatrolScan;public bool AttackHostile;public bool MeleeConfirmed;public bool RangedSkill;public bool AllowApproach;public bool InputStarted;
         public bool Counterattack,RequireLootable,HunterSkill,HunterDefense,HunterPetMelee,CloseFallback,Riposte;public int HealthAtIssue;
-        public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
+        public bool UsePetReviveChat,PriorityPetRecovery,FixedPostDeath,EarlyPet;public bool CastFailuresKnown;public uint CastFailuresAtIssue;
         public QuickAction Action; public ushort Key; public uint Token;public HashSet<uint> IgnoredTargets; public string Reason,SelectName;public int Hold;public bool Report,MouseTurn,RouteMovement,PauseForward,CombatRecovery;public QuickRouteFollower RouteContext;
     }
 
@@ -239,7 +239,7 @@ namespace WoWProbe
             if(o.BagFull&&!o.InCombat&&!permitFullBags&&!HunterRecoveryPending)return Stop("背包已满。");
             if(o.Health<0||o.Health>100)return Stop("生命值不可读，不能确认恢复完成。");
             if(!MapIdentity.Matches(o.MapId,o.MapMode,o.Zone,map,mode,zone))return Stop("地图发生变化。");
-            if(hunterState.Pet.PriorityRequired&&(!o.InCombat||hunterState.Pet.Waiting)||hunterState.Pet.PostDeathStarted)
+            if(hunterState.Pet.PetFirst&&hunterState.Pet.PostDeathRequired&&hunterState.Pet.InputLocked){var hold=hunterState.Pet.WaitForRevive(o,now);if(hold!=null)return hold;} if(hunterState.Pet.EarlySummon&&!o.InCombat||hunterState.Pet.PriorityRequired&&(!o.InCombat||hunterState.Pet.Waiting)||hunterState.Pet.PostDeathStarted)
             {
                 if(!o.CastingKnown)return Stop("施法状态不可读。");
                 if(sequence==o.Sequence)return Cmd(QuickAction.None,"等待新一帧宠物状态。",0);sequence=o.Sequence;
@@ -776,7 +776,7 @@ namespace WoWProbe
             if(forbidden&&(c.Action==QuickAction.Skill||c.Action==QuickAction.Face||c.Action==QuickAction.Defensive||
                 c.Action==QuickAction.CounterTurn||c.Action==QuickAction.CounterStep||c.Action==QuickAction.RouteProbe||c.Counterattack))return false;
             if(!ownedChat&&o.ChatOpenKnown&&o.ChatOpen)return false;
-            if(c.FixedPostDeath)return o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling)&&(c.Action==QuickAction.HunterSummonPet?!o.InCombat&&o.Health==100:c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterAspect);
+            if(c.FixedPostDeath)return o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling)&&(c.Action==QuickAction.HunterSummonPet?!o.InCombat&&(c.EarlyPet||o.Health==100):c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterAspect);
             if(c.Action==QuickAction.HunterRevivePet||c.Action==QuickAction.HunterSummonPet)return (!o.InCombat||c.InputStarted)&&o.Health>0&&o.Health<=100&&o.CastingKnown&&(c.InputStarted||!o.Casting&&!o.Channeling&&o.PetStateKnown&&(c.Action==QuickAction.HunterRevivePet?(o.PetDead||c.PriorityPetRecovery&&!o.PetExists):!o.PetDead));
             if(c.Action==QuickAction.HunterAspect)return !o.InCombat&&o.Health==100&&o.CastingKnown&&!o.Casting&&!o.Channeling;
             if(c.HunterSkill)
