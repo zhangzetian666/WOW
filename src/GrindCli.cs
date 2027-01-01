@@ -189,6 +189,8 @@ namespace WoWProbe
                     }
                     else write("跑尸按实际死亡点导航，不要求另行录制墓地路线。");
                     if(recoveryRoute!=null&&plan.RandomRoutes)QuickRouteVariants.Export(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"random-routes"),"corpse",QuickRouteVariants.For(plan,recoveryRoute,5));
+                    if(plan.UseSecondCorpse&&(recoveryRoute==null||!QuickRecovery.RouteMatches(plan.SecondCorpseRoute,anchor)))throw new InvalidOperationException("请为当前地图录制两条跑尸路线。");
+                    if(plan.UseSecondCorpse)write("已启用双墓地，释放灵魂后按起点选择录制原路。");
                     if(recoveryRoute!=null)write("已加载跑尸路线；沿已录路点返回，再接近本轮死亡点，不与灵魂医者交互。");
                     write(plan.NoChatCombat?"战斗无聊天模式：开始攻击="+plan.StartAttackKey+"，上一个目标="+plan.LastTargetKey+"，停止攻击="+plan.StopAttackKey+"；拾取F、剥皮"+(!skinning?"已关闭":plan.SkinWithInteract?"F交互":"7技能键")+"。":"战斗命令模式；可在技能设置配置快捷键后启用无聊天模式。");
                     if(!plan.HunterMode&&!plan.RangedCombat)write("还击优先：主动作条第10格放还击、绑定0；更新插件并/reload后输入 /wowprobe riposte on 启用本次会话反馈。未启用或状态未知时不会盲按0。");
@@ -275,8 +277,9 @@ namespace WoWProbe
                                 CancelQuickMovement(backend,hunterState.Pet);
                                 if(!deathRate.TryRecover(clock.ElapsedMilliseconds))throw new InvalidOperationException("10分钟内连续三次复活后再次死亡，停止检查装备、补给及怪物强度。");recoveries++;
                                 if(observed.PlayerDead&&!observed.PlayerGhost){RouteFiles.Save(prefix+"-death-"+recoveries+".json",new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{map_id=observed.MapId,map_mode=observed.MapMode,zone=observed.Zone,x=observed.X,y=observed.Y,recorded_at=DateTimeOffset.Now.ToString("o"),source="observed_player_death"}));write("已记录实际死亡坐标；释放后保持幽魂，回死亡点接受尸体复活，不与灵魂医者交互。");}
-                                var route=recoveryRoute;if(route!=null&&plan.RandomRoutes){var variants=QuickRouteVariants.For(plan,route,5);int choice=QuickRandom.Next(variants.Count);route=variants[choice];write("跑尸选择："+QuickRandom.Label(choice));}
+                                var route=recoveryRoute;if(route!=null&&plan.RandomRoutes&&!plan.UseSecondCorpse){var variants=QuickRouteVariants.For(plan,route,5);int choice=QuickRandom.Next(variants.Count);route=variants[choice];write("跑尸选择："+QuickRandom.Label(choice));}
                                 recovery=new QuickRecovery(route,plan.Calibration.Clone(),observed,true);
+                                if(plan.UseSecondCorpse)recovery.EnableSecond(plan.SecondCorpseRoute,observed.PlayerGhost,s=>write(s));
                                 write("确认死亡/幽魂，开始第"+recoveries+"次跑尸复活。");
                             }
                             read();var op=ReadOperations();var rc=recovery.Step(op,clock.ElapsedMilliseconds);

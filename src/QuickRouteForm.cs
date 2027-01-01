@@ -46,10 +46,14 @@ namespace WoWProbe
         readonly string recordingPath;
         readonly TabControl tabs=new TabControl{Dock=DockStyle.Fill};
         readonly QuickServiceRoutePanel vendorRoute,repairRoute;
+        readonly CheckBox useSecond=new CheckBox{AutoSize=true,Text="启用第二条跑尸路线（按幽魂起点自动选择）"};
+        readonly QuickServiceRoutePanel secondPanel;
+        QuickVendorSettings secondSettings=new QuickVendorSettings();
+        RouteDocument secondDocument;
         readonly QuickServiceRoutePanel corpseRoute;QuickVendorSettings corpseSettings=new QuickVendorSettings();
         string CorpsePath {get{return Path.Combine(Path.GetDirectoryName(recordingPath),"quick-corpse-route.json");}}
         public event Action ServiceRecordingChanged;
-        public bool RecordingServiceRoute {get{return vendorRoute!=null&&vendorRoute.IsRecording||repairRoute!=null&&repairRoute.IsRecording||corpseRoute!=null&&corpseRoute.IsRecording;}}
+        public bool RecordingServiceRoute {get{return vendorRoute!=null&&vendorRoute.IsRecording||repairRoute!=null&&repairRoute.IsRecording||corpseRoute!=null&&corpseRoute.IsRecording||secondPanel!=null&&secondPanel.IsRecording;}}
         public QuickRouteEditor()
             :this(null,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"quick-patrol-recording.json")){}
         public QuickRouteEditor(Func<FarmObservation> reader,string path)
@@ -57,7 +61,8 @@ namespace WoWProbe
             readCurrent=reader;recordingPath=path;
             Dock=DockStyle.Fill;
             vendorRoute=CreateServicePanel(false);repairRoute=CreateServicePanel(true);
-            corpseRoute=new QuickServiceRoutePanel(()=>ReadCurrent(true),()=>readCurrent!=null?readCurrent():GrindCli.ReadTelemetry(),ReadEditor,()=>corpseSettings.Clone(),s=>{corpseSettings=s.Clone();corpseRoute.Bind(s);},SaveCorpseRoute,UpdateRecordingState,()=>vendorRoute.IsRecording||repairRoute.IsRecording,readCurrent==null,true);
+            secondPanel=new QuickServiceRoutePanel(()=>ReadCurrent(true),()=>readCurrent!=null?readCurrent():GrindCli.ReadTelemetry(),ReadEditor,()=>secondSettings.Clone(),s=>{secondSettings=s.Clone();secondPanel.Bind(s);},SaveSecond,UpdateRecordingState,()=>vendorRoute.IsRecording||repairRoute.IsRecording||corpseRoute.IsRecording,readCurrent==null,true);
+            corpseRoute=new QuickServiceRoutePanel(()=>ReadCurrent(true),()=>readCurrent!=null?readCurrent():GrindCli.ReadTelemetry(),ReadEditor,()=>corpseSettings.Clone(),s=>{corpseSettings=s.Clone();corpseRoute.Bind(s);},SaveCorpseRoute,UpdateRecordingState,()=>secondPanel.IsRecording||vendorRoute.IsRecording||repairRoute.IsRecording,readCurrent==null,true);
             Controls.Add(tabs);
             skinWithInteract.Enabled=false;SkinningToggle.CheckedChanged+=delegate{skinWithInteract.Enabled=SkinningToggle.Checked;};
             var routeTab=new TabPage("固定巡航点");var settingsTab=new TabPage("本机地图与移动参数");tabs.TabPages.Add(routeTab);tabs.TabPages.Add(settingsTab);
@@ -71,7 +76,7 @@ namespace WoWProbe
             var restTab=new TabPage("恢复设置");tabs.TabPages.Add(restTab);var restPanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10)};restTab.Controls.Add(restPanel);var restRow=Row();restRow.AutoSize=true;L(restRow,"脱战血量低于（%）");restRow.Controls.Add(restBelow);L(restRow,"回蓝快捷键（饮水或食物）");restRow.Controls.Add(drinkKey);restPanel.Controls.Add(restRow);
             var manaRow=Row();manaRow.AutoSize=true;L(manaRow,"脱战蓝量低于（%，0关闭）");manaRow.Controls.Add(manaBelow);L(manaRow,"恢复至（%）");manaRow.Controls.Add(manaResume);restPanel.Controls.Add(manaRow);restPanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(780,0),Text="启用宠物恢复时，角色复活等满血，固定E、Q、等待11秒、8雄鹰守护后继续。\n自动吃喝已启用。把食物放在主动作条第12格（=键）。\n低蓝时按回蓝键，达到目标即可继续。若同时触发回血，还需等满血。\n回蓝键支持数字、字母、-、= 或 F1–F11。非蓝量职业不触发。\n吃喝期间受到攻击优先反击，脱战后重新恢复。食物耗尽时原地自然回血；有食物但60秒未恢复会提示重试。"});
             tabs.TabPages.Add(ServiceTab(true));
-            var corpseTab=new TabPage("跑尸路线");var corpsePanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10),AutoScroll=true};corpseTab.Controls.Add(corpsePanel);corpsePanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(760,0),Text="在墓地点击开始录制，绕过障碍走到打怪区后点击结束录制即可保存；存活或灵魂状态均可，中途复活不影响录制。\n录制期间不会自动移动。死亡后沿此路线跑尸，不与灵魂医者复活。保存方案会包含本地图的跑尸路线，载入后自动恢复。"});corpsePanel.Controls.Add(corpseRoute);tabs.TabPages.Add(corpseTab);
+            var corpseTab=new TabPage("跑尸路线");var corpsePanel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10),AutoScroll=true};corpseTab.Controls.Add(corpsePanel);corpsePanel.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(760,0),Text="在墓地点击开始录制，绕过障碍走到打怪区后点击结束录制即可保存；存活或灵魂状态均可，中途复活不影响录制。\n录制期间不会自动移动。死亡后沿此路线跑尸，不与灵魂医者复活。保存方案会包含本地图的跑尸路线，载入后自动恢复。"});corpsePanel.Controls.Add(new Label{Text="路线一（默认）",AutoSize=true});corpsePanel.Controls.Add(corpseRoute);corpsePanel.Controls.Add(useSecond);corpsePanel.Controls.Add(secondPanel);tabs.TabPages.Add(corpseTab);
             if(File.Exists(CorpsePath)){try{var r=RouteStore.Load(CorpsePath);if(r.RouteType=="corpse_run"){corpseSettings=new QuickVendorSettings{Enabled=true,RouteComplete=true,Points=r.Points,X=r.Points[r.Points.Count-1].X,Y=r.Points[r.Points.Count-1].Y};corpseRoute.Bind(corpseSettings);}}catch(Exception ex){corpsePanel.Controls.Add(new Label{AutoSize=true,Text="旧跑尸路线未载入："+ex.Message});}}
             for(int i=0;i<5;i++){var row=Row();row.AutoSize=true;L(row,"技能行"+(i+1)+"（按键顺序）");row.Controls.Add(i==0?openingKeys:extraSkillRows[i-1]);skillPanel.Controls.Add(row);}
             var sk2=Row();sk2.AutoSize=true;L(sk2,"技能间隔下限（秒）");sk2.Controls.Add(skillSeconds);L(sk2,"上限（秒）");sk2.Controls.Add(skillSecondsMax);skillPanel.Controls.Add(sk2);
@@ -109,7 +114,7 @@ namespace WoWProbe
         {return new QuickServiceRoutePanel(Current,()=>readCurrent!=null?readCurrent():GrindCli.ReadTelemetry(),ReadEditor,()=>ServiceSettings(repair),s=>{ApplyService(repair,s);if(s.RouteComplete)ApplyService(!repair,s.Clone());},()=>{QuickRoutePlan.SaveRecording(recordingPath,ReadEditor());AutoExport();},UpdateRecordingState,()=>repair?vendorRoute!=null&&vendorRoute.IsRecording:repairRoute!=null&&repairRoute.IsRecording,readCurrent==null);}
         void UpdateRecordingState()
         {
-            bool active=RecordingServiceRoute;foreach(TabPage page in tabs.TabPages)page.Enabled=!active||page.Text=="自动售卖"&&vendorRoute.IsRecording||page.Text=="自动修理"&&repairRoute.IsRecording||page.Text=="跑尸路线"&&corpseRoute.IsRecording;
+            bool active=RecordingServiceRoute;foreach(TabPage page in tabs.TabPages)page.Enabled=!active||page.Text=="自动售卖"&&vendorRoute.IsRecording||page.Text=="自动修理"&&repairRoute.IsRecording||page.Text=="跑尸路线"&&(corpseRoute.IsRecording||secondPanel.IsRecording);useSecond.Enabled=!active;
             vendorEnabled.Enabled=repairEnabled.Enabled=!active;
             if(!active){Preview();AutoExport();}if(ServiceRecordingChanged!=null)ServiceRecordingChanged();
         }
@@ -122,7 +127,7 @@ namespace WoWProbe
         public void EnableAutoVendor(){vendorEnabled.Checked=true;}
         public void EnableAutoRepair(){repairEnabled.Checked=true;}
         public QuickRoutePlan ReadPlan(bool live)
-        {if(RecordingServiceRoute)throw new InvalidOperationException("请先结束NPC路线录制，再开始打怪或执行售卖修理。");var p=ReadEditor();p.Validate(live);return p;}
+        {if(RecordingServiceRoute)throw new InvalidOperationException("请先结束NPC路线录制，再开始打怪或执行售卖修理。");if(useSecond.Checked&&(secondDocument==null||!File.Exists(CorpsePath)))throw new InvalidOperationException("请先录制两条跑尸路线或取消勾选。");var p=ReadEditor();p.Validate(live);return p;}
         QuickRoutePlan ReadEditor()
         {
             grid.EndEdit();uint id;if(!UInt32.TryParse(mapId.Text,out id)||id==0)throw new FormatException("请先读取或输入地图ID。");
@@ -133,7 +138,7 @@ namespace WoWProbe
                 if(!Double.TryParse(Convert.ToString(row.Cells[1].Value),NumberStyles.Float,CultureInfo.InvariantCulture,out x)||!Double.TryParse(Convert.ToString(row.Cells[2].Value),NumberStyles.Float,CultureInfo.InvariantCulture,out y)||!NavigationMath.InRange(x,0,100)||!NavigationMath.InRange(y,0,100))throw new FormatException("第"+(row.Index+1)+"点必须输入0–100的X、Y坐标。");
                 r.Points.Add(new Waypoint{X=x/100,Y=y/100,Tolerance=(double)tolerance.Value/100});
             }
-            var p=new QuickRoutePlan{SkillRows=new[]{openingKeys.Text,extraSkillRows[0].Text,extraSkillRows[1].Text,extraSkillRows[2].Text,extraSkillRows[3].Text},OrderedPatrol=patrolMode.SelectedIndex==1,RandomRoutes=randomRoutes.Checked,TimedBreaks=timedBreaks.Checked,StayOfflineAfterLogout=stayOffline.Checked,RouteVariation=(double)routeVariation.Value/100,RandomRouteSeed=variationSeed,MaintainTrueshot=aura.Checked,TrueshotKey=auraKey.Text.Trim(),HunterMode=hunterMode.Checked,PetFirst=petFirst.Checked,RevivePetAfterDeath=revivePet.Checked,RevivePetWithCommand=revivePetWithCommand.Checked,RevivePetKey=revivePetKey.Text.Trim(),SummonPetKey=summonPetKey.Text.Trim(),UseRogueVanish=rogueVanish.Checked,RangedCombat=combatStyle.SelectedIndex==1,AttackHostile=attackHostile.Checked,ForbiddenTargets=forbiddenTargets.Text.Trim(),NoChatCombat=noChatCombat.Checked,SkinningEnabled=SkinningToggle.Checked,SkinWithInteract=skinWithInteract.Checked,StartAttackKey=startAttackKey.Text.Trim(),LastTargetKey=lastTargetKey.Text.Trim(),StopAttackKey=stopAttackKey.Text.Trim(),Route=r,CorridorWidth=(double)corridor.Value/100,CombatRadius=(double)chase.Value/100,OpeningKeys=QuickCombat.CleanKeys(openingKeys.Text,true),LoopKeys=QuickCombat.CleanKeys(loopKeys.Text,false),SkillIntervalMs=(int)(skillSeconds.Value*1000),SkillIntervalMaxMs=(int)(skillSecondsMax.Value*1000),OnlineHoursMin=(double)onlineHoursMin.Value,OnlineHoursMax=(double)onlineHoursMax.Value,OfflineHoursMin=(double)offlineHoursMin.Value,OfflineHoursMax=(double)offlineHoursMax.Value,ClockExitEnabled=clockExitEnabled.Checked,ClockExitFrom=clockExitFrom.Text.Trim(),ClockExitTo=clockExitTo.Text.Trim(),ManaBelowPercent=(int)manaBelow.Value,ManaResumePercent=(int)manaResume.Value,RestBelowPercent=(int)restBelow.Value,DrinkKey=drinkKey.Text,Calibration=new NavigationCalibration{MapId=id,MapMode=r.MapMode,Zone=r.Zone,AxisScale=(double)axis.Value,FacingSign=sign.SelectedIndex==0?-1:1,FacingOffset=(double)offset.Value,TurnRadiansPerSecond=(double)turn.Value,ForwardUnitsPerSecond=(double)speed.Value,Confirmed=confirmed.Checked}};
+            var p=new QuickRoutePlan{SkillRows=new[]{openingKeys.Text,extraSkillRows[0].Text,extraSkillRows[1].Text,extraSkillRows[2].Text,extraSkillRows[3].Text},OrderedPatrol=patrolMode.SelectedIndex==1,RandomRoutes=randomRoutes.Checked,TimedBreaks=timedBreaks.Checked,StayOfflineAfterLogout=stayOffline.Checked,RouteVariation=(double)routeVariation.Value/100,RandomRouteSeed=variationSeed,MaintainTrueshot=aura.Checked,TrueshotKey=auraKey.Text.Trim(),HunterMode=hunterMode.Checked,SecondCorpseRoute=secondDocument,UseSecondCorpse=useSecond.Checked&&secondDocument!=null,PetFirst=petFirst.Checked,RevivePetAfterDeath=revivePet.Checked,RevivePetWithCommand=revivePetWithCommand.Checked,RevivePetKey=revivePetKey.Text.Trim(),SummonPetKey=summonPetKey.Text.Trim(),UseRogueVanish=rogueVanish.Checked,RangedCombat=combatStyle.SelectedIndex==1,AttackHostile=attackHostile.Checked,ForbiddenTargets=forbiddenTargets.Text.Trim(),NoChatCombat=noChatCombat.Checked,SkinningEnabled=SkinningToggle.Checked,SkinWithInteract=skinWithInteract.Checked,StartAttackKey=startAttackKey.Text.Trim(),LastTargetKey=lastTargetKey.Text.Trim(),StopAttackKey=stopAttackKey.Text.Trim(),Route=r,CorridorWidth=(double)corridor.Value/100,CombatRadius=(double)chase.Value/100,OpeningKeys=QuickCombat.CleanKeys(openingKeys.Text,true),LoopKeys=QuickCombat.CleanKeys(loopKeys.Text,false),SkillIntervalMs=(int)(skillSeconds.Value*1000),SkillIntervalMaxMs=(int)(skillSecondsMax.Value*1000),OnlineHoursMin=(double)onlineHoursMin.Value,OnlineHoursMax=(double)onlineHoursMax.Value,OfflineHoursMin=(double)offlineHoursMin.Value,OfflineHoursMax=(double)offlineHoursMax.Value,ClockExitEnabled=clockExitEnabled.Checked,ClockExitFrom=clockExitFrom.Text.Trim(),ClockExitTo=clockExitTo.Text.Trim(),ManaBelowPercent=(int)manaBelow.Value,ManaResumePercent=(int)manaResume.Value,RestBelowPercent=(int)restBelow.Value,DrinkKey=drinkKey.Text,Calibration=new NavigationCalibration{MapId=id,MapMode=r.MapMode,Zone=r.Zone,AxisScale=(double)axis.Value,FacingSign=sign.SelectedIndex==0?-1:1,FacingOffset=(double)offset.Value,TurnRadiansPerSecond=(double)turn.Value,ForwardUnitsPerSecond=(double)speed.Value,Confirmed=confirmed.Checked}};
             p.Vendor=ServiceSettings(false);p.Repair=ServiceSettings(true);
             if(p.Vendor.RouteComplete&&!p.Repair.RouteComplete){p.Repair=p.Vendor.Clone();}
             else if(p.Repair.RouteComplete&&!p.Vendor.RouteComplete){p.Vendor=p.Repair.Clone();}
@@ -149,7 +154,7 @@ namespace WoWProbe
             openingKeys.Text=p.SkillRows==null?(String.IsNullOrWhiteSpace(p.OpeningKeys)?p.LoopKeys:p.OpeningKeys):p.SkillRows[0];for(int i=0;i<4;i++)extraSkillRows[i].Text=p.SkillRows==null?"":p.SkillRows[i+1];patrolMode.SelectedIndex=p.OrderedPatrol?1:0;randomRoutes.Checked=p.RandomRoutes;timedBreaks.Checked=p.TimedBreaks;stayOffline.Checked=p.StayOfflineAfterLogout;routeVariation.Value=(decimal)p.RouteVariation*100;variationSeed=p.RandomRouteSeed;loopKeys.Text=p.LoopKeys;skillSeconds.Value=(decimal)p.SkillIntervalMs/1000;skillSecondsMax.Value=(decimal)p.SkillIntervalMaxEffective/1000;
             onlineHoursMin.Value=Clamp(onlineHoursMin,(decimal)p.OnlineHoursMin);onlineHoursMax.Value=Clamp(onlineHoursMax,(decimal)p.OnlineHoursMax);offlineHoursMin.Value=Clamp(offlineHoursMin,(decimal)p.OfflineHoursMin);offlineHoursMax.Value=Clamp(offlineHoursMax,(decimal)p.OfflineHoursMax);clockExitEnabled.Checked=p.ClockExitEnabled;clockExitFrom.Text=p.ClockExitFrom;clockExitTo.Text=p.ClockExitTo;
             manaBelow.Value=p.ManaBelowPercent;manaResume.Value=p.ManaResumePercent;restBelow.Value=p.RestBelowPercent;drinkKey.Text=p.DrinkKey;
-            combatStyle.SelectedIndex=p.RangedCombat?1:0;aura.Checked=p.MaintainTrueshot;auraKey.Text=p.TrueshotKey??"";hunterMode.Checked=p.HunterMode;petFirst.Checked=p.PetFirst;revivePet.Checked=p.RevivePetAfterDeath;revivePetWithCommand.Checked=p.RevivePetWithCommand;revivePetKey.Text=p.RevivePetKey;summonPetKey.Text=p.SummonPetKey;rogueVanish.Checked=p.UseRogueVanish;attackHostile.Checked=p.AttackHostile;forbiddenTargets.Text=p.ForbiddenTargets??"";noChatCombat.Checked=p.NoChatCombat;SkinningToggle.Checked=p.SkinningEnabled;skinWithInteract.Checked=p.SkinWithInteract;startAttackKey.Text=p.StartAttackKey;lastTargetKey.Text=p.LastTargetKey;stopAttackKey.Text=p.StopAttackKey;
+            combatStyle.SelectedIndex=p.RangedCombat?1:0;aura.Checked=p.MaintainTrueshot;auraKey.Text=p.TrueshotKey??"";hunterMode.Checked=p.HunterMode;BindSecond(p);petFirst.Checked=p.PetFirst;revivePet.Checked=p.RevivePetAfterDeath;revivePetWithCommand.Checked=p.RevivePetWithCommand;revivePetKey.Text=p.RevivePetKey;summonPetKey.Text=p.SummonPetKey;rogueVanish.Checked=p.UseRogueVanish;attackHostile.Checked=p.AttackHostile;forbiddenTargets.Text=p.ForbiddenTargets??"";noChatCombat.Checked=p.NoChatCombat;SkinningToggle.Checked=p.SkinningEnabled;skinWithInteract.Checked=p.SkinWithInteract;startAttackKey.Text=p.StartAttackKey;lastTargetKey.Text=p.LastTargetKey;stopAttackKey.Text=p.StopAttackKey;
             vendorEnabled.Checked=p.Vendor.Enabled;vendorX.Value=(decimal)p.Vendor.X*100;vendorY.Value=(decimal)p.Vendor.Y*100;vendorName.Text=p.Vendor.Name;
             repairEnabled.Checked=p.Repair.Enabled;repairX.Value=(decimal)p.Repair.X*100;repairY.Value=(decimal)p.Repair.Y*100;repairName.Text=p.Repair.Name;
             axis.Value=(decimal)p.Calibration.AxisScale;offset.Value=(decimal)p.Calibration.FacingOffset;turn.Value=(decimal)p.Calibration.TurnRadiansPerSecond;speed.Value=(decimal)p.Calibration.ForwardUnitsPerSecond;sign.SelectedIndex=p.Calibration.FacingSign==-1?0:1;
@@ -170,6 +175,27 @@ namespace WoWProbe
         {
             int count=0;foreach(DataGridViewRow row in grid.Rows)if(!row.IsNewRow)row.Cells[0].Value=count<26?((char)('A'+count++)).ToString():"P"+(++count);
             try{var p=ReadPlan(false);grid.Rows[grid.Rows.Count-2].Cells[0].Value="A";canvas.Route=p.Route;canvas.AxisScale=p.Calibration.AxisScale;info.Text="已配置"+(p.Route.Points.Count-1)+"个巡航点并回到A；"+(p.OrderedPatrol?"按录制顺序循环，请确保末点到A可通行。":"随机选目的地，沿录制路线逐点行走。");}catch{canvas.Route=null;info.Text="手填0–100坐标，至少两个不同点；最后一个点回到A。";}canvas.Invalidate();
+        }
+        void BindSecond(QuickRoutePlan p)
+        {
+            secondDocument=p.SecondCorpseRoute;
+            useSecond.Checked=p.UseSecondCorpse;
+            secondSettings=new QuickVendorSettings();
+            if(secondDocument!=null){
+                var points=secondDocument.Clone().Points;var end=points[points.Count-1];
+                secondSettings=new QuickVendorSettings{Enabled=true,RouteComplete=true,Points=points,X=end.X,Y=end.Y};
+            }
+            secondPanel.Bind(secondSettings);
+        }
+        void SaveSecond()
+        {
+            if(!secondSettings.RouteComplete)return;
+            var p=ReadEditor();
+            var doc=new RouteDocument{RouteId="recorded-ghost",Name="墓地二到打怪区",RouteType="corpse_run",MapId=p.Route.MapId,MapMode=p.Route.MapMode,Zone=p.Route.Zone};
+            foreach(var point in secondSettings.Points)doc.Points.Add(point.Clone());
+            doc.Validate();p.SecondCorpseRoute=doc;p.UseSecondCorpse=useSecond.Checked;
+            QuickRoutePlan.SaveRecording(recordingPath,p);
+            secondDocument=doc;
         }
         void SaveCorpseRoute(){if(!corpseSettings.RouteComplete)return;var p=ReadEditor();var r=new RouteDocument{RouteId="recorded-ghost",Name="墓地到打怪区",RouteType="corpse_run",MapId=p.Route.MapId,MapMode=p.Route.MapMode,Zone=p.Route.Zone};foreach(var w in corpseSettings.Points)r.Points.Add(w.Clone());RouteStore.Save(CorpsePath,r);AutoExport();}
         FarmObservation Current(){return ReadCurrent(false);}
@@ -200,7 +226,7 @@ namespace WoWProbe
             bool sameMap=p.MapMatches(o);
             p.Route=new RouteDocument{RouteId="manual-farm",Name="新巡航路线 "+DateTime.Now.ToString("MM-dd HH:mm"),RouteType="farm",Loop=true,MapId=o.MapId,MapMode=o.MapMode,Zone=o.Zone};
             p.Calibration.MapId=o.MapId;p.Calibration.MapMode=o.MapMode;p.Calibration.Zone=o.Zone;p.Calibration.Confirmed=false;
-            if(!sameMap){p.Vendor=new QuickVendorSettings();p.Repair=new QuickVendorSettings();}
+            if(!sameMap){p.SecondCorpseRoute=null;p.UseSecondCorpse=false;p.Vendor=new QuickVendorSettings();p.Repair=new QuickVendorSettings();}
             p.Route.Points.Add(new Waypoint{X=Math.Round(o.X*100,3)/100,Y=Math.Round(o.Y*100,3)/100,Tolerance=(double)tolerance.Value/100});
             QuickRoutePlan.SaveRecording(recordingPath,p);Bind(p);
             info.Text="已新建路线并保存当前位置为A。继续走到B、C保存，最后闭合到起点。"+(archived.Length>0?"旧路线已保留，可点“已有巡航路线”切换。":"");
@@ -237,11 +263,11 @@ namespace WoWProbe
                 corpseRoute.Bind(corpseSettings);
             }
             QuickRoutePlan.SaveRecording(recordingPath,p);
-            info.Text=c==null?"已载入方案。文件不含跑尸路线，本机跑尸文件未更改。":"已载入方案，包含跑尸路线 "+c.Points.Count+" 点。";
+            info.Text=p.SecondCorpseRoute!=null&&c!=null?"已载入两条跑尸路线，分别为 "+c.Points.Count+" 和 "+p.SecondCorpseRoute.Points.Count+" 点。":c==null?"已载入方案。文件不含跑尸路线，本机跑尸文件未更改。":"已载入方案，包含跑尸路线 "+c.Points.Count+" 点。";
         }
         void LoadSavedRoute(){string directory=Path.Combine(Path.GetDirectoryName(recordingPath),"patrol-routes");Directory.CreateDirectory(directory);using(var d=new OpenFileDialog{Filter="已保存巡航路线|*.json",InitialDirectory=directory})if(d.ShowDialog()==DialogResult.OK){ImportPlan(d.FileName);}}
         void LoadPlanFile(){using(var d=new OpenFileDialog{Filter="巡航方案、旧路线或录点草稿|*.json"})if(d.ShowDialog()==DialogResult.OK){ImportPlan(d.FileName);}}
-        void Save(){var p=ReadPlan(false);using(var d=new SaveFileDialog{Filter="巡航方案|*.json",FileName="我的完整巡航方案.json"})if(d.ShowDialog()==DialogResult.OK){int n=QuickRoutePlan.SavePortable(d.FileName,p,CorpsePath);AutoExport();info.Text=n==0?"已保存方案，当前没有跑尸路线。":"已保存单文件方案，包含跑尸路线 "+n+" 点。";}}
+        void Save(){var p=ReadPlan(false);using(var d=new SaveFileDialog{Filter="巡航方案|*.json",FileName="我的完整巡航方案.json"})if(d.ShowDialog()==DialogResult.OK){int n=QuickRoutePlan.SavePortable(d.FileName,p,CorpsePath);AutoExport();info.Text=p.SecondCorpseRoute!=null&&n>0?"已保存两条跑尸路线，分别为 "+n+" 和 "+p.SecondCorpseRoute.Points.Count+" 点。":n==0?"已保存方案，当前没有跑尸路线。":"已保存单文件方案，包含跑尸路线 "+n+" 点。";}}
         void ImportRoute(){LoadPlanFile();}
         void ImportCalibration(){using(var d=new OpenFileDialog{Filter="地图标定|*.json"})if(d.ShowDialog()==DialogResult.OK){if(new FileInfo(d.FileName).Length>65536)throw new FormatException("标定文件过大。");var c=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<NavigationCalibration>(File.ReadAllText(d.FileName));c.Validate();var p=ReadPlan(false);if(!MapIdentity.Matches(c.MapId,c.MapMode,c.Zone,p.Route.MapId,p.Route.MapMode,p.Route.Zone))throw new FormatException("标定与路线地图不同。");p.Calibration=c;Bind(p);}}
     }

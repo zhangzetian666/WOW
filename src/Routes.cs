@@ -286,7 +286,7 @@ namespace WoWProbe
     // Small strict JSON codec. Framework coercion/deserialization is deliberately avoided at this trust boundary.
     internal static class RouteJson
     {
-        internal const int MaxObjectKeys = 48;
+        internal const int MaxObjectKeys = 52;
         private sealed class JsonNumber { internal string Text; internal JsonNumber(string text) { Text = text; } }
         internal static Dictionary<string, object> Object(object value)
         {

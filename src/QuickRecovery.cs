@@ -16,7 +16,48 @@ namespace WoWProbe
     // current WO4 packet; no healer dialog coordinates or guessed button clicks.
     public sealed class QuickRecovery
     {
-        readonly RouteDocument route;readonly NavigationCalibration calibration;readonly uint map;readonly int mode;readonly string zone;
+        RouteDocument route,alternate;
+        Action<string> reportChoice;
+        long sampleTime=-1;
+        double sampleX,sampleY;
+        bool resumeGhost,fromStart;
+        public int SelectedRoute {get;private set;}
+        public void EnableSecond(RouteDocument other,bool alreadyGhost,Action<string> report)
+        {
+            if(route==null||other==null)throw new InvalidOperationException("双路线需要先录制两条跑尸路线。");
+            other.Validate();
+            if(other.RouteType!="corpse_run"||!MapIdentity.Matches(other.MapId,other.MapMode,other.Zone,map,mode,zone))
+                throw new InvalidOperationException("第二条跑尸路线地图不匹配。");
+            alternate=other.Clone();resumeGhost=alreadyGhost;reportChoice=report;
+        }
+        double Gap(FarmObservation f,Waypoint p)
+        {return NavigationMath.Distance(f.X-p.X,f.Y-p.Y,calibration.AxisScale);}
+        QuickRecoveryCommand Choose(FarmObservation f,long now)
+        {
+            if(!NavigationMath.InRange(f.X,0,1)||!NavigationMath.InRange(f.Y,0,1)||f.X==0&&f.Y==0)
+                return Command(QuickRecoveryAction.None,"等待幽魂坐标。");
+            if(sampleTime<0||NavigationMath.Distance(f.X-sampleX,f.Y-sampleY,calibration.AxisScale)>.002){
+                sampleTime=now;sampleX=f.X;sampleY=f.Y;
+            }
+            if(now-sampleTime<500)return Command(QuickRecoveryAction.None,"等待墓地坐标稳定。");
+            double a=Gap(f,route.Points[0]),b=Gap(f,alternate.Points[0]);
+            fromStart=Math.Min(a,b)<=.012;
+            if(!fromStart){
+                if(!resumeGhost){
+                    if(now-sampleTime<5000)return Command(QuickRecoveryAction.None,"等待墓地传送。");
+                    return Stop("幽魂位置不在两个墓地起点附近，请检查录制起点。");
+                }
+                foreach(var p in route.Points)a=Math.Min(a,Gap(f,p));
+                foreach(var p in alternate.Points)b=Math.Min(b,Gap(f,p));
+                if(Math.Min(a,b)>.012)return Stop("幽魂不在两条已录路线附近，无法确认续跑位置。");
+            }
+            SelectedRoute=b<a?2:1;
+            if(SelectedRoute==2)route=alternate;
+            alternate=null;
+            if(reportChoice!=null)reportChoice("幽魂("+ (f.X*100).ToString("F2")+","+(f.Y*100).ToString("F2")+") 选择跑尸路线"+SelectedRoute+(fromStart?"，按墓地起点匹配":"，中途续跑")+"，距离 "+(Math.Min(a,b)*100).ToString("F2"));
+            return null;
+        }
+        readonly NavigationCalibration calibration;readonly uint map;readonly int mode;readonly string zone;
         readonly bool actualCorpseRouting;
         int detourPhase;double detourFacing;
         readonly double deathX=Double.NaN,deathY=Double.NaN;
@@ -67,6 +108,7 @@ namespace WoWProbe
                 if(NavigationMath.Distance(f.X-corpseX,f.Y-corpseY,calibration.AxisScale)>.035)return Stop("复活按钮出现但距离尸体异常。");
                 resurrected=true;resurrectAttempts++;clickedAt=now;var c=Command(QuickRecoveryAction.Click,"跑尸到达：尝试点击当前复活按钮（"+resurrectAttempts+"/3），等待存活证据。");c.Region=o.ResurrectRegion;return c;
             }
+            if(alternate!=null){var pending=Choose(f,now);if(pending!=null)return pending;}
             if(navigator==null)
             {
                 bool knownGraveyard=route!=null&&NavigationMath.Distance(f.X-route.Points[0].X,f.Y-route.Points[0].Y,calibration.AxisScale)<=.012;
@@ -76,7 +118,7 @@ namespace WoWProbe
                 if(strict)
                 {
                     int nearest=0;double best=Double.PositiveInfinity;
-                    for(int i=0;i<work.Points.Count;i++){var p=work.Points[i];double d=NavigationMath.Distance(f.X-p.X,f.Y-p.Y,calibration.AxisScale);if(d<best){best=d;nearest=i;}}
+                    for(int i=0;i<(fromStart?1:work.Points.Count);i++){var p=work.Points[i];double d=NavigationMath.Distance(f.X-p.X,f.Y-p.Y,calibration.AxisScale);if(d<best){best=d;nearest=i;}}
                     if(nearest>0)work.Points.RemoveRange(0,nearest);
                     if(best>.0001)work.Points.Insert(0,new Waypoint{X=f.X,Y=f.Y,Tolerance=.001});
                 }
